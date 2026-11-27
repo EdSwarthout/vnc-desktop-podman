@@ -1,0 +1,87 @@
+ARG BASE=localhost/vnc-desktop-ubuntu:browser-2604
+
+# labwc (d_target=labwc), a Wayland desktop: the wlroots stacking compositor labwc on
+# wlroots' headless backend, shown over wayvnc instead of TigerVNC (noVNC as everywhere),
+# on a distro's browser stage (the browser, the CLI installers, nested podman). No panel:
+# right-click the background for the menu (Terminal, Chrome, Exit). One stage per distro
+# that has it; d_build picks the stage named like d_distro, with
+# BASE=localhost/vnc-desktop-<distro>:browser[-<version>], and tags the image
+# vnc-desktop-<distro>:labwc[-<version>]. The build context is the repo root.
+#   ubuntu - Ubuntu 26.04 + labwc, foot terminal
+#
+# The session: start.sh runs /usr/local/bin/vnc-wayland (../vnc-wayland) instead of
+# vncserver when it exists. It runs vnc-session (labwc) and wayvnc on port 5901, with a
+# user name + password login (wayvnc has no classic VNC password): see vnc-wayland.
+# Without a GPU render node wlroots renders with pixman (CPU).
+
+# ---------------------------------------------------------------------------------------
+# Stage "ubuntu"
+FROM ${BASE} AS ubuntu
+USER root
+
+# d_build passes these to every Containerfile. The user itself comes with the base image
+# (as does ENV USERID), so they're unused here.
+ARG USERID
+ARG USER_UID
+ARG USER_GID
+
+# foot: the terminal; grim: screenshots (tests/screenshot.sh); swaybg: background colour;
+# wayvnc: the VNC server; wlr-randr: output size; wtype: typing (tests/lock.sh);
+# xwayland: X11 apps (labwc starts it on demand)
+# keep list sorted
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    foot \
+    grim \
+    labwc \
+    swaybg \
+    wayvnc \
+    wlr-randr \
+    wtype \
+    xwayland \
+    && { mountpoint -q /var/cache/apt-ubuntu || apt-get clean; } \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+
+COPY --chmod=755 container/vnc-wayland /usr/local/bin/vnc-wayland
+
+# labwc's system-wide config (a ~/.config/labwc/ file of the same name overrides it).
+# rc.xml: the default key and mouse bindings, plus Super+Return for a terminal.
+COPY <<'EOF' /etc/xdg/labwc/rc.xml
+<?xml version="1.0"?>
+<labwc_config>
+  <core><gap>0</gap></core>
+  <theme><cornerRadius>6</cornerRadius></theme>
+  <keyboard>
+    <default />
+    <keybind key="W-Return"><action name="Execute" command="foot" /></keybind>
+  </keyboard>
+</labwc_config>
+EOF
+# Root menu (right-click the background). Exit ends labwc, so the session and the
+# container stop.
+COPY <<'EOF' /etc/xdg/labwc/menu.xml
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_menu>
+  <menu id="root-menu" label="">
+    <item label="Terminal"><action name="Execute" command="foot" /></item>
+    <item label="Google Chrome"><action name="Execute" command="google-chrome-stable" /></item>
+    <separator />
+    <item label="Reconfigure"><action name="Reconfigure" /></item>
+    <item label="Exit"><action name="Exit" /></item>
+  </menu>
+</openbox_menu>
+EOF
+# A background colour and a terminal, so a new session isn't just an empty black screen
+COPY <<'EOF' /etc/xdg/labwc/autostart
+swaybg -c '#2e3440' >/dev/null 2>&1 &
+foot >/dev/null 2>&1 &
+EOF
+
+# The session vnc-wayland runs: labwc, on the headless backend vnc-wayland sets up
+RUN printf '%s\n' '#!/bin/sh' 'export XDG_CURRENT_DESKTOP=labwc:wlroots' 'exec labwc' \
+        > /usr/local/bin/vnc-session \
+    && chmod 755 /usr/local/bin/vnc-session \
+    && test "$(printf '%s\n' pw-check | vncpasswd -f | openssl enc -d -des-ecb -K e84ad660c4721ae0 \
+            -nopad -provider legacy -provider default | tr -d '\0')" = pw-check
+# (the check: vnc-wayland can decode a TigerVNC passwd file, for nested instances)
+
+USER ${USERID}

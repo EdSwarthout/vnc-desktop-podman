@@ -187,6 +187,21 @@ and the helpers): Containerfile, `vnc-wayland`, the start.sh branch, the env.rc/
 changes above, `.containerignore` lines for new COPY sources. `d_test 1 labwc` passes all
 checks. By hand: `vnc-pkg install`/`remove` of a small package works and `sudo -n true`
 is still refused.
+*Done 2026-11-26* (branch research/wayland-cc, amd64, nested in cc20u):
+`container/labwc/Containerfile` (stage `ubuntu`), `container/vnc-wayland` (runs the image's
+`vnc-session` = labwc on the headless backend, `wlr-randr` to `$VNC_RESOLUTION`, wayvnc on
+5901; exits when either ends), the `start.sh` branch (and `passwd.plain`, the full password,
+written on first boot for vnc-wayland images; else vnc-wayland decodes the TigerVNC `passwd`,
+first 8 characters), `env.rc` (`labwc` target and description, `_d_session_sh`, `d_exec -s`
+copies `WAYLAND_DISPLAY`/`DISPLAY`/`XAUTHORITY`, `_d_wait_ready` uses grim, `session_end`,
+`d_vnc` logs in with `VNC_USERNAME`/`VNC_PASSWORD`, `d_novnc` names the user),
+`tests/screenshot.sh` (grim), `tests/lock.sh` (Wayland mode: foot + wtype), unit tests in
+`tests/test_env.sh`. `d_test 3 labwc`: all 18 checks ok (lock.sh in Wayland mode);
+`d_test 5 lxqt` as a regression: all ok. By hand: `d_exec -s` starts Chrome on labwc as a
+Wayland client; TigerVNC logs in with the decoded password and with the full first-boot
+password, its first 8 characters and a wrong one are refused; `vnc-pkg` and `sudo` as
+above. Runtime dir `/tmp/runtime-<uid>` (as Debian's gnome), socket `wayland-0`. Not done:
+docs (Phase 4), arm64, the host.
 
 **Phase 3: `gnomewl`**: Containerfile (sorted package `RUN` with the apt cache tail,
 `mock-logind.py`, `vnc-session`, the gschema override with `glib-compile-schemas

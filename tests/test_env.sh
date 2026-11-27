@@ -170,6 +170,38 @@ else
     pass "invalid distro+target rejected"
 fi
 
+out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/cache'; d_target=labwc d_build")
+labwc_line=$(grep -F '[podman build ' <<< "$out" | grep -F -- '-t vnc-desktop-ubuntu:labwc-2604' || true)
+if grep -Fq -- 'container/labwc/Containerfile' <<< "$labwc_line" \
+   && grep -Fq -- '--target ubuntu' <<< "$labwc_line" \
+   && grep -Fq -- 'BASE=localhost/vnc-desktop-ubuntu:browser-2604' <<< "$labwc_line"; then
+    pass "d_build labwc uses labwc/Containerfile stage ubuntu on browser"
+else
+    fail "d_build labwc" "got: $labwc_line"
+fi
+
+# 4b. d_vnc on a Wayland desktop: user name + password via the viewer's environment,
+# the password never printed; an X desktop still uses -passwd
+h=$tmp/vnc/u26-labwc-6907/.config/tigervnc
+mkdir -p "$h" && printf 'S3cret-long-pass' > "$h/passwd.plain"
+out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/vnc'; d_target=labwc
+    vncviewer() { echo \"[vncviewer \$* user=\$VNC_USERNAME pw=\$VNC_PASSWORD]\"; }
+    d_select 7 >/dev/null; d_vnc")
+if grep -Fq '[vncviewer :6907 -Shared=1 user=tester pw=S3cret-long-pass]' <<< "$out" \
+   && [ "$(grep -c 'S3cret' <<< "$out")" -eq 1 ]; then
+    pass "d_vnc logs in to a labwc instance with user + password, not printed"
+else
+    fail "d_vnc labwc" "got: $out"
+fi
+out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/vnc'; d_target=xfce
+    vncviewer() { echo \"[vncviewer \$*]\"; }
+    d_select 7 >/dev/null; d_vnc")
+if grep -Fq -- '-passwd ' <<< "$out" && ! grep -q 'VNC_USERNAME' <<< "$out"; then
+    pass "d_vnc on an X desktop uses the passwd file"
+else
+    fail "d_vnc xfce" "got: $out"
+fi
+
 # 5. d_screenshots safety: refuses existing target home or used port without deleting it
 mkdir -p "$tmp/shot/u26-xfce-6905"
 touch "$tmp/shot/u26-xfce-6905/sentinel"

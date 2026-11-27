@@ -84,6 +84,11 @@ if [ ! -s "$vncdir/passwd" ]; then
         pw=${VNC_PASSWORD:?no $vncdir/passwd or passwd.init, and VNC_PASSWORD not set}
     fi
     ( umask 077; printf '%s\n' "$pw" | vncpasswd -f > "$vncdir/passwd" )
+    # A Wayland desktop's wayvnc logs in with user name + password, and TigerVNC's passwd
+    # file keeps only the first 8 characters: keep the whole password for it (vnc-wayland)
+    if [ -x /usr/local/bin/vnc-wayland ]; then
+        ( umask 077; printf '%s' "$pw" > "$vncdir/passwd.plain" )
+    fi
 fi
 rm -f "$vncdir/passwd.init"
 unset VNC_PASSWORD pw
@@ -106,8 +111,16 @@ _kill_jobs() {
 }
 trap 'stopping=1; _kill_jobs' TERM INT
 
-# -desktop: the VNC window title; a nested instance's hostname is its parent's.
-vncserver :1 -fg -desktop "${D_NAME:-$(hostname)}:1 ($(id -un))" -geometry "${VNC_RESOLUTION:-1440x900}" -depth 24 -localhost no -SecurityTypes VncAuth &
+# A Wayland desktop (image with vnc-wayland): its compositor and wayvnc on port 5901
+# instead of Xvnc :1. Otherwise -desktop: the VNC window title; a nested instance's
+# hostname is its parent's.
+if [ -x /usr/local/bin/vnc-wayland ]; then
+    vnc="vnc-wayland"
+    vnc-wayland &
+else
+    vnc="vncserver"
+    vncserver :1 -fg -desktop "${D_NAME:-$(hostname)}:1 ($(id -un))" -geometry "${VNC_RESOLUTION:-1440x900}" -depth 24 -localhost no -SecurityTypes VncAuth &
+fi
 vnc_pid=$!
 
 # Browser access: http://localhost:6080/vnc.html
@@ -124,7 +137,7 @@ wait -n -p done_pid || rc=$?
 if [ -n "$stopping" ]; then
     echo "start.sh: stop signal received; shutting down" >&2
 else
-    [ "$done_pid" = "$vnc_pid" ] && what=vncserver || what=websockify
+    [ "$done_pid" = "$vnc_pid" ] && what=$vnc || what=websockify
     echo "start.sh: $what exited (status $rc); stopping container" >&2
 fi
 _kill_jobs
