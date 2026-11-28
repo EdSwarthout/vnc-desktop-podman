@@ -1,7 +1,7 @@
 # Wayland desktops: review of research-20261117 and plan (Claude Code)
 
-Status: Phases 1 and 2 done (2026-11-26, branch research/wayland-cc); Phase 3 (`gnomewl`)
-is next. Phase 1's results are in [phase1/README.md](phase1/README.md), and its design
+Status: Phases 1 and 2 done (2026-11-26), Phase 3 (`gnomewl`) done on amd64 nested
+(2026-11-28), branch research/wayland-cc; next: arm64 and host runs, then Phase 4 (docs). Phase 1's results are in [phase1/README.md](phase1/README.md), and its design
 changes are folded into §2 below (reviewed 2026-11-28). Planned 2026-11-26. Builds
 on research/wayland (with deb/, vnc-pkg, AGENTS.md); input: origin/research-20261117 (3307cbf) and ./PLAN.md. Revision 2 of
 ./PLAN-cc.md, with PLAN.md's strong points folded in (comparison: ./PLAN-compare.md).
@@ -106,7 +106,9 @@ as usual, so `start.sh` doesn't change for it):
    `~/.config/vnc-desktop/rdp-pass` (600) from `passwd.init`, so it's the VNC password,
    and only when the image has `gnome-remote-desktop`. If there's no `passwd.init`
    (nested: a copy of the parent's `passwd`), it writes a random one. `vnc-session`
-   sets it with `grdctl rdp set-credentials "$USER"` before the daemon starts
+   stores it with `grd-set-credentials` (stdin; `grdctl rdp set-credentials` only takes
+   it as an argument or from a prompt, and segfaults without a terminal) before the
+   daemon starts
    (`USER=${USER:-$(id -un)}`: podman doesn't set it, and an empty user name breaks the
    login), and `xfreerdp3` reads it with `/args-from:stdin` (one argument per line,
    `/p:…` and an empty `/d:` included; `/from-stdin` prompts for the domain), never on a
@@ -231,6 +233,25 @@ lock.sh branch. `d_test 1 gnomewl` passes; checked by hand: `d_rdp=1` plus an ex
 `vnc-pkg` working. Tested on amd64 and on the DGX Spark (arm64). Optionally on hwd23 with
 `renderD128` by hand (two instances, `drm-engine-render` time in fdinfo, host desktop
 unaffected).
+*Done 2026-11-28 on amd64, nested in u26-gnome-cl-7401* (arm64 and the host not yet):
+`container/gnomewl/` (`Containerfile` stage `ubuntu`; `vnc-session` from
+`phase1/gnomewl-session`, which once everything is up execs itself as the bridge loop, so
+its `/proc/<pid>/environ` has the Shell's `WAYLAND_DISPLAY`, `DISPLAY=:0`, `XAUTHORITY`
+and `VNC_DISPLAY=:1` for `d_exec -s`; `mock-logind.py`, `mock-session-manager.py`;
+`grd-set-credentials`, a libsecret helper (`gir1.2-secret-1`) that stores grd's keyring
+item from stdin; gschema override with RDP `enable`/`view-only`), `start.sh` writes
+`~/.config/vnc-desktop/rdp-pass` on first boot when the image has grd, `env.rc`
+(`gnomewl` target and description, `d_rdp_ports0`, `d_rdp=1` publishing in `d_run`,
+`d_rdp`, `d_exec -s` copies `VNC_DISPLAY`), `tests/lock.sh` bridge mode (xterm on the
+Shell via Xwayland, keys with xdotool on `VNC_DISPLAY`, so they reach the Shell over RDP;
+the ScreenShield-less `Lock` errors simply don't stop typing), unit tests. Results:
+`d_test 1 gnomewl` all 17 checks ok; regressions `d_test 2 labwc lxqt` all ok. By hand:
+the rdp password in no process's command line or environment, files mode 600; `d_rdp=1`
+publishes 7451:3389, an external `xfreerdp3 /auth-only` through it logs in and a wrong
+password is refused, the bridge keeps running; `Logout` on `org.gnome.SessionManager`
+ends gnome-shell, the session and the container ("vncserver exited (status 0)");
+`vnc-pkg install`/`remove` works, `sudo -n true` refused. Idle: 370 threads, ~1.35 GB RSS.
+`d_rdp` itself (the host-side xfreerdp3) only ran in the unit test (no xfreerdp3 here).
 
 **Phase 4: docs**: README (tables, the Wayland desktops, `d_rdp`), AGENTS.md (layout,
 design decisions: gnomewl bridge and RDP password, labwc wayvnc auth, ports 7450+N),
@@ -264,7 +285,6 @@ design decisions: gnomewl bridge and RDP password, labwc wayvnc auth, ports 7450
   Antigravity over Xwayland; keyboard layouts through RDP.
 
 ## 6. Resuming
-> Start Phase 3 of research/wayland/PLAN-cc-2.md: build `gnomewl` from
-> `phase1/gnomewl-session` per §2, in nested Ubuntu instances, and record the results
-> there.
+> Run labwc and gnomewl from research/wayland/PLAN-cc-2.md on the DGX Spark (arm64) and
+> in a top-level instance (`d_test`, `d_rdp=1` with a real client), then Phase 4 (docs).
 

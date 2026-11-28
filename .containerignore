@@ -4,6 +4,10 @@
 *
 !LICENSE
 !container/cli-installers
+!container/gnomewl/grd-set-credentials
+!container/gnomewl/mock-logind.py
+!container/gnomewl/mock-session-manager.py
+!container/gnomewl/vnc-session
 !container/nested-subids
 !container/opencode/setup-opencode.sh
 !container/start.sh

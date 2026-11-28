@@ -180,6 +180,48 @@ else
     fail "d_build labwc" "got: $labwc_line"
 fi
 
+out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/cache'; d_target=gnomewl d_build")
+gw_line=$(grep -F '[podman build ' <<< "$out" | grep -F -- '-t vnc-desktop-ubuntu:gnomewl-2604' || true)
+if grep -Fq -- 'container/gnomewl/Containerfile' <<< "$gw_line" \
+   && grep -Fq -- '--target ubuntu' <<< "$gw_line" \
+   && grep -Fq -- 'BASE=localhost/vnc-desktop-ubuntu:browser-2604' <<< "$gw_line"; then
+    pass "d_build gnomewl uses gnomewl/Containerfile stage ubuntu on browser"
+else
+    fail "d_build gnomewl" "got: $gw_line"
+fi
+
+# 4a. RDP: d_run publishes 7450+N:3389 only for gnomewl with d_rdp=1, on d_bind
+mkdir -p "$tmp/rdp/u26-gnomewl-6904/.config/tigervnc"
+echo x > "$tmp/rdp/u26-gnomewl-6904/.config/tigervnc/passwd"
+mkdir -p "$tmp/rdp/u26-xfce-6904/.config/tigervnc"
+echo x > "$tmp/rdp/u26-xfce-6904/.config/tigervnc/passwd"
+rdp_run() { run_env "container=; source '$repo/env.rc'; d_dir='$tmp/rdp'; d_select 4 >/dev/null; $1 d_run" 2>/dev/null | grep -F '[podman run ' || true; }
+out1=$(rdp_run "d_rdp=1 d_bind=127.0.0.1 d_target=gnomewl")
+out2=$(rdp_run "d_target=gnomewl")
+out3=$(rdp_run "d_rdp=1 d_target=xfce")
+if grep -Fq -- '-p 127.0.0.1:7454:3389' <<< "$out1" && ! grep -q ':3389' <<< "$out2$out3"; then
+    pass "d_run publishes gnomewl RDP only with d_rdp=1, on d_bind"
+else
+    fail "d_run d_rdp" "got: $out1 / $out2 / $out3"
+fi
+mkdir -p "$tmp/rdp/u26-gnomewl-6904/.config/vnc-desktop"
+printf 'Rdp-S3cret' > "$tmp/rdp/u26-gnomewl-6904/.config/vnc-desktop/rdp-pass"
+out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/rdp'; d_target=gnomewl
+    xfreerdp3() { echo \"[xfreerdp3 \$*]\"; sed 's/^/stdin: /'; }
+    d_select 4 >/dev/null; d_rdp")
+if grep -Fq '[xfreerdp3 /args-from:stdin]' <<< "$out" && grep -Fxq 'stdin: /p:Rdp-S3cret' <<< "$out" \
+   && grep -Fxq 'stdin: /v:127.0.0.1:7454' <<< "$out" && grep -Fxq 'stdin: -clipboard' <<< "$out" \
+   && [ "$(grep -c 'Rdp-S3cret' <<< "$out")" -eq 1 ]; then
+    pass "d_rdp passes the RDP password on xfreerdp3's stdin only"
+else
+    fail "d_rdp" "got: $out"
+fi
+if run_env "container=; source '$repo/env.rc'; d_dir='$tmp/rdp'; d_target=xfce; d_select 4 >/dev/null; d_rdp" >/dev/null 2>&1; then
+    fail "d_rdp xfce" "expected a desktop without RDP to be refused"
+else
+    pass "d_rdp refuses a desktop without RDP"
+fi
+
 # 4b. d_vnc on a Wayland desktop: user name + password via the viewer's environment,
 # the password never printed; an X desktop still uses -passwd
 h=$tmp/vnc/u26-labwc-6907/.config/tigervnc

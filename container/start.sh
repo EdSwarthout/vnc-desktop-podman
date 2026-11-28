@@ -89,6 +89,12 @@ if [ ! -s "$vncdir/passwd" ]; then
     if [ -x /usr/local/bin/vnc-wayland ]; then
         ( umask 077; printf '%s' "$pw" > "$vncdir/passwd.plain" )
     fi
+    # gnomewl's RDP login (gnome-remote-desktop, for the bridge and d_rdp) is the VNC
+    # password too; without this first boot (nested: a copy of the parent's passwd)
+    # vnc-session makes a random one
+    if [ -x /usr/libexec/gnome-remote-desktop-daemon ]; then
+        ( umask 077; mkdir -p ~/.config/vnc-desktop && printf '%s' "$pw" > ~/.config/vnc-desktop/rdp-pass )
+    fi
 fi
 rm -f "$vncdir/passwd.init"
 unset VNC_PASSWORD pw

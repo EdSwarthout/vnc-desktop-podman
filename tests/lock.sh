@@ -12,11 +12,17 @@
 # (stage vnc has both). On a Wayland desktop (no X server on $DISPLAY, a compositor
 # socket in vnc-wayland's runtime dir) it uses foot and wtype instead (the Wayland
 # virtual keyboard, whose input a session lock diverts too), and the new terminal has
-# the focus (the compositor gives it to new windows).
+# the focus (the compositor gives it to new windows). On gnomewl (VNC_DISPLAY, the Xvnc
+# display, differs from DISPLAY, Xwayland's) the xterm opens on the Shell and the keys
+# go in through the bridge on VNC_DISPLAY, so they reach the Shell over RDP as a VNC
+# user's do.
 set -u
 export DISPLAY=${DISPLAY:-:1}
+kdisp=$DISPLAY   # where xdotool sends keys
 wl_dir=${XDG_RUNTIME_DIR:-/tmp/runtime-$(id -u)} wl_disp=${WAYLAND_DISPLAY:-wayland-0}
-if ! xdotool getmouselocation >/dev/null 2>&1 && [ -S "$wl_dir/$wl_disp" ]; then
+if [ -n "${VNC_DISPLAY:-}" ] && [ "$VNC_DISPLAY" != "$DISPLAY" ]; then
+    mode=x11 need="xdotool xterm" kdisp=$VNC_DISPLAY
+elif ! xdotool getmouselocation >/dev/null 2>&1 && [ -S "$wl_dir/$wl_disp" ]; then
     mode=wayland need="foot wtype"
     export XDG_RUNTIME_DIR=$wl_dir WAYLAND_DISPLAY=$wl_disp
 else
@@ -52,7 +58,7 @@ fi
 
 # keys KEYS: one xdotool key chord (super+l, ctrl+alt+l), on either kind of display
 keys() {
-    if [ "$mode" = x11 ]; then xdotool key "$1"; return; fi
+    if [ "$mode" = x11 ]; then DISPLAY=$kdisp xdotool key "$1"; return; fi
     local k m mods=() args=()
     IFS=+ read -ra k <<< "$1"
     for m in "${k[@]:0:${#k[@]}-1}"; do
@@ -87,8 +93,8 @@ typed() {
             # directly. Not both: under GNOME Shell windowfocus takes the focus away again.
             xdotool windowactivate "$win" 2>/dev/null || xdotool windowraise "$win" windowfocus "$win" 2>/dev/null
             sleep 0.5
-            xdotool type --delay 20 "$1"
-            xdotool key Return
+            DISPLAY=$kdisp xdotool type --delay 20 "$1"
+            DISPLAY=$kdisp xdotool key Return
         fi
         for _ in $(seq 10); do
             if grep -q "$1" "$tmp/typed" 2>/dev/null; then
