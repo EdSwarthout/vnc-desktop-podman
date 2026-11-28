@@ -75,7 +75,7 @@ Desktops are Layer 2 images built on a distro's `browser` stage
 
 ## Wayland desktops
 Wayland compositors can't be a session on the VNC X server; two patterns exist (Ubuntu
-`labwc`, `gnomewl`; see AGENTS.md Desktop specifics):
+`labwc`, `gnomewl`; details, traps and tests in the wayland-desktops skill):
 - **Compositor + wayvnc** (wlroots, `container/labwc/`): install `container/vnc-wayland`
   as `/usr/local/bin/vnc-wayland` (its presence makes `start.sh` run it instead of
   `vncserver`), and make `vnc-session` exec the compositor on wlroots' headless backend

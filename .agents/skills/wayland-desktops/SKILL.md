@@ -1,0 +1,163 @@
+---
+name: wayland-desktops
+description: >-
+  Runbook and research notes for the Wayland desktops in vnc-desktop-podman: labwc
+  (wlroots headless + wayvnc, container/vnc-wayland) and gnomewl (GNOME Shell 50
+  headless + gnome-remote-desktop shown on Xvnc by xfreerdp3, the RDP-in-VNC bridge).
+  Use when changing, debugging or testing labwc/gnomewl, vnc-wayland, d_rdp, RDP or
+  wayvnc auth, Xwayland, lock.sh Wayland/bridge modes, or when adding another Wayland
+  compositor, distro stage or GPU support.
+---
+
+# Wayland desktops
+
+Wayland compositors can't be a session on the TigerVNC X server, so the two Wayland
+desktops use two different patterns. Background, decisions and test results:
+`research/wayland/PLAN-cc-2.md` (design §2, phases §3, follow-ups §5) and
+`research/wayland/phase1/README.md` (prototype answers).
+
+| | `labwc` | `gnomewl` |
+|---|---|---|
+| Files | `container/labwc/Containerfile`, `container/vnc-wayland` | `container/gnomewl/{Containerfile,vnc-session,mock-logind.py,mock-session-manager.py,grd-set-credentials}` |
+| Compositor | labwc, `WLR_BACKENDS=headless`, `WLR_RENDERER=pixman` | `gnome-shell --headless --wayland --virtual-monitor $VNC_RESOLUTION` |
+| VNC server | **wayvnc** on 5901 (no Xvnc) | Xvnc `:1` as everywhere; a full-screen `xfreerdp3` on it shows the Shell via RDP |
+| Started by | `start.sh` runs `vnc-wayland` instead of `vncserver` when `/usr/local/bin/vnc-wayland` exists | `xstartup` → `dbus-launch` → `vnc-session`, like the X desktops |
+| Login | user name + password (RA2 / Apple DH) | VNC password as usual; RDP: user + `~/.config/vnc-desktop/rdp-pass` |
+| Screenshot | `grim` | `scrot` on `:1` |
+| `lock.sh` mode | Wayland (`foot` + `wtype`) | bridge (xterm on Xwayland, keys via xdotool on `VNC_DISPLAY`) |
+| Idle cost | small | ~1.3 GB RSS, ~370 threads |
+
+Both: Ubuntu 26.04 only so far, amd64 + arm64 packages (arm64 not yet run), CPU
+rendering, runtime dir `/tmp/runtime-<uid>`, socket `wayland-0`, Xwayland on `:0`.
+Target names never have a hyphen: `env.rc` reads `X-Y` as desktop `X` + agent `Y`.
+
+## labwc + wayvnc
+- `vnc-wayland` (bash): makes the runtime dir, removes stale `wayland-*` sockets
+  (`podman restart`), writes wayvnc's config into the runtime dir (tmpfs), keeps the RSA
+  key in `~/.config/wayvnc/rsa_key.pem` (`openssl genrsa -traditional`; stable "server key
+  fingerprint"), `eval "$(dbus-launch --sh-syntax)"`, runs `/usr/local/bin/vnc-session`
+  (execs labwc), waits for the socket, `wlr-randr --output HEADLESS-1 --custom-mode`, then
+  `wayvnc -r -C conf 0.0.0.0 5901`. Exits with whichever of labwc/wayvnc ends first: the
+  same contract as `vncserver-wrapper`, so `start.sh`'s `wait -n` and websockify are
+  unchanged.
+- **Renderer**: gles2 fails without `/dev/dri` ("no DRM FD available"); pixman is fine.
+  `vnc-wayland` picks gles2 only when `WLR_RENDER_DRM_DEVICE` is set.
+- **Auth**: wayvnc 0.9.1 has **no VncAuth**. Config `enable_auth=true`, `username`,
+  `password`, `rsa_private_key_file`, `relax_encryption=true` → RA2_256/RA2 (TigerVNC
+  1.13+, from `VNC_USERNAME`/`VNC_PASSWORD` in the viewer's environment) and Apple DH
+  (noVNC 1.6 asks for both). Older viewers can't connect. `d_vnc` decides by
+  `d_wayland_desktops` in `env.rc`.
+- **Password source**: `~/.config/tigervnc/passwd.plain` (mode 600, full password,
+  written by `start.sh` on first boot only for vnc-wayland images), else the TigerVNC
+  `passwd` decoded (`openssl enc -d -des-ecb -K e84ad660c4721ae0 -nopad -provider legacy
+  -provider default`, first 8 characters only: nested instances, which get a copy of the
+  parent's `passwd`). The Containerfile asserts that decode works.
+- **Exit**: menu Exit, or `LABWC_PID=$(pgrep -o -x labwc) labwc --exit` (`--exit` needs
+  `LABWC_PID`, set only in labwc's children).
+- Config in `/etc/xdg/labwc/{rc.xml,menu.xml,autostart}` (a `~/.config/labwc/` file of
+  the same name overrides). No panel; Super+Return = foot.
+- Why labwc, not sway: Arch's sway has `cap_sys_nice=ep` (breaks under nested podman);
+  labwc was proven headless before.
+
+## gnomewl: GNOME Shell over the RDP-in-VNC bridge
+`vnc-session` startup, in order (logs in `~/.cache/vnc-desktop/gnomewl/`):
+1. Private "system" bus at `$XDG_RUNTIME_DIR/system_bus_socket`; the config is generated
+   because `dbus-daemon` wants a `<listen>` even with `--address`. `mock-logind.py` on it
+   (without it: "Failed to start state machine", but things work; keep it).
+   `mock-session-manager.py` on the session bus: `org.gnome.SessionManager` stand-in;
+   Log Out / Power Off open the Shell's dialog, confirming sends SIGTERM to gnome-shell.
+2. Passwordless plaintext default keyring (same writer as `container/claude/`): grd
+   keeps its RDP credentials there.
+3. `env -u DISPLAY gnome-shell --headless …` (keep it off Xvnc's `:1`); wait for
+   `wayland-0`, then for Xwayland's display and mutter's cookie
+   `$XDG_RUNTIME_DIR/.mutter-Xwaylandauth.*` (X clients fail without `XAUTHORITY`:
+   "Missing X server"). `dbus-update-activation-environment` with them, or D-Bus-
+   activated apps (gnome-terminal-server, nautilus) open on `:1` (from `dbus-launch`).
+4. The 11 useful `gsd-*` plugins started directly: **GNOME 50's gnome-session needs
+   systemd** (only starts `gnome-session@gnome.target`), no fallback.
+5. pipewire, wireplumber, TLS cert into `~/.config/vnc-desktop/rdp-tls.{crt,key}`,
+   random `rdp-pass` if `start.sh` didn't write one (nested),
+   `grd-set-credentials` (stdin), grd in a restart loop while the Shell lives.
+6. `exec "$0" bridge <shell pid>`: the bridge loop runs `xfreerdp3 /args-from:stdin`
+   (one argument per line incl. `/p:` and empty `/d:`; `/from-stdin` prompts for the
+   domain) with `-clipboard /f /cert:ignore`, in the background with `wait -n` on it and
+   a Shell watcher, so SIGTERM is handled at once. When the Shell ends: kill all
+   descendants, exit → `vncserver` exits → the container stops.
+
+Key facts and traps:
+- **Why the exec**: `d_exec -s` copies `/proc/<session pid>/environ`, which is the
+  *starting* environment; `export` in bash doesn't change it. After the exec it holds
+  `WAYLAND_DISPLAY`, `DISPLAY=:0`, `XAUTHORITY`, `VNC_DISPLAY=:1` (d_exec copies
+  `VNC_DISPLAY` too). The session process is the child of the vncserver wrapper that isn't
+  Xvnc (`_d_session_sh`).
+- **`USER` isn't set by podman**: export `USER=${USER:-$(id -un)}`, else grd stores an
+  empty user name and xfreerdp3 gives up (`ERRCONNECT_CONNECT_CANCELLED`).
+- **`grdctl rdp set-credentials`** takes the password only as an argument or from a tty
+  prompt, and **segfaults reading a pipe**. `grd-set-credentials` (python3-gi +
+  `gir1.2-secret-1`) stores the same keyring item: schema
+  `org.gnome.RemoteDesktop.RdpCredentials`, no other attributes, secret = printed
+  `a{sv}` GVariant `{'username': <'u'>, 'password': <'p'>}`. Verify with
+  `grdctl status --show-credentials` (mask the password when printing).
+- `grdctl rdp enable` needs systemd: RDP `enable`/`view-only` are set in the gschema
+  override. `set-tls-cert` prints "BIO_new failed for certificate"; TLS still works.
+- **Clipboard**: a client with the clipboard on makes grd `g_error` in its FUSE
+  clipboard (`fusermount3: mount failed: Permission denied`; container root lacks
+  `CAP_SYS_ADMIN`). grd has no setting to turn it off; the restart loop recovers in ~2 s,
+  dropping every client. External clients need `-clipboard`. A `freerdp-proxy3` filter
+  (`[Channels] Clipboard=false`) dropped the channel but its NLA to grd stalled: open.
+- **No lock**: without GDM there is no ScreenShield: `org.gnome.ScreenSaver.Lock` errors
+  "ScreenShield was not provided", Super+L does nothing. Lockdown/screensaver/idle keys are
+  off in the override anyway.
+- `gnome-screenshot` hangs on the Shell's screenshot interface: the image has `scrot`
+  only (the build asserts `! command -v gnome-screenshot`).
+- Ports: `d_rdp_ports0=([gnomewl]=7450)`; `d_run` adds `-p ${bind}7450+N:3389` only with
+  `d_rdp=1`; `d_rdp` runs `xfreerdp3 /args-from:stdin /cert:tofu -clipboard` with the
+  home's `rdp-pass`. The bridge and external clients see the same screen (mirror mode).
+- Chrome works with `--ozone-platform=wayland` and `=x11`; Electron apps (OpenCode
+  Desktop) pick Wayland themselves. Agent desktops on gnomewl (`gnomewl-opencode`) need
+  no env.rc change but aren't built or tested yet; `claude` stays on `gnome`.
+
+## Secrets
+Never put a password on a command line or in an environment: `/proc/*/cmdline` and
+`environ` are checked. Pass it on stdin (`grd-set-credentials`, `xfreerdp3
+/args-from:stdin`) or in a mode-600 file in the runtime dir (wayvnc). The plaintext
+copies (`passwd.plain`, `rdp-pass`, the plaintext keyring, all mode 600) are as strong as
+TigerVNC's `passwd`. Don't print them while debugging: mask with
+`sed -E 's/[0-9a-f]{32}/<PW>/'` or similar.
+
+## Testing (see also the nested-testing skill)
+```bash
+source ./env.rc
+d_test 1 gnomewl labwc            # 17 checks each; add lxqt as an X regression
+d_target=gnomewl d_select 1; d_run; sleep 40
+cat "$d_home/.cache/vnc-desktop/gnomewl/session.log"     # setup errors, bridge restarts
+d_exec -s sh -c 'env | grep -E "^(DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|VNC_DISPLAY)="'
+cp -r tests "$d_home/.t"; d_exec -s bash "/home/$d_user/.t/lock.sh"   # bridge mode
+d_rdp=1 d_target=gnomewl d_run    # then an external client on 7450+N, clipboard off
+d_exec -s gdbus call --session --dest org.gnome.SessionManager \
+    --object-path /org/gnome/SessionManager --method org.gnome.SessionManager.Logout 1
+                                  # container must exit ("vncserver exited")
+```
+- No password leak: grep every `/proc/[0-9]*/{cmdline,environ}` in the instance for the
+  contents of `rdp-pass` / `passwd.plain`.
+- Without an RDP client on the parent, test the published port with
+  `podman run --rm -i --network host --entrypoint xfreerdp3 localhost/vnc-desktop-ubuntu:gnomewl-2604 /args-from:stdin`
+  and `/auth-only` (right password rc 0, wrong one fails).
+- `pkill -f PATTERN` inside `podman exec sh -c '…PATTERN…'` kills that shell too: use a
+  bracket (`'[g]nome-shell'`) or a separate exec.
+- Resources: `ps -eo nlwp=` / `rss=` sums; nested instances share the parent's `pids.max`.
+
+## Not done yet (PLAN-cc-2.md §5)
+- Runs on the DGX Spark (arm64; packages confirmed from indexes only) and in a top-level
+  instance (does the FUSE clipboard work there?).
+- A real RDP client with `d_rdp=1`; Super+Space and other chords through noVNC in a real
+  browser; Antigravity over Xwayland; keyboard layouts through RDP.
+- labwc stages for Debian 13 (labwc 0.8.3) and Fedora 45 (labwc 0.20.2): wayvnc 0.9.1,
+  wlr-randr, grim, wtype, foot, Xwayland are packaged on both. Arch: no sway (file cap).
+- **GPU opt-in** (not implemented): pass one Mesa render node by hand (`--device
+  /dev/dri/renderDNNN --group-add keep-groups`; mutter uses it unchanged, labwc needs
+  `WLR_RENDER_DRM_DEVICE`). Never hard-code `renderD128`, never pass `card*` or all of
+  `/dev/dri`. hwd23: Intel `renderD128` only (not the NVIDIA `renderD129`, not `card1`);
+  DGX Spark: CPU only (NVIDIA GB10 has no Mesa driver; CDI untried).
+- Dropped: KMS on vkms (host modprobe, root fakes, 1024x768, CPU anyway); Omarchy stays on
+  `research-20261117`.

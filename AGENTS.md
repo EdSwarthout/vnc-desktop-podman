@@ -28,6 +28,8 @@ directly if using an agent that doesn't auto-load them):
   changes inside a nested podman instance.
 - `.agents/skills/add-desktop/SKILL.md` — checklist for adding a distro desktop or a new
   distro stage to an existing desktop.
+- `.agents/skills/wayland-desktops/SKILL.md` — the Wayland desktops (`labwc` over wayvnc,
+  `gnomewl` over the RDP-in-VNC bridge): how they work, traps, testing, open work.
 - `.agents/skills/add-agent-desktop/SKILL.md` — checklist for adding an agent desktop
   (`<desktop>-<agent>`).
 
