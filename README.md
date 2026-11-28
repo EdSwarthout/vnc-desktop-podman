@@ -431,11 +431,8 @@ which one exited.
   'importKey')" over plain HTTP). Each instance makes a **self-signed certificate** on
   first boot (`~/.config/vnc-desktop/novnc-self.{crt,key}`), so the browser warns once
   per instance, and Chrome probably won't offer to save the password on a page with a
-  certificate error. To avoid both, give it a certificate your browser trusts (e.g.
-  from [mkcert](https://github.com/FiloSottile/mkcert), for the host's name): set
-  `d_novnc_cert=/path/host.pem` and `d_novnc_key=/path/host-key.pem` in `.env`, and
-  `d_run` copies them into the home as `~/.config/vnc-desktop/novnc.{crt,key}` (mode
-  600) on every run. To go back, unset them and delete those two files.
+  certificate error. To avoid both, give it a certificate your browser trusts: see
+  [Trusted noVNC certificate](#trusted-novnc-certificate-mkcert).
 - **VNC client:** `d_vnc` runs `vncviewer` against the selected instance using
   its stored password file. From another machine, point a VNC client at
   `<host>:6901` (Ubuntu instance 1).
@@ -445,6 +442,49 @@ which one exited.
 > The ports are published on all interfaces and VNC traffic (and noVNC over plain
 > HTTP) is unencrypted. Use this only on a trusted LAN behind a firewall, or set
 > `d_bind=127.0.0.1` in `.env` and use an SSH tunnel.
+
+### Trusted noVNC certificate (mkcert)
+
+The self-signed certificate names the instance (`u26-labwc-6903`), not the host you
+browse to, so trusting it doesn't help. Instead, make one certificate for the host's
+names with [mkcert](https://github.com/FiloSottile/mkcert) (a local CA that your
+browser trusts) and let every instance on that host use it:
+
+1. On the machine where the browser runs, **as the user who runs the browser** (not
+   root: mkcert keeps the CA in the user's home and adds it to that user's Chrome and
+   Firefox databases, `~/.pki/nssdb` for Chrome on Linux):
+   ```bash
+   sudo apt install mkcert libnss3-tools     # libnss3-tools: certutil
+   ls ~/.pki/nssdb || { mkdir -p ~/.pki/nssdb && certutil -d sql:$HOME/.pki/nssdb -N --empty-password; }
+   mkcert -install    # system trust store (asks for sudo) and the browsers' databases
+   ```
+   (`~/.pki/nssdb` only needs creating if Chrome has never run as that user.)
+2. Still there, make a certificate for every name you reach the instance host by, and
+   copy both files to that host (keep the key mode 600):
+   ```bash
+   mkcert myhost myhost.lan localhost 127.0.0.1   # → myhost+3.pem, myhost+3-key.pem
+   ```
+3. On the instance host, in `.env`:
+   ```bash
+   d_novnc_cert=$HOME/.config/vnc-desktop-certs/myhost+3.pem
+   d_novnc_key=$HOME/.config/vnc-desktop-certs/myhost+3-key.pem
+   ```
+   then `source env.rc` and `d_run`: it copies them into each instance's home as
+   `~/.config/vnc-desktop/novnc.{crt,key}` (mode 600) on every run, and `start.sh` uses
+   them instead of the self-signed one.
+4. Restart the browser completely; `https://myhost:6081/vnc.html` shows as secure (and
+   the browser can offer to save the password).
+
+A browser on another machine needs the CA too: copy `rootCA.pem` from `mkcert -CAROOT`
+(never `rootCA-key.pem`, which can sign certificates your browser trusts) and run
+`certutil -d sql:$HOME/.pki/nssdb -A -t C,, -n mkcert -i rootCA.pem` there (or import it
+in the browser's certificate settings as a trusted authority), then restart the
+browser. If `mkcert -install` says "no Firefox and/or Chrome/Chromium security databases
+found", it ran as the wrong user (e.g. root: undo with `mkcert -uninstall` there) or
+`~/.pki/nssdb` doesn't exist yet (the Chromium snap uses
+`~/snap/chromium/current/.pki/nssdb`). mkcert certificates last about two years: make a
+new one and `d_run` again. To go back to the self-signed certificate, unset
+`d_novnc_cert`/`d_novnc_key` and delete `~/.config/vnc-desktop/novnc.{crt,key}` in the home.
 
 ## Inside the container
 
