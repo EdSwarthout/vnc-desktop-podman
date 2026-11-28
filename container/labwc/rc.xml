@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<labwc_config>
+  <core><gap>0</gap></core>
+  <theme><cornerRadius>6</cornerRadius></theme>
+  <keyboard>
+    <default />
+    <keybind key="W-Return"><action name="Execute" command="foot" /></keybind>
+  </keyboard>
+</labwc_config>

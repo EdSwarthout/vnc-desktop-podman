@@ -8,6 +8,9 @@
 !container/gnomewl/mock-logind.py
 !container/gnomewl/mock-session-manager.py
 !container/gnomewl/vnc-session
+!container/labwc/autostart
+!container/labwc/menu.xml
+!container/labwc/rc.xml
 !container/nested-subids
 !container/opencode/setup-opencode.sh
 !container/start.sh

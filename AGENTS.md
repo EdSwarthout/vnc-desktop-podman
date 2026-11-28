@@ -99,7 +99,7 @@ Top-level files:
   new distros/targets there**).
 - `.containerignore` — allow-list for repo-root build context (`LICENSE`,
   `container/{start.sh,nested-subids,vnc-pkg,vncserver-wrapper,vnc-wayland,cli-installers,opencode/setup-opencode.sh}`,
-  the `gnomewl/` scripts, `user_files`). **Any new `COPY` source needs a `!` line here.**
+  the `gnomewl/` scripts, the `labwc/` config files, `user_files`). **Any new `COPY` source needs a `!` line here.**
 - `chrome/env.rc` — sourced by `env.rc`: `d_chrome`, `d_chrome_mcp`, `d_devtools`.
 - `tests/` — `tests.sh` (nested podman), `test_env.sh` (stubbed-`podman` unit tests, run in
   `.github/workflows/ci.yml` with `shellcheck`), `screenshot.sh`, `lock.sh`.
