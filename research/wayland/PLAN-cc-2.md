@@ -1,7 +1,7 @@
 # Wayland desktops: review of research-20261117 and plan (Claude Code)
 
-Status: Phases 1 and 2 done (2026-11-26), Phase 3 (`gnomewl`) done on amd64 nested
-(2026-11-28), branch research/wayland-cc; next: arm64 and host runs, then Phase 4 (docs). Phase 1's results are in [phase1/README.md](phase1/README.md), and its design
+Status: Phases 1 and 2 done (2026-11-26), Phases 3 (`gnomewl`, amd64 nested) and 4 (docs)
+done (2026-11-28), branch research/wayland-cc; next: arm64 and host runs (§5). Phase 1's results are in [phase1/README.md](phase1/README.md), and its design
 changes are folded into §2 below (reviewed 2026-11-28). Planned 2026-11-26. Builds
 on research/wayland (with deb/, vnc-pkg, AGENTS.md); input: origin/research-20261117 (3307cbf) and ./PLAN.md. Revision 2 of
 ./PLAN-cc.md, with PLAN.md's strong points folded in (comparison: ./PLAN-compare.md).
@@ -257,6 +257,11 @@ ends gnome-shell, the session and the container ("vncserver exited (status 0)");
 design decisions: gnomewl bridge and RDP password, labwc wayvnc auth, ports 7450+N),
 `.agents/skills/add-desktop` (Wayland notes: no hyphen in names, lock check),
 `docs/ubuntu/{gnomewl,labwc}.png` with `d_screenshots`.
+*Done 2026-11-28*: README (distro table, file table, Images table, a "Wayland desktops"
+section with RDP, ports note, Connect, `d_all` list), AGENTS.md (intro, layout incl.
+`vnc-wayland` and `gnomewl/`, `d_rdp`, password files, Desktop specifics for both, RDP
+ports), the add-desktop skill ("Wayland desktops"), `docs/README.md` and
+`docs/ubuntu/{labwc,gnomewl}.png` (nested, so the prompt shows the nested name).
 
 **Later, not in this plan**: labwc stages for Fedora/Arch; agent desktops on gnomewl
 (`gnomewl-opencode` etc. work by name with no env.rc change; `claude` stays
@@ -286,5 +291,5 @@ design decisions: gnomewl bridge and RDP password, labwc wayvnc auth, ports 7450
 
 ## 6. Resuming
 > Run labwc and gnomewl from research/wayland/PLAN-cc-2.md on the DGX Spark (arm64) and
-> in a top-level instance (`d_test`, `d_rdp=1` with a real client), then Phase 4 (docs).
+> in a top-level instance (`d_test`, `d_rdp=1` with a real client), and record the results.
 

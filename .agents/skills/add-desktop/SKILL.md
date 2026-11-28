@@ -28,7 +28,7 @@ Desktops are Layer 2 images built on a distro's `browser` stage
 
 2. **Prototype in a throwaway nested instance first:**
    - Verify an X11 session exists (Wayland-only sessions like GNOME Shell 50 cannot run on
-     TigerVNC).
+     TigerVNC; for those see "Wayland desktops" below).
    - Check whether the session manager requires systemd/logind; if so, start components
      directly (as in Ubuntu's `gnome`) or run a stand-in per-user system D-Bus (as in
      Debian's `gnome`).
@@ -72,6 +72,27 @@ Desktops are Layer 2 images built on a distro's `browser` stage
    - `AGENTS.md`: intro, Repository layout, Design decisions (Desktop specifics).
    - Capture fresh-home screenshot: `[d_distro=<distro>] d_screenshots N <desktop>` and add
      a section in `docs/README.md`.
+
+## Wayland desktops
+Wayland compositors can't be a session on the VNC X server; two patterns exist (Ubuntu
+`labwc`, `gnomewl`; see AGENTS.md Desktop specifics):
+- **Compositor + wayvnc** (wlroots, `container/labwc/`): install `container/vnc-wayland`
+  as `/usr/local/bin/vnc-wayland` (its presence makes `start.sh` run it instead of
+  `vncserver`), and make `vnc-session` exec the compositor on wlroots' headless backend
+  (`WLR_BACKENDS=headless`; pixman without a render node). Add the desktop to
+  `d_wayland_desktops` in `env.rc` (user + password login for `d_vnc`). Include `grim`
+  (screenshots) and `wtype` (`tests/lock.sh` Wayland mode); runtime dir
+  `/tmp/runtime-<uid>`, socket `wayland-0`.
+- **Headless compositor + RDP bridge** (`container/gnomewl/`): keep Xvnc, and let
+  `vnc-session` show the compositor through a full-screen RDP client on `:1`. For
+  `d_exec -s` the session process must *exec* into its final loop after exporting
+  `WAYLAND_DISPLAY`/`DISPLAY`/`XAUTHORITY`/`VNC_DISPLAY` (`/proc/<pid>/environ` holds
+  only the starting environment). Add a `d_rdp_ports0` entry for published RDP.
+- **Target names have no hyphen** (`gnomewl`, not `gnome-wayland`): `env.rc` reads
+  `X-Y` as desktop `X` + agent `Y`.
+- Check `tests/lock.sh` picks the right mode (x11, Wayland, or bridge) and still types
+  into a window after every lock request; pass secrets to helpers on stdin, never as
+  arguments.
 
 ## Validation
 - `shellcheck` passes on all scripts and `bash tests/test_env.sh` passes.
