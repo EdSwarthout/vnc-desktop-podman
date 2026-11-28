@@ -243,6 +243,19 @@ else
     fail "d_run missing d_novnc_cert" "got: $out"
 fi
 
+# 4a''. d_vnc and d_novnc print the address for another machine on the host only
+out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/vnc'; d_target=xfce; d_select 7 >/dev/null
+    hostname() { echo hosty; }; vncviewer() { :; }; xdg-open() { :; }; d_vnc; d_novnc" 2>&1)
+nout=$(run_env "container=podman D_NAME=7401-u26-gnome-cl-7401; source '$repo/env.rc'; d_target=xfce; d_select 7 >/dev/null
+    hostname() { echo hosty; }; vncviewer() { :; }; xdg-open() { :; }; d_vnc; d_novnc" 2>&1)
+if grep -Fxq 'd_vnc: from another machine: hosty:6907' <<< "$out" \
+   && grep -Fxq 'd_novnc: from another machine: https://hosty:6087/vnc.html' <<< "$out" \
+   && ! grep -q 'from another machine' <<< "$nout"; then
+    pass "d_vnc and d_novnc print the remote address on the host only"
+else
+    fail "remote address" "host: $out / nested: $nout"
+fi
+
 # 4b. d_vnc on a Wayland desktop: user name + password via the viewer's environment,
 # the password never printed; an X desktop still uses -passwd
 h=$tmp/vnc/u26-labwc-6907/.config/tigervnc
