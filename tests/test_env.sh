@@ -222,6 +222,27 @@ else
     pass "d_rdp refuses a desktop without RDP"
 fi
 
+# 4a'. d_run copies d_novnc_cert/d_novnc_key into the home, mode 600; a missing one is
+# only warned about
+mkdir -p "$tmp/cert/u26-xfce-6905/.config/tigervnc" && echo x > "$tmp/cert/u26-xfce-6905/.config/tigervnc/passwd"
+printf 'CERT\n' > "$tmp/own.crt"; printf 'KEY\n' > "$tmp/own.key"
+run_env "container=; source '$repo/env.rc'; d_dir='$tmp/cert'; d_target=xfce; d_select 5 >/dev/null
+    d_novnc_cert='$tmp/own.crt' d_novnc_key='$tmp/own.key' d_run" >/dev/null 2>&1
+c=$tmp/cert/u26-xfce-6905/.config/vnc-desktop
+if [ "$(cat "$c/novnc.crt" 2>/dev/null)" = CERT ] && [ "$(cat "$c/novnc.key" 2>/dev/null)" = KEY ] \
+   && [ "$(stat -c %a "$c/novnc.key")" = 600 ] && [ "$(stat -c %a "$c/novnc.crt")" = 600 ]; then
+    pass "d_run copies d_novnc_cert/d_novnc_key into the home, mode 600"
+else
+    fail "d_run d_novnc_cert" "got: $(ls -l "$c" 2>&1)"
+fi
+out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/cert'; d_target=xfce; d_select 5 >/dev/null
+    d_novnc_cert='$tmp/missing.crt' d_novnc_key='$tmp/own.key' d_run" 2>&1)
+if grep -q 'need both files' <<< "$out" && grep -Fq '[podman run ' <<< "$out"; then
+    pass "d_run warns about a missing d_novnc_cert and still runs"
+else
+    fail "d_run missing d_novnc_cert" "got: $out"
+fi
+
 # 4b. d_vnc on a Wayland desktop: user name + password via the viewer's environment,
 # the password never printed; an X desktop still uses -passwd
 h=$tmp/vnc/u26-labwc-6907/.config/tigervnc

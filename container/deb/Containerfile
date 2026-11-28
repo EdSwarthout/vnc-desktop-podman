@@ -201,11 +201,13 @@ ENV DISPLAY=:1 \
     VNC_RESOLUTION=1440x900
 
 # dbus-x11: xstartup runs the session under dbus-launch (desktops and Chrome use the bus)
+# openssl: start.sh's self-signed certificate for noVNC over HTTPS
 # xdotool: keys, clicks and window queries for tests (env.rc's d_test, tests/lock.sh)
 # keep list sorted
 RUN apt-get update && apt-get install -y --no-install-recommends \
     dbus-x11 \
     novnc \
+    openssl \
     tigervnc-standalone-server \
     tigervnc-tools \
     tigervnc-viewer \

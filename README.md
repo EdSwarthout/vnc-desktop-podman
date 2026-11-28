@@ -87,7 +87,8 @@ Why use it: [A full Linux desktop for your AI agent, in a rootless container](do
 2. **Create `.env`** next to `env.rc` with the VNC password (VNC only uses
    the first 8 characters) and your `d_dir`. `env.rc` sources it, so it can
    override any of the defaults at the top of `env.rc` (`d_dir`, `d_user`,
-   `d_bind`, `d_distro`, `d_target`, `d_aptcaches`, `d_homes0`, `d_run_opts`):
+   `d_bind`, `d_distro`, `d_target`, `d_aptcaches`, `d_homes0`, `d_run_opts`,
+   `d_novnc_cert`/`d_novnc_key`, see [Connect](#connect-to-the-desktop)):
    ```bash
    cat > .env <<'EOF'
    export VNC_PASSWORD=yourpass
@@ -197,7 +198,8 @@ headless backend, shown by **`wayvnc`** on the same port 5901 (and noVNC) in pla
 TigerVNC. No panel: right-click the background for the menu (**Terminal** (foot),
 **Google Chrome**, **Exit**, which ends the session and stops the container);
 Super+Return opens a terminal. wayvnc has no classic VNC password: **log in with user
-name + password**, the container user and the VNC password. noVNC asks for both;
+name + password**, the container user and the VNC password. noVNC asks for both
+(open it over **HTTPS** from other machines: [Connect](#connect-to-the-desktop));
 `d_vnc` passes them to TigerVNC 1.13+ (`VNC_USERNAME`/`VNC_PASSWORD` in the viewer's
 environment only), which shows a "server key fingerprint" on first connect. Older
 viewers without RSA-AES can't connect. On first boot `start.sh` keeps the whole
@@ -422,16 +424,26 @@ which one exited.
 
 - **Browser (noVNC):** `d_novnc` opens the selected instance's page in your
   default browser (`xdg-open`); from another machine it's
-  `http://<host>:6081/vnc.html` for Ubuntu instance 1 (see the table above). Then
-  enter the VNC password.
+  `https://<host>:6081/vnc.html` for Ubuntu instance 1 (see the table above). Then
+  enter the VNC password. The port serves both HTTP and HTTPS. Use HTTPS from other
+  machines: browsers give noVNC the Web Crypto API only over HTTPS or on `localhost`,
+  and `labwc`'s login needs it ("Cannot read properties of undefined (reading
+  'importKey')" over plain HTTP). Each instance makes a **self-signed certificate** on
+  first boot (`~/.config/vnc-desktop/novnc-self.{crt,key}`), so the browser warns once
+  per instance, and Chrome probably won't offer to save the password on a page with a
+  certificate error. To avoid both, give it a certificate your browser trusts (e.g.
+  from [mkcert](https://github.com/FiloSottile/mkcert), for the host's name): set
+  `d_novnc_cert=/path/host.pem` and `d_novnc_key=/path/host-key.pem` in `.env`, and
+  `d_run` copies them into the home as `~/.config/vnc-desktop/novnc.{crt,key}` (mode
+  600) on every run. To go back, unset them and delete those two files.
 - **VNC client:** `d_vnc` runs `vncviewer` against the selected instance using
   its stored password file. From another machine, point a VNC client at
   `<host>:6901` (Ubuntu instance 1).
 - `labwc` asks for a user name too (the container user), and `gnomewl` can also be
   reached over RDP (`d_rdp=1 d_run`, then `d_rdp`): see [Wayland desktops](#wayland-desktops).
 
-> The ports are published on all interfaces and VNC/noVNC traffic is
-> unencrypted. Use this only on a trusted LAN behind a firewall, or set
+> The ports are published on all interfaces and VNC traffic (and noVNC over plain
+> HTTP) is unencrypted. Use this only on a trusted LAN behind a firewall, or set
 > `d_bind=127.0.0.1` in `.env` and use an SSH tunnel.
 
 ## Inside the container
@@ -573,7 +585,7 @@ removed again afterwards) and saves `docs/<distro>/<target>.png`.
 removed again afterwards, unless `d_test_keep=1`) and prints `ok`/`FAIL` per check:
 the instance comes up, nested podman works (`tests/tests.sh`), no `VNC_PASSWORD` in
 `podman inspect` or any process, no `sudo`, the apt cache mounts, noVNC answers on
-IPv4 and IPv6, Chrome (on Arch: Chromium) renders a page, a screenshot, the screen can't be locked (`tests/lock.sh`: it sends
+IPv4 and IPv6 and over HTTPS, Chrome (on Arch: Chromium) renders a page, a screenshot, the screen can't be locked (`tests/lock.sh`: it sends
 every lock request it knows, then checks that typing still reaches a window),
 ending the session stops the container and `podman start` brings it back. Build
 logs, check output and screenshots go to `$d_test_dir` (default `/tmp/d_test`).

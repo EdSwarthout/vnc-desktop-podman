@@ -44,7 +44,12 @@ Target names never have a hyphen: `env.rc` reads `X-Y` as desktop `X` + agent `Y
 - **Auth**: wayvnc 0.9.1 has **no VncAuth**. Config `enable_auth=true`, `username`,
   `password`, `rsa_private_key_file`, `relax_encryption=true` → RA2_256/RA2 (TigerVNC
   1.13+, from `VNC_USERNAME`/`VNC_PASSWORD` in the viewer's environment) and Apple DH
-  (noVNC 1.6 asks for both). Older viewers can't connect. `d_vnc` decides by
+  (noVNC 1.6 asks for both). Older viewers can't connect. **noVNC needs a secure
+  context** for it: its ARD/RSA-AES code uses `window.crypto.subtle`, which browsers
+  give only to HTTPS or `localhost` pages, so `http://<host>:<port>` from another machine
+  fails with "Cannot read properties of undefined (reading 'importKey')". Use
+  `https://<host>:<port>/vnc.html` (websockify serves both; see `start.sh`). VncAuth on
+  the X desktops is plain-JS DES, so they work over HTTP. `d_vnc` decides by
   `d_wayland_desktops` in `env.rc`.
 - **Password source**: `~/.config/tigervnc/passwd.plain` (mode 600, full password,
   written by `start.sh` on first boot only for vnc-wayland images), else the TigerVNC
@@ -127,7 +132,7 @@ TigerVNC's `passwd`. Don't print them while debugging: mask with
 ## Testing (see also the nested-testing skill)
 ```bash
 source ./env.rc
-d_test 1 gnomewl labwc            # 17 checks each; add lxqt as an X regression
+d_test 1 gnomewl labwc            # 18 checks each; add lxqt as an X regression
 d_target=gnomewl d_select 1; d_run; sleep 40
 cat "$d_home/.cache/vnc-desktop/gnomewl/session.log"     # setup errors, bridge restarts
 d_exec -s sh -c 'env | grep -E "^(DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|VNC_DISPLAY)="'

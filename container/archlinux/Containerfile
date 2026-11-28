@@ -203,9 +203,11 @@ ENV DISPLAY=:1 \
 # tigervnc: Xvnc, vncpasswd and vncviewer in one package
 # ttf-dejavu, xorg-fonts-misc: a TrueType default, and the "fixed" bitmap font xterm
 # wants; xorg-mkfontscale's pacman hook writes the fonts.dir the X server finds it by
+# openssl: start.sh's self-signed certificate for noVNC over HTTPS
 # xdotool: keys, clicks and window queries for tests (env.rc's d_test, tests/lock.sh)
 # keep list sorted
 RUN pacman -Syu --noconfirm --needed \
+    openssl \
     tigervnc \
     ttf-dejavu \
     xdotool \

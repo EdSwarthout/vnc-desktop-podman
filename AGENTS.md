@@ -77,7 +77,7 @@ Under `container/` (build context is always the repo root):
   exports `$SHELL` from passwd, first-boot home seeding (`/etc/skel`, guarded `~/.local/bin`
   PATH, `user_files.tar`, `D_NAME` prompt), runs `sudo /usr/local/sbin/nested-subids`,
   converts/deletes `passwd.init`, starts `vncserver -fg` (or `vnc-wayland` when present) +
-  `websockify` (or `sleep infinity` for `base`).
+  `websockify` (HTTP + HTTPS; or `sleep infinity` for `base`).
 - `nested-subids` — `/usr/local/sbin/nested-subids`, run via `sudo` at boot to fit
   `/etc/subuid`/`/etc/subgid` and `newuidmap`/`newgidmap` file caps to the container.
 - `vnc-pkg` — `/usr/local/sbin/vnc-pkg` (sudo-allowed) + `/usr/local/bin/vnc-pkg` wrapper:
@@ -194,7 +194,11 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
 - **Networking & ports**: Published on all interfaces by default (trusted LAN);
   `d_bind=127.0.0.1` in `.env` restricts `d_run` to localhost. Default `d_run_opts` is
   `("-d" "--cap-add=NET_RAW")`; debug `pasta` host-gateway flags are opt-in in `.env`.
-  `label=disable` (not `:z`) on mounts.
+  `label=disable` (not `:z`) on mounts. noVNC's port serves HTTP and HTTPS (websockify
+  `--cert`/`--key`, no `--ssl-only`): `start.sh` uses `~/.config/vnc-desktop/novnc.{crt,key}`
+  (copied by `d_run` from `d_novnc_cert`/`d_novnc_key`) or a self-signed
+  `novnc-self.{crt,key}` made on first boot (`openssl` in every `vnc` stage). HTTPS is
+  needed from other hosts for noVNC's Web Crypto (secure context), e.g. wayvnc's login.
 - **Port & instance scheme** (N = 1..49): `<short_distro>-<short_target>-<VNC port>`
   (`u26`, `d13`, `f45`, `arch`; agents abbreviated `agy`/`oc`/`cl`, e.g. `u26-lxqt-6901`,
   `u26-gnome-agy-7201`; nested prefixes the parent port chain: `7201-u26-gnome-cl-7401`).

@@ -36,8 +36,9 @@ d_distro=ubuntu d_test_keep=1 d_test 1 lxqt # leaves container running afterward
   warnings.
 - `d_test` verifies: build, startup, `tests/tests.sh` (nested podman), no `VNC_PASSWORD`
   in `podman inspect` or `/proc/*/environ`, `sudo -n true` refused, shared apt caches
-  mounted, noVNC on `127.0.0.1` and `[::1]`, headless Chrome/Chromium render, screenshot,
-  `tests/lock.sh`, session logout stopping the container, and `podman start` recovery.
+  mounted, noVNC on `127.0.0.1` and `[::1]` and over HTTPS, headless Chrome/Chromium
+  render, screenshot, `tests/lock.sh`, session logout stopping the container, and
+  `podman start` recovery.
 
 ## 3. Manual / interactive nested debugging
 ```bash

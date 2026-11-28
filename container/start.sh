@@ -129,14 +129,37 @@ else
 fi
 vnc_pid=$!
 
-# Browser access: http://localhost:6080/vnc.html
+# Browser access: http://localhost:6080/vnc.html, or https://<host>:6080/vnc.html: given a
+# certificate, websockify serves both on the one port (it tells them apart by the first
+# bytes). HTTPS matters from other machines: browsers give noVNC the Web Crypto API only
+# in a secure context (HTTPS or localhost), and noVNC needs it for wayvnc's login
+# (labwc). The certificate is ~/.config/vnc-desktop/novnc.{crt,key} if the home has one
+# (d_run copies d_novnc_cert/d_novnc_key there: e.g. one the host browser trusts),
+# else a self-signed one made on first boot (the browser warns once).
+cdir=~/.config/vnc-desktop
+if [ -s "$cdir/novnc.crt" ] && [ -s "$cdir/novnc.key" ]; then
+    cert=$cdir/novnc.crt key=$cdir/novnc.key
+else
+    cert=$cdir/novnc-self.crt key=$cdir/novnc-self.key
+    if [ ! -s "$cert" ] || [ ! -s "$key" ]; then
+        ( umask 077; mkdir -p "$cdir" && openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+            -subj /CN=vnc-desktop -addext "subjectAltName=DNS:$(hostname),DNS:localhost,IP:127.0.0.1" \
+            -keyout "$key" -out "$cert" 2>/dev/null ) || rm -f "$cert" "$key"
+    fi
+fi
+tls=()
+if [ -s "$cert" ] && [ -s "$key" ]; then
+    tls=(--cert="$cert" --key="$key")
+else
+    echo "start.sh: no certificate for noVNC (no openssl?); HTTP only" >&2
+fi
 # Listen on [::], which takes IPv4 too (bindv6only is 0), so the published port also
 # works over IPv6, e.g. via localhost = ::1; IPv4 only if the container has no IPv6.
 listen=6080
 if [ -n "$(cat /proc/net/if_inet6 2>/dev/null)" ] && [ "$(cat /proc/sys/net/ipv6/bindv6only 2>/dev/null)" = 0 ]; then
     listen='[::]:6080'
 fi
-websockify --web=/usr/share/novnc "$listen" 127.0.0.1:5901 &
+websockify "${tls[@]}" --web=/usr/share/novnc "$listen" 127.0.0.1:5901 &
 
 rc=0
 wait -n -p done_pid || rc=$?
