@@ -225,6 +225,8 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
 - `start.sh` runs under `set -e`: keep first-boot blocks idempotent.
 - Update `README.md` (and `AGENTS.md` / skills) for user-visible or structural changes.
 - Commit only when asked, directly on `main` (no feature branches). **Never push.**
+- Research branches (`research/*`) are snapshots of past investigations, not kept current:
+  once their work is on `main`, later fixes go on `main` only.
 
 ## Gotchas
 - **Open (pasta debug)**: with optional `d_run_opts` `--network=pasta:-T,5201,--map-gw`
