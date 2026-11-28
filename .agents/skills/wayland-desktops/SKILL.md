@@ -25,8 +25,9 @@ desktops use two different patterns.
 | `lock.sh` mode | Wayland (`foot` + `wtype`) | bridge (xterm on Xwayland, keys via xdotool on `VNC_DISPLAY`) |
 | Idle cost | small | ~1.3 GB RSS, ~370 threads |
 
-Both: Ubuntu 26.04 only so far, amd64 + arm64 packages (arm64 not yet run), CPU
-rendering, runtime dir `/tmp/runtime-<uid>`, socket `wayland-0`, Xwayland on `:0`.
+Both: Ubuntu 26.04 only so far; `d_test` passes on amd64 (nested) and arm64 (DGX Spark,
+top-level). CPU rendering, runtime dir `/tmp/runtime-<uid>`, socket `wayland-0`, Xwayland
+on `:0`.
 Target names never have a hyphen: `env.rc` reads `X-Y` as desktop `X` + agent `Y`.
 
 ## labwc + wayvnc
@@ -146,8 +147,8 @@ d_exec -s gdbus call --session --dest org.gnome.SessionManager \
 - Resources: `ps -eo nlwp=` / `rss=` sums; nested instances share the parent's `pids.max`.
 
 ## Not done yet
-- Runs on the DGX Spark (arm64; packages confirmed from indexes only) and in a top-level
-  instance (does the FUSE clipboard work there?).
+- Does the FUSE clipboard work in a top-level instance (`d_test` passed top-level on
+  arm64, but it doesn't use an RDP client with the clipboard on)? A top-level amd64 run.
 - A real RDP client with `d_rdp=1`; Super+Space and other chords through noVNC in a real
   browser; Antigravity over Xwayland; keyboard layouts through RDP.
 - labwc stages for Debian 13 (labwc 0.8.3) and Fedora 45 (labwc 0.20.2): wayvnc 0.9.1,
