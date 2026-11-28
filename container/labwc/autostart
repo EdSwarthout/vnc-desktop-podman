@@ -1,0 +1,2 @@
+swaybg -c '#2e3440' >/dev/null 2>&1 &
+foot >/dev/null 2>&1 &

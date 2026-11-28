@@ -1,0 +1,161 @@
+#!/bin/bash
+# gnomewl's session (/usr/local/bin/vnc-session, run by xstartup under dbus-launch as on
+# every X desktop): GNOME Shell 50 headless (Wayland, with Xwayland), and
+# gnome-remote-desktop (grd) mirroring its monitor over RDP, shown on the VNC display
+# (Xvnc :1) by a full-screen xfreerdp3: the "RDP-in-VNC bridge". noVNC, d_vnc, scrot on
+# :1 and XTEST input work as on the X desktops. The session lasts as long as gnome-shell:
+# Log Out (mock-session-manager.py) or killing this process stops the container.
+#
+# GNOME 50's gnome-session needs systemd, so this starts the parts itself: a private
+# "system" bus with a mock logind, a mock org.gnome.SessionManager, gnome-shell, the
+# gsd-* plugins, pipewire, wireplumber and grd (restarted when it exits: a client with
+# the clipboard on aborts it in its FUSE clipboard). When everything is up it execs
+# itself as the bridge loop ("bridge" argument) with the Shell's WAYLAND_DISPLAY,
+# Xwayland's DISPLAY and XAUTHORITY exported, so this process's environment (which
+# d_exec -s copies) points at the Shell; VNC_DISPLAY is the Xvnc display.
+#
+# RDP login: user $USER, password ~/.config/vnc-desktop/rdp-pass (start.sh writes the VNC
+# password there on first boot; else a random one is made here). It's passed to grdctl
+# (grd-set-credentials) and xfreerdp3 on stdin, never on a command line or in the environment.
+# Logs: ~/.cache/vnc-desktop/gnomewl/.
+set -u
+lib=/usr/local/libexec/vnc-desktop
+logs=$HOME/.cache/vnc-desktop/gnomewl
+cfg=$HOME/.config/vnc-desktop
+export USER=${USER:-$(id -un)}   # podman sets no USER: grd would store an empty user name
+
+# descendants PID: every process below PID, children after their own children
+descendants() {
+    local c
+    for c in $(pgrep -P "$1"); do descendants "$c"; echo "$c"; done
+}
+stop_all() {
+    local p ps
+    ps=$(descendants $$)
+    # shellcheck disable=SC2086
+    [ -n "$ps" ] && kill $ps 2>/dev/null
+    sleep 1
+    for p in $ps; do kill -9 "$p" 2>/dev/null; done
+}
+
+# --- The bridge loop (this process, exec'ed below with the Shell's environment) -----
+if [ "${1:-}" = bridge ]; then
+    shell=$2
+    trap 'stop_all; exit 0' TERM INT HUP
+    # A watcher, so that the loop's wait also ends when gnome-shell does (it isn't this
+    # bash's job, so bash can't wait for it)
+    ( while kill -0 "$shell" 2>/dev/null; do sleep 1; done ) &
+    watch=$!
+    while kill -0 "$shell" 2>/dev/null; do
+        # /args-from:stdin: one argument per line, the password among them (/from-stdin
+        # would prompt for the domain first)
+        printf '%s\n' /v:127.0.0.1 "/u:$USER" "/p:$(cat "$cfg/rdp-pass")" /d: /f -clipboard \
+                /cert:ignore /log-level:WARN \
+            | DISPLAY=$VNC_DISPLAY xfreerdp3 /args-from:stdin >>"$logs/xfreerdp.log" 2>&1 &
+        rdp=$!
+        wait -n "$rdp" "$watch"
+        kill -0 "$rdp" 2>/dev/null || echo "$(date) xfreerdp3 exited" >>"$logs/session.log"
+        sleep 1
+    done
+    echo "$(date) gnome-shell ended: the session ends" >>"$logs/session.log"
+    stop_all
+    exit 0
+fi
+
+# --- Setup ---------------------------------------------------------------------------
+mkdir -p "$logs" "$cfg"
+exec 2>>"$logs/session.log"
+echo "=== $(date) gnomewl session starts" >&2
+trap 'stop_all; exit 1' TERM INT HUP
+VNC_DISPLAY=$DISPLAY
+XDG_RUNTIME_DIR=/tmp/runtime-$(id -u)
+export XDG_RUNTIME_DIR
+mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+# Sockets left by `podman restart` would make the Shell pick wayland-1
+rm -f "$XDG_RUNTIME_DIR"/wayland-[0-9]* "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.*
+export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_DESKTOP=gnome
+export GNOME_SHELL_SESSION_MODE=user
+
+# 1. Private system bus (dbus-daemon wants a <listen> even with --address), mock logind
+# (GNOME runs without, but logs "Failed to start state machine"), mock session manager
+sock=$XDG_RUNTIME_DIR/system_bus_socket
+rm -f "$sock"
+cat > "$XDG_RUNTIME_DIR/system-bus.conf" <<EOF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>system</type>
+  <listen>unix:path=$sock</listen>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/>
+  </policy>
+</busconfig>
+EOF
+export DBUS_SYSTEM_BUS_ADDRESS=unix:path=$sock
+dbus-daemon --config-file="$XDG_RUNTIME_DIR/system-bus.conf" --nofork --nopidfile 2>>"$logs/system-bus.log" &
+for _ in $(seq 50); do [ -S "$sock" ] && break; sleep 0.1; done
+"$lib/mock-logind.py" 2>>"$logs/mock-logind.log" &
+"$lib/mock-session-manager.py" 2>>"$logs/mock-session-manager.log" &
+
+# 2. A passwordless default keyring (grd keeps its RDP credentials there), as in
+# gnome-claude: a plain-text keyring file, protected only by the home's permissions
+k=$HOME/.local/share/keyrings
+if [ ! -e "$k/default" ]; then (
+    umask 077; mkdir -p "$k"
+    [ -e "$k/Default_keyring.keyring" ] || printf '%s\n' "[keyring]" "display-name=Default keyring" \
+        "ctime=0" "mtime=0" "lock-on-idle=false" "lock-after=false" > "$k/Default_keyring.keyring"
+    printf Default_keyring > "$k/default"
+) fi
+
+# 3. GNOME Shell, headless, away from the Xvnc display; Xwayland is :0
+env -u DISPLAY gnome-shell --headless --wayland --virtual-monitor "${VNC_RESOLUTION:-1440x900}" \
+    >>"$logs/shell.log" 2>&1 &
+shell=$!
+for _ in $(seq 150); do [ -S "$XDG_RUNTIME_DIR/wayland-0" ] && break; sleep 0.2; done
+kill -0 "$shell" 2>/dev/null && [ -S "$XDG_RUNTIME_DIR/wayland-0" ] \
+    || { echo "gnome-shell didn't start (see $logs/shell.log)" >&2; stop_all; exit 1; }
+export WAYLAND_DISPLAY=wayland-0
+# Xwayland's display and mutter's cookie for it (X clients fail without the cookie)
+xauth='' xw=''
+for _ in $(seq 50); do
+    xauth=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name '.mutter-Xwaylandauth.*' | head -n 1)
+    xw=$(find /tmp/.X11-unix -maxdepth 1 -name 'X*' -printf '%f\n' 2>/dev/null | sed 's/^X//' \
+         | grep -vx "${VNC_DISPLAY#:}" | sort -n | head -n 1)
+    [ -n "$xauth" ] && [ -n "$xw" ] && break
+    sleep 0.2
+done
+if [ -n "$xw" ]; then export DISPLAY=:$xw XAUTHORITY=$xauth; else unset DISPLAY; echo "no Xwayland display" >&2; fi
+# D-Bus-activated apps (gnome-terminal-server, nautilus, gnome-keyring) get the bus's
+# activation environment, which dbus-launch filled with DISPLAY=:1: the Shell's instead
+dbus-update-activation-environment USER WAYLAND_DISPLAY XDG_RUNTIME_DIR XDG_SESSION_TYPE \
+    XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP DBUS_SYSTEM_BUS_ADDRESS GNOME_SHELL_SESSION_MODE \
+    ${DISPLAY:+DISPLAY XAUTHORITY}
+# gnome-settings-daemon's plugins (gnome-session would start them): the useful ones
+# here, without wwan, smartcard, rfkill, usb-protection, print-notifications
+for g in a11y-settings color datetime housekeeping keyboard media-keys power \
+         screensaver-proxy sharing sound xsettings; do
+    if [ -x "/usr/libexec/gsd-$g" ]; then "/usr/libexec/gsd-$g" >>"$logs/gsd.log" 2>&1 & fi
+done
+
+# 4. pipewire + wireplumber (grd's screen cast), then grd in mirror mode
+pipewire >>"$logs/pipewire.log" 2>&1 &
+sleep 1
+wireplumber >>"$logs/wireplumber.log" 2>&1 &
+[ -s "$cfg/rdp-tls.key" ] || ( umask 077; openssl req -new -newkey rsa:2048 -days 3650 -nodes -x509 \
+    -subj /CN=vnc-desktop -out "$cfg/rdp-tls.crt" -keyout "$cfg/rdp-tls.key" 2>/dev/null )
+[ -s "$cfg/rdp-pass" ] || ( umask 077; od -An -N16 -tx1 /dev/urandom | tr -d ' \n' > "$cfg/rdp-pass" )
+# set-tls-cert prints "BIO_new failed for certificate", but TLS works
+grdctl rdp set-tls-cert "$cfg/rdp-tls.crt" >/dev/null 2>&1
+grdctl rdp set-tls-key "$cfg/rdp-tls.key"
+# (grdctl rdp set-credentials takes the password only as an argument or from a prompt)
+printf '%s\n' "$USER" "$(cat "$cfg/rdp-pass")" | "$lib/grd-set-credentials" \
+    || echo "grd-set-credentials failed: the bridge can't log in" >&2
+( while kill -0 "$shell" 2>/dev/null; do
+      /usr/libexec/gnome-remote-desktop-daemon >>"$logs/grd.log" 2>&1
+      echo "$(date) gnome-remote-desktop-daemon exited ($?)" >&2; sleep 2
+  done ) &
+# Port 3389 (0x0D3D) listening
+for _ in $(seq 100); do grep -q ':0D3D 00000000:0000 0A' /proc/net/tcp /proc/net/tcp6 2>/dev/null && break; sleep 0.2; done
+
+# 5. The bridge, as this process: see the top
+export VNC_DISPLAY
+exec "$0" bridge "$shell"

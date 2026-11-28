@@ -6,7 +6,7 @@ coding-agent CLIs. Distros and their desktops:
 
 | Distro | Desktops |
 |--------|----------|
-| Ubuntu 26.04 | XFCE, LXQt, GNOME Flashback, KDE Plasma, MATE, Cinnamon |
+| Ubuntu 26.04 | XFCE, LXQt, GNOME Flashback, KDE Plasma, MATE, Cinnamon; Wayland: labwc, GNOME Shell ([Wayland desktops](#wayland-desktops)) |
 | Debian 13 (trixie) | GNOME Shell |
 | Fedora 45 | XFCE, LXQt |
 | Arch Linux | Openbox (with Chromium) |
@@ -25,19 +25,20 @@ Why use it: [A full Linux desktop for your AI agent, in a rootless container](do
 |-----------------|---------------------------------------------------------------|
 | `container/`    | What the images are built from (you normally don't touch it): |
 | `container/deb/`, `fedora/`, `archlinux/` | `Containerfile` with the distro's stages `base` → `vnc` → `browser` (`deb/` is shared by Ubuntu and Debian; see [Images](#images)) |
-| `container/xfce/`, `lxqt/`, `gnome/`, `kde/`, `mate/`, `cinnamon/`, `openbox/` | Desktops: a `Containerfile` with one stage per distro that has the desktop, built on that distro's `browser` |
+| `container/xfce/`, `lxqt/`, `gnome/`, `kde/`, `mate/`, `cinnamon/`, `openbox/`, `labwc/`, `gnomewl/` | Desktops: a `Containerfile` with one stage per distro that has the desktop, built on that distro's `browser` (`gnomewl/` also has its session script and helpers) |
 | `container/opencode/`, `antigravity/`, `claude/` | [Agent desktops](#agent-desktops): a `Containerfile` with one stage per distro, built on a desktop, and a README |
 | `container/chrome/` | `devtools`: a `Containerfile`, Ubuntu's `browser` + Chrome Canary and browser tools |
 | `container/cli-installers/` | `install_claude`, `install_agy`, `install_opencode`, `install_grok`, `install_t3code`, in every `browser` stage (see [CLI installers](#cli-installers)) |
 | `container/start.sh` | Container entrypoint (all images): first-boot setup, starts the VNC session if the stage has one |
 | `container/vnc-pkg` | `/usr/local/sbin/vnc-pkg` (sudo-allowed) + `/usr/local/bin/vnc-pkg` wrapper: upgrade, install, or remove repo packages inside an instance |
 | `container/vncserver-wrapper` | `/usr/local/bin/vncserver` in every `vnc` stage: runs the VNC X server and the session in the foreground |
+| `container/vnc-wayland` | `/usr/local/bin/vnc-wayland` in `labwc`: runs the compositor and `wayvnc` in the foreground, in place of `vncserver` |
 | `container/nested-subids` | Fits nested podman's sub-IDs to the container at boot (all images) |
 | `user_files/<distro>/` | Your files for new homes (not in git; see [below](#run-an-instance)) |
 | `chrome/`       | Chrome automation: `env.rc` (`d_chrome`, `d_chrome_mcp`, `d_devtools`, sourced by the top-level `env.rc`), an example script and a [README](chrome/README.md) of the options |
 | `tests/`        | `tests.sh` (nested podman checks), `screenshot.sh` (desktop screenshot), `lock.sh` (the screen can't be locked), `test_env.sh` (`env.rc` unit tests) |
 | `docs/`         | [Screenshots](docs/README.md) of each desktop; [article](docs/Advantages-article.md) on the advantages |
-| `env.rc`        | Shell helpers (`d_pull`, `d_build`, `d_select`, `d_run`, `d_vnc`, `d_novnc`, `d_exec`, `d_all`, `d_screenshots`, `d_test`, `d_rm`, …)    |
+| `env.rc`        | Shell helpers (`d_pull`, `d_build`, `d_select`, `d_run`, `d_vnc`, `d_novnc`, `d_rdp`, `d_exec`, `d_all`, `d_screenshots`, `d_test`, `d_rm`, …)    |
 | `.containerignore` | Keeps `d_build`'s context (the repo root) to the files the Containerfiles copy |
 | `.env`          | Your VNC password and local settings (not in git)             |
 
@@ -140,6 +141,8 @@ one is runnable with `d_run`. The versions are `d_versions` in `env.rc`.
 | `mate`    | MATE (mate-panel, marco, caja), `mate-terminal`, `scrot` | MATE | ubuntu |
 | `cinnamon` | Cinnamon (software-rendering session), Nemo, `gnome-terminal`, `scrot` | Cinnamon | ubuntu |
 | `openbox` | Openbox, a bare window manager, `scrot` | Openbox | archlinux |
+| `labwc` | [Wayland](#wayland-desktops): labwc (wlroots) over `wayvnc` instead of TigerVNC, `foot`, `grim`, `wtype`, Xwayland | labwc | ubuntu |
+| `gnomewl` | [Wayland](#wayland-desktops): GNOME Shell 50 headless, shown on the VNC display over RDP (gnome-remote-desktop + `xfreerdp3`), Files, `gnome-terminal`, `scrot` | GNOME Shell | ubuntu |
 | `lxqt-opencode` | [OpenCode](container/opencode/README.md) Desktop and the `opencode` terminal UI | LXQt | ubuntu, fedora |
 | `lxqt-antigravity` | [Google Antigravity](container/antigravity/README.md) App and Python SDK | LXQt | ubuntu, fedora |
 | `gnome-opencode` | the same as `lxqt-opencode` | GNOME Flashback | ubuntu |
@@ -182,6 +185,45 @@ background for the menu: **Terminal**, **Chromium**, the window list, and **Exit
 which ends the session and stops the container. There is no panel. A
 `~/.config/openbox/menu.xml` of your own replaces the image's menu; a
 `~/.config/openbox/autostart` runs in addition to the image's.
+
+### Wayland desktops
+
+Two Ubuntu desktops are Wayland compositors rather than X sessions. Both render on
+the CPU (no `/dev/dri` needed), on amd64 and arm64; Wayland apps (Chrome with
+`--ozone-platform=wayland`, Electron apps) run natively and X apps through Xwayland.
+
+`labwc` runs the [labwc](https://labwc.github.io/) stacking compositor on wlroots'
+headless backend, shown by **`wayvnc`** on the same port 5901 (and noVNC) in place of
+TigerVNC. No panel: right-click the background for the menu (**Terminal** (foot),
+**Google Chrome**, **Exit**, which ends the session and stops the container);
+Super+Return opens a terminal. wayvnc has no classic VNC password: **log in with user
+name + password**, the container user and the VNC password. noVNC asks for both;
+`d_vnc` passes them to TigerVNC 1.13+ (`VNC_USERNAME`/`VNC_PASSWORD` in the viewer's
+environment only), which shows a "server key fingerprint" on first connect. Older
+viewers without RSA-AES can't connect. On first boot `start.sh` keeps the whole
+password in `~/.config/tigervnc/passwd.plain` (mode 600; TigerVNC's `passwd` keeps
+only 8 characters); a nested instance, which has only its parent's `passwd`, uses
+its first 8.
+
+`gnomewl` is **GNOME Shell 50** (Ubuntu's own, Wayland-only) running headless, with
+gnome-remote-desktop mirroring its screen over RDP, and a full-screen `xfreerdp3` on
+the usual VNC display showing it: an RDP-in-VNC bridge, all inside the container. So
+noVNC, `d_vnc` and the VNC password work as on the X desktops. GNOME's
+`gnome-session` needs systemd, so the session starts the Shell and the settings
+daemons itself, with stand-ins for logind and the session manager. **Log Out** /
+**Power Off** in the top-right menu end the session and stop the container. Screen
+locking is impossible (no screen shield without GDM). It's heavier than the others:
+about 1.3 GB RAM and 370 threads idle. Logs are in `~/.cache/vnc-desktop/gnomewl/`.
+
+**RDP (`gnomewl`):** with `d_rdp=1` (in `.env` or per command) `d_run` also publishes
+the instance's RDP port, **7450+N** (respecting `d_bind`), and `d_rdp` connects
+`xfreerdp3` to it, logged in as the container user with
+`~/.config/vnc-desktop/rdp-pass` (the VNC password, written on first boot; a random
+one in a nested instance), passed on its stdin. Any RDP client works: **turn its
+clipboard off** (`xfreerdp3 -clipboard`): a client with the clipboard on makes
+gnome-remote-desktop abort (its FUSE clipboard can't mount in a container), which
+drops every client for about 2 seconds until it restarts. RDP clients see the same
+screen as the VNC ones.
 
 
 ### Agent desktops
@@ -326,6 +368,8 @@ An instance is named `<short_distro>-<short_target>-<VNC port>` (`u26`, `d13`, `
 | `*-antigravity` / `*-agy` | `f45-lxqt-agy-<7200+N>` | 7200+N | 6380+N |
 | `*-claude` / `*-cl`      | `u26-gnome-cl-<7400+N>` | 7400+N | 6580+N |
 
+`gnomewl` also has RDP on 7450+N, published only with `d_rdp=1` ([Wayland desktops](#wayland-desktops)).
+
 So Ubuntu's `lxqt`, instance 1, is `u26-lxqt-6901`, VNC 6901,
 noVNC 6081. Every target has its own instance and home, but the ports are per distro
 (or per `devtools`/agent row): `xfce` and `lxqt` on the same N want the same ports
@@ -371,7 +415,7 @@ Instances use the host's timezone (`--tz=local`); a nested one gets its parent
 instance's.
 
 The container stops if the VNC server or websockify exits — including when you
-**Log Out** of the desktop (or exit the `xterm` in `vnc`/`browser`; for Ubuntu's `gnome` see [Desktops](#desktops)). `podman start <name>` brings it back; `podman logs <name>` shows
+**Log Out** of the desktop (or exit the `xterm` in `vnc`/`browser`; for Ubuntu's `gnome` see [Desktops](#desktops); `labwc` and `gnomewl`: [Wayland desktops](#wayland-desktops)). `podman start <name>` brings it back; `podman logs <name>` shows
 which one exited.
 
 ## Connect to the desktop
@@ -383,6 +427,8 @@ which one exited.
 - **VNC client:** `d_vnc` runs `vncviewer` against the selected instance using
   its stored password file. From another machine, point a VNC client at
   `<host>:6901` (Ubuntu instance 1).
+- `labwc` asks for a user name too (the container user), and `gnomewl` can also be
+  reached over RDP (`d_rdp=1 d_run`, then `d_rdp`): see [Wayland desktops](#wayland-desktops).
 
 > The ports are published on all interfaces and VNC/noVNC traffic is
 > unencrypted. Use this only on a trusted LAN behind a firewall, or set
@@ -504,8 +550,8 @@ the host, update `.env`, `source env.rc`, then `d_run` again — or run
 `vncpasswd` inside the container and restart it.
 
 **Try every target at once:** `d_all N` builds each target of `$d_distro` (Ubuntu: `base vnc browser
-xfce lxqt gnome kde mate cinnamon devtools lxqt-opencode lxqt-antigravity gnome-opencode
-gnome-antigravity gnome-claude`) and runs it
+xfce lxqt gnome kde mate cinnamon labwc gnomewl devtools lxqt-opencode lxqt-antigravity
+gnome-opencode gnome-antigravity gnome-claude`) and runs it
 on instance N, N+1, …, opening a `d_vnc` viewer in the background for each one with a desktop (log
 in `/tmp/d_all-<name>.log`). `d_all 11 xfce lxqt` limits it to those targets. N is required, because
 `d_run` replaces whatever instance has that number.

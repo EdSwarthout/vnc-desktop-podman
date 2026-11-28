@@ -9,26 +9,66 @@
 # into an xterm of its own with xdotool (XTEST, which a locker's keyboard grab diverts,
 # unlike events sent to the window). The line arriving means the screen isn't locked.
 # Prints ok/FAIL per request, exits non-zero if any failed. Needs xdotool and xterm
-# (stage vnc has both).
+# (stage vnc has both). On a Wayland desktop (no X server on $DISPLAY, a compositor
+# socket in vnc-wayland's runtime dir) it uses foot and wtype instead (the Wayland
+# virtual keyboard, whose input a session lock diverts too), and the new terminal has
+# the focus (the compositor gives it to new windows). On gnomewl (VNC_DISPLAY, the Xvnc
+# display, differs from DISPLAY, Xwayland's) the xterm opens on the Shell and the keys
+# go in through the bridge on VNC_DISPLAY, so they reach the Shell over RDP as a VNC
+# user's do.
 set -u
 export DISPLAY=${DISPLAY:-:1}
-for c in xdotool xterm; do
+kdisp=$DISPLAY   # where xdotool sends keys
+wl_dir=${XDG_RUNTIME_DIR:-/tmp/runtime-$(id -u)} wl_disp=${WAYLAND_DISPLAY:-wayland-0}
+if [ -n "${VNC_DISPLAY:-}" ] && [ "$VNC_DISPLAY" != "$DISPLAY" ]; then
+    mode=x11 need="xdotool xterm" kdisp=$VNC_DISPLAY
+elif ! xdotool getmouselocation >/dev/null 2>&1 && [ -S "$wl_dir/$wl_disp" ]; then
+    mode=wayland need="foot wtype"
+    export XDG_RUNTIME_DIR=$wl_dir WAYLAND_DISPLAY=$wl_disp
+else
+    mode=x11 need="xdotool xterm"
+fi
+for c in $need; do
     command -v "$c" >/dev/null || { echo "lock.sh: no $c in this image" >&2; exit 2; }
 done
 
 tmp=$(mktemp -d)
 title=lock-test-$$
-# shellcheck disable=SC2016  # expanded by the inner sh inside xterm
-xterm -T "$title" -geometry 40x4+50+50 -e sh -c 'while read -r l; do echo "$l" >> "$1"; done' sh "$tmp/typed" &
-xterm_pid=$!
-trap 'kill $xterm_pid 2>/dev/null; rm -rf "$tmp"' EXIT
-for _ in $(seq 20); do
-    # by PID too: GNOME Shell's frame window has the same title
-    win=$(xdotool search --all --pid "$xterm_pid" --name "^$title\$" 2>/dev/null | head -1)
-    [ -n "$win" ] && break
-    sleep 0.5
-done
-[ -n "${win:-}" ] || { echo "lock.sh: the test xterm didn't come up" >&2; exit 1; }
+# shellcheck disable=SC2016  # expanded by the sh inside the terminal
+reader='while read -r l; do echo "$l" >> "$1"; done'
+if [ "$mode" = wayland ]; then
+    foot -T "$title" sh -c "$reader" sh "$tmp/typed" >/dev/null 2>&1 &
+    term_pid=$!
+    sleep 2
+    kill -0 "$term_pid" 2>/dev/null || { echo "lock.sh: the test terminal didn't come up" >&2; exit 1; }
+else
+    xterm -T "$title" -geometry 40x4+50+50 -e sh -c "$reader" sh "$tmp/typed" &
+    term_pid=$!
+fi
+trap 'kill $term_pid 2>/dev/null; rm -rf "$tmp"' EXIT
+if [ "$mode" = x11 ]; then
+    for _ in $(seq 20); do
+        # by PID too: GNOME Shell's frame window has the same title
+        win=$(xdotool search --all --pid "$term_pid" --name "^$title\$" 2>/dev/null | head -1)
+        [ -n "$win" ] && break
+        sleep 0.5
+    done
+    [ -n "${win:-}" ] || { echo "lock.sh: the test xterm didn't come up" >&2; exit 1; }
+fi
+
+# keys KEYS: one xdotool key chord (super+l, ctrl+alt+l), on either kind of display
+keys() {
+    if [ "$mode" = x11 ]; then DISPLAY=$kdisp xdotool key "$1"; return; fi
+    local k m mods=() args=()
+    IFS=+ read -ra k <<< "$1"
+    for m in "${k[@]:0:${#k[@]}-1}"; do
+        case $m in super) m=logo ;; esac
+        mods+=("$m"); args+=(-M "$m")
+    done
+    args+=(-k "${k[-1]}")
+    for m in "${mods[@]}"; do args+=(-m "$m"); done
+    wtype "${args[@]}"
+}
 
 # typed TOKEN: focus the xterm, type TOKEN + Return, and see whether it arrived. Up to
 # three tries, as a desktop that is still starting may move the focus (retrying can't
@@ -45,12 +85,17 @@ typed() {
                 string:org.gnome.Shell string:OverviewActive variant:boolean:false >/dev/null 2>&1
             sleep 1
         fi
-        # Without a window manager (stages vnc, chrome) activate fails: set the focus
-        # directly. Not both: under GNOME Shell windowfocus takes the focus away again.
-        xdotool windowactivate "$win" 2>/dev/null || xdotool windowraise "$win" windowfocus "$win" 2>/dev/null
-        sleep 0.5
-        xdotool type --delay 20 "$1"
-        xdotool key Return
+        if [ "$mode" = wayland ]; then
+            wtype -d 20 "$1"
+            wtype -k Return
+        else
+            # Without a window manager (stages vnc, chrome) activate fails: set the focus
+            # directly. Not both: under GNOME Shell windowfocus takes the focus away again.
+            xdotool windowactivate "$win" 2>/dev/null || xdotool windowraise "$win" windowfocus "$win" 2>/dev/null
+            sleep 0.5
+            DISPLAY=$kdisp xdotool type --delay 20 "$1"
+            DISPLAY=$kdisp xdotool key Return
+        fi
         for _ in $(seq 10); do
             if grep -q "$1" "$tmp/typed" 2>/dev/null; then
                 [ "$try" -eq 1 ] || echo "lock.sh: $1 arrived at try $try" >&2
@@ -67,7 +112,8 @@ fails=0 n=0
 # know only a few of them), then the typing test
 try() {
     local name=$1; shift
-    timeout 5 "$@" >/dev/null 2>&1 </dev/null
+    if declare -F "$1" >/dev/null; then "$@" >/dev/null 2>&1 </dev/null   # keys (a function)
+    else timeout 5 "$@" >/dev/null 2>&1 </dev/null; fi
     sleep 3
     n=$((n + 1))
     if typed "token$n"; then echo "ok   $name"; else echo "FAIL $name: typing no longer reaches the desktop"; fails=$((fails + 1)); fi
@@ -108,7 +154,7 @@ lxqt-leave --lockscreen
 EOF
 
 for keys in super+l ctrl+alt+l; do
-    try "keys $keys" xdotool key "$keys"
+    try "keys $keys" keys "$keys"
 done
 
 echo "$fails failed"

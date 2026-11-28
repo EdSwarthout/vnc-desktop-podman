@@ -4,9 +4,17 @@
 *
 !LICENSE
 !container/cli-installers
+!container/gnomewl/grd-set-credentials
+!container/gnomewl/mock-logind.py
+!container/gnomewl/mock-session-manager.py
+!container/gnomewl/vnc-session
+!container/labwc/autostart
+!container/labwc/menu.xml
+!container/labwc/rc.xml
 !container/nested-subids
 !container/opencode/setup-opencode.sh
 !container/start.sh
 !container/vnc-pkg
+!container/vnc-wayland
 !container/vncserver-wrapper
 !user_files

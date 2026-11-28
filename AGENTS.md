@@ -6,7 +6,8 @@ coding-agent CLI installers, `vnc-pkg`, and nested rootless podman, in three lay
   `container/deb/Containerfile` (shared by Ubuntu and Debian via `DISTRO`/`USER_FILES_GLOB`),
   `container/fedora/Containerfile`, `container/archlinux/Containerfile`, stages `base` → `vnc` → `browser`;
 - **desktops** on a distro's `browser`: `container/<desktop>/Containerfile`, one stage per
-  distro that has it: Ubuntu `xfce`, `lxqt`, `gnome` (Flashback), `kde`, `mate`, `cinnamon`;
+  distro that has it: Ubuntu `xfce`, `lxqt`, `gnome` (Flashback), `kde`, `mate`, `cinnamon`,
+  and Wayland `labwc` (wayvnc), `gnomewl` (GNOME Shell 50 over RDP in VNC);
   Debian `gnome` (Shell); Fedora `xfce`, `lxqt`; Arch `openbox`;
 - **agent desktops** `<desktop>-<agent>` on a desktop: `container/<agent>/Containerfile`:
   `lxqt-opencode`, `lxqt-antigravity` (Ubuntu, Fedora), `gnome-opencode`,
@@ -27,6 +28,8 @@ directly if using an agent that doesn't auto-load them):
   changes inside a nested podman instance.
 - `.agents/skills/add-desktop/SKILL.md` — checklist for adding a distro desktop or a new
   distro stage to an existing desktop.
+- `.agents/skills/wayland-desktops/SKILL.md` — the Wayland desktops (`labwc` over wayvnc,
+  `gnomewl` over the RDP-in-VNC bridge): how they work, traps, testing, open work.
 - `.agents/skills/add-agent-desktop/SKILL.md` — checklist for adding an agent desktop
   (`<desktop>-<agent>`).
 
@@ -37,8 +40,11 @@ Under `container/` (build context is always the repo root):
   `ARG USER_FILES_GLOB`), stages `base` → `vnc` → `browser`. Package lists are **sorted**.
 - `fedora/Containerfile` — Fedora 45 (`registry.fedoraproject.org/fedora:45`), dnf5.
 - `archlinux/Containerfile` — Arch Linux (rolling, amd64 only), pacman, Chromium in `browser`.
-- `xfce/`, `lxqt/`, `gnome/`, `kde/`, `mate/`, `cinnamon/`, `openbox/` — desktop
-  `Containerfile`s (`ARG BASE`, one stage per supported distro named `<distro>`).
+- `xfce/`, `lxqt/`, `gnome/`, `kde/`, `mate/`, `cinnamon/`, `openbox/`, `labwc/`,
+  `gnomewl/` — desktop `Containerfile`s (`ARG BASE`, one stage per supported distro named
+  `<distro>`). `gnomewl/` also holds `vnc-session`, `mock-logind.py`,
+  `mock-session-manager.py` and `grd-set-credentials` (libsecret; stores grd's RDP
+  credentials from stdin, as `grdctl rdp set-credentials` segfaults without a tty).
 - `opencode/`, `antigravity/`, `claude/` — agent desktop `Containerfile`s + `README.md`
   (keep main `README.md`'s Agent desktops table in sync).
   - `opencode`: Electron `.deb`/`.rpm` from opencode.ai's "latest" URL (not GitHub);
@@ -63,11 +69,15 @@ Under `container/` (build context is always the repo root):
   home volume, self-updating.
 - `vncserver-wrapper` — `/usr/local/bin/vncserver` in every `vnc` stage; foreground
   `Xtigervnc`/`Xvnc` + `xstartup`, sets `XDG_SESSION_TYPE=x11` etc., exits when either ends.
+- `vnc-wayland` — `/usr/local/bin/vnc-wayland` in `labwc`; `start.sh` runs it instead of
+  `vncserver` when present: `dbus-launch`, the image's `vnc-session` (compositor on wlroots'
+  headless backend, pixman), `wlr-randr`, `wayvnc` on 5901 (user + password, RSA key in
+  `~/.config/wayvnc/`); exits when either ends.
 - `start.sh` — entrypoint (under `--init`, `set -e`): strips ambient caps (`setpriv`),
   exports `$SHELL` from passwd, first-boot home seeding (`/etc/skel`, guarded `~/.local/bin`
   PATH, `user_files.tar`, `D_NAME` prompt), runs `sudo /usr/local/sbin/nested-subids`,
-  converts/deletes `passwd.init`, starts `vncserver -fg` + `websockify` (or `sleep infinity`
-  for `base`).
+  converts/deletes `passwd.init`, starts `vncserver -fg` (or `vnc-wayland` when present) +
+  `websockify` (or `sleep infinity` for `base`).
 - `nested-subids` — `/usr/local/sbin/nested-subids`, run via `sudo` at boot to fit
   `/etc/subuid`/`/etc/subgid` and `newuidmap`/`newgidmap` file caps to the container.
 - `vnc-pkg` — `/usr/local/sbin/vnc-pkg` (sudo-allowed) + `/usr/local/bin/vnc-pkg` wrapper:
@@ -83,13 +93,13 @@ Under `container/` (build context is always the repo root):
 Top-level files:
 - `env.rc` — host/nested bash helpers (`d_0`, `d_pull`, `d_build`, `d_build_fresh`, `d_select`,
   `d_run_new`, `d_run`, `d_run_cmd`, `d_vnc`, `d_novnc`, `d_logs`, `d_commit`,
-  `d_commit_watch`, `d_uncommit`, `d_exec`, `d_all`, `d_screenshots`, `d_test`, `d_rm`). Maps
-  `ubuntu`/`debian` → `deb/` and `devtools` → `chrome/` via `d_dirs`. Labels every built
+  `d_commit_watch`, `d_uncommit`, `d_exec`, `d_rdp`, `d_all`, `d_screenshots`, `d_test`,
+  `d_rm`). Maps `ubuntu`/`debian` → `deb/` and `devtools` → `chrome/` via `d_dirs`. Labels every built
   image with `org.opencontainers.image.description` from `d_desc_distros`/`d_descs` (**add
   new distros/targets there**).
 - `.containerignore` — allow-list for repo-root build context (`LICENSE`,
-  `container/{start.sh,nested-subids,vnc-pkg,vncserver-wrapper,cli-installers,opencode/setup-opencode.sh}`,
-  `user_files`). **Any new `COPY` source needs a `!` line here.**
+  `container/{start.sh,nested-subids,vnc-pkg,vncserver-wrapper,vnc-wayland,cli-installers,opencode/setup-opencode.sh}`,
+  the `gnomewl/` scripts, the `labwc/` config files, `user_files`). **Any new `COPY` source needs a `!` line here.**
 - `chrome/env.rc` — sourced by `env.rc`: `d_chrome`, `d_chrome_mcp`, `d_devtools`.
 - `tests/` — `tests.sh` (nested podman), `test_env.sh` (stubbed-`podman` unit tests, run in
   `.github/workflows/ci.yml` with `shellcheck`), `screenshot.sh`, `lock.sh`.
@@ -122,7 +132,11 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
   cleanup tail (`mountpoint -q /var/cache/apt-<distro> || <clean>` + remove lists/sync DBs).
 - **VNC password** never goes in the container env: `d_run` writes mode-600 `passwd.init`
   (or nested copies parent's `passwd`); `start.sh` runs `vncpasswd -f`, deletes
-  `passwd.init`, and unsets `VNC_PASSWORD`.
+  `passwd.init`, and unsets `VNC_PASSWORD`. On that first boot it also writes mode-600
+  plaintext copies where an image needs them: `~/.config/tigervnc/passwd.plain` (images
+  with `vnc-wayland`: wayvnc's login, TigerVNC's `passwd` keeps 8 characters) and
+  `~/.config/vnc-desktop/rdp-pass` (images with gnome-remote-desktop; else `gnomewl`'s
+  session makes a random one). Passwords go to helpers on stdin, never on a command line.
 - **No general root for the user**: no `sudo` group or blanket rule; sudoers allows only
   `/usr/local/sbin/nested-subids ""` (no args) and `/usr/local/sbin/vnc-pkg` (strictly
   validated repo package upgrade/install/remove). `sudo -n true` stays refused.
@@ -154,6 +168,21 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
   - Fedora: named packages (not `@*-desktop` groups), `install_weak_deps=False`,
     `startlxqt` in `lxqt-x11-session`, `xfce-polkit.desktop` removed, `TMPDIR=/tmp` in
     `nested.conf`, `pasta` hard-linked if symlinked.
+  - Ubuntu `labwc` (Wayland): labwc on wlroots headless + `wayvnc` via `vnc-wayland`;
+    pixman only without a render node; no VncAuth, so `d_vnc` sets `VNC_USERNAME`/
+    `VNC_PASSWORD` for TigerVNC 1.13+ (RA2) and noVNC 1.6 uses Apple DH; runtime dir
+    `/tmp/runtime-<uid>`, socket `wayland-0`; `grim` (screenshots), `wtype` (`lock.sh`
+    Wayland mode); menu Exit ends the session (`labwc --exit` needs `LABWC_PID`).
+  - Ubuntu `gnomewl` (Wayland): `gnome-shell --headless --virtual-monitor` + gsd-* plugins
+    started directly (gnome-session 50 needs systemd), private system bus + mock logind,
+    mock `org.gnome.SessionManager` (Log Out → SIGTERM gnome-shell), grd in mirror mode
+    (passwordless plaintext keyring, restarted when it exits: a client with the clipboard
+    on aborts it in its FUSE clipboard), full-screen `xfreerdp3 /args-from:stdin` on Xvnc
+    `:1` while the Shell lives. `vnc-session` then execs itself as the bridge loop so
+    `/proc/<pid>/environ` (what `d_exec -s` copies) has `WAYLAND_DISPLAY`, Xwayland
+    `DISPLAY=:0`, mutter's `XAUTHORITY`, `VNC_DISPLAY=:1`. `scrot` on `:1`, not
+    `gnome-screenshot` (hangs). `lock.sh` bridge mode: xterm on the Shell, keys via
+    xdotool on `VNC_DISPLAY` (through RDP). ~1.3 GB RSS, ~370 threads idle.
   - Arch Linux (amd64 only; unset on `aarch64` in `env.rc`): `pacman -Syu` only,
     `DownloadUser` commented out, `vnc-session` runs `eval "$(dbus-launch --sh-syntax)"`
     (Arch's `dbus-launch` lacks X11 support), noVNC tarball + websockify venv, `pasta`
@@ -173,7 +202,8 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
   `lxqt-oc`, `gnome-cl`) forms; image tags keep the full name (`vnc-desktop-ubuntu:gnome-antigravity-2604`).
   VNC / noVNC bases: ubuntu 6900/6080, debian 6950/6130, devtools
   7000/6180, archlinux 7050/6230, opencode 7150/6330, antigravity 7200/6380, fedora
-  7350/6530, claude 7400/6580 (7100/6280 reserved for omarchy). Same distro/layer shares
+  7350/6530, claude 7400/6580 (7100/6280 reserved for omarchy). RDP: `d_rdp_ports0`
+  (`gnomewl` 7450+N → 3389), published by `d_run` only with `d_rdp=1`, on `d_bind`. Same distro/layer shares
   ports across targets; `d_run_new`, `d_screenshots`, and `d_test` check `_d_port_used`.
 - **Nested podman**: `/etc/subuid`/`/etc/subgid` fit inside 0..65535 (`subgid` adds
   `<user>:0:1` so nested root can write shared apt cache `partial/`); `newuidmap`/`newgidmap`

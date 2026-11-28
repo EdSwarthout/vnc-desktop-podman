@@ -30,6 +30,16 @@ Each desktop as it first comes up: a new home dir, nothing opened, 1440x900
 ## `cinnamon`: Cinnamon
 ![cinnamon stage](ubuntu/cinnamon.png)
 
+## `labwc`: labwc (Wayland, over wayvnc)
+A foot terminal on a plain background; the menu (Terminal, Google Chrome, Exit) is a
+right-click on the background. Taken with `grim`.
+![labwc stage](ubuntu/labwc.png)
+
+## `gnomewl`: GNOME Shell 50 (Wayland, over RDP in VNC)
+It starts in the Activities overview, as GNOME does; the orange indicator top right is
+gnome-remote-desktop sharing the screen with the bridge.
+![gnomewl stage](ubuntu/gnomewl.png)
+
 # Debian
 
 ## `vnc` (and `browser`): xterm

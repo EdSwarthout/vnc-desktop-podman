@@ -3,12 +3,17 @@
 # inside an instance with the desktop stage's own tool; prints the file's path.
 # xfce: xfce4-screenshooter. lxqt: screengrab (it picks the folder and name itself, so
 # the newest PNG it wrote is moved to FILE). gnome (Ubuntu and Debian): gnome-screenshot.
-# kde: spectacle. mate, cinnamon: scrot. Other stages have no tool: exit 2.
+# kde: spectacle. mate, cinnamon: scrot. Wayland desktops (labwc): grim, on the
+# compositor's output (vnc-wayland's runtime dir and wayland-0 unless the environment
+# says otherwise). Other stages have no tool: exit 2.
 set -euo pipefail
 export DISPLAY=${DISPLAY:-:1}
 out=${1:-/tmp/screenshot-$(date +%Y%m%d-%H%M%S).png}
+wl_dir=${XDG_RUNTIME_DIR:-/tmp/runtime-$(id -u)} wl_disp=${WAYLAND_DISPLAY:-wayland-0}
 
-if command -v xfce4-screenshooter >/dev/null; then
+if command -v grim >/dev/null && [ -S "$wl_dir/$wl_disp" ]; then
+    XDG_RUNTIME_DIR=$wl_dir WAYLAND_DISPLAY=$wl_disp grim "$out"
+elif command -v xfce4-screenshooter >/dev/null; then
     xfce4-screenshooter -f -s "$out"
 elif command -v screengrab >/dev/null; then
     stamp=$(mktemp)
@@ -25,7 +30,7 @@ elif command -v spectacle >/dev/null; then
 elif command -v scrot >/dev/null; then
     scrot -o "$out"
 else
-    echo "screenshot.sh: no xfce4-screenshooter, screengrab, gnome-screenshot, spectacle or scrot in this stage" >&2
+    echo "screenshot.sh: no grim (Wayland), xfce4-screenshooter, screengrab, gnome-screenshot, spectacle or scrot in this stage" >&2
     exit 2
 fi
 [ -s "$out" ] || { echo "screenshot.sh: $out is missing or empty" >&2; exit 1; }

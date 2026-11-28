@@ -1,0 +1,78 @@
+#!/bin/bash
+# vnc-wayland: what start.sh runs in place of `vncserver :1 -fg` in an image with a
+# Wayland desktop (a wlroots compositor, e.g. labwc): installed as /usr/local/bin/vnc-wayland,
+# whose presence selects it. In the foreground it runs the image's session
+# (/usr/local/bin/vnc-session, which execs the compositor on wlroots' headless backend)
+# and wayvnc on its output, on port 5901 like Xvnc's :1 (start.sh's websockify and d_run's
+# published port stay the same). It exits, with the status of whichever ended first, when
+# either ends or on SIGTERM/SIGINT; ending the session (the compositor's Exit) therefore
+# stops the container.
+#
+# Login is a user name + password: wayvnc has no classic VNC authentication (VncAuth).
+# With relax_encryption it offers RSA-AES (TigerVNC 1.13+) and Apple's DH (noVNC 1.6).
+# The user name is the container user's; the password is the instance's VNC password:
+# ~/.config/tigervnc/passwd.plain (written by start.sh on first boot from passwd.init),
+# else the TigerVNC passwd file, decoded (that one keeps only the first 8 characters; a
+# nested instance gets a copy of its parent's). The config with it lives in the runtime
+# directory (tmpfs) only; the RSA key in ~/.config/wayvnc, so the viewer's "server key
+# fingerprint" stays the same.
+set -u
+vncdir=~/.config/tigervnc
+XDG_RUNTIME_DIR=/tmp/runtime-$(id -u)
+export XDG_RUNTIME_DIR
+mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+# A socket left by `podman restart` would make the compositor pick wayland-1
+rm -f "$XDG_RUNTIME_DIR"/wayland-[0-9]*
+export WAYLAND_DISPLAY=wayland-0
+unset DISPLAY
+export XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user
+export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1
+# pixman: without a GPU render node, wlroots' gles2 renderer finds no DRM device
+if [ -z "${WLR_RENDERER:-}" ]; then
+    if [ -n "${WLR_RENDER_DRM_DEVICE:-}" ]; then export WLR_RENDERER=gles2; else export WLR_RENDERER=pixman; fi
+fi
+
+# wayvnc's config: user, password, RSA key
+if [ -s "$vncdir/passwd.plain" ]; then
+    pw=$(cat "$vncdir/passwd.plain")
+elif [ -s "$vncdir/passwd" ]; then
+    # TigerVNC's passwd: DES with VNC's fixed key, NUL-padded to 8 bytes
+    pw=$(openssl enc -d -des-ecb -K e84ad660c4721ae0 -nopad -provider legacy -provider default \
+            -in "$vncdir/passwd" | tr -d '\0')
+fi
+[ -n "${pw:-}" ] || { echo "vnc-wayland: no VNC password ($vncdir/passwd.plain or passwd)" >&2; exit 1; }
+key=~/.config/wayvnc/rsa_key.pem
+if [ ! -s "$key" ]; then
+    ( umask 077; mkdir -p "${key%/*}" && openssl genrsa -traditional -out "$key" 2048 2>/dev/null ) \
+        || { echo "vnc-wayland: can't make $key" >&2; exit 1; }
+fi
+conf=$XDG_RUNTIME_DIR/wayvnc.conf
+( umask 077; printf '%s\n' use_relative_paths=false enable_auth=true relax_encryption=true \
+    "username=$(id -un)" "password=$pw" "rsa_private_key_file=$key" > "$conf" )
+unset pw
+
+_kill_jobs() {
+    local p
+    for p in $(jobs -p); do kill "$p" 2>/dev/null || true; done
+}
+trap '_kill_jobs' TERM INT
+
+# The session's bus: dbus-launch without X support needs --sh-syntax (no --exit-with-session)
+eval "$(dbus-launch --sh-syntax)"
+/usr/local/bin/vnc-session &
+spid=$!
+until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do
+    kill -0 "$spid" 2>/dev/null || { echo "vnc-wayland: the session ended before its Wayland socket appeared" >&2; exit 1; }
+    sleep 0.1
+done
+wlr-randr --output HEADLESS-1 --custom-mode "${VNC_RESOLUTION:-1440x900}" \
+    || echo "vnc-wayland: couldn't set the output to ${VNC_RESOLUTION:-1440x900}" >&2
+wayvnc -r -C "$conf" 0.0.0.0 5901 &
+wpid=$!
+
+rc=0
+wait -n "$spid" "$wpid" || rc=$?
+kill "$DBUS_SESSION_BUS_PID" 2>/dev/null
+_kill_jobs
+wait
+exit "$rc"
