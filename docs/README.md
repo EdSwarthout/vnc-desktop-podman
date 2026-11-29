@@ -34,6 +34,8 @@ Each desktop as it first comes up: a new home dir, nothing opened, 1440x900
 A foot terminal on a plain background; the menu (Terminal, Google Chrome, Exit) is a
 right-click on the background. Taken with `grim`.
 ![labwc stage](ubuntu/labwc.png)
+On Arch Linux the same, with Chromium in the menu:
+![Arch Linux labwc stage](archlinux/labwc.png)
 
 ## `gnomewl`: GNOME Shell 50 (Wayland, over RDP in VNC)
 It starts in the Activities overview, as GNOME does; the orange indicator top right is

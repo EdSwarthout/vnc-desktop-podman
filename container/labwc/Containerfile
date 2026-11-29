@@ -7,7 +7,8 @@ ARG BASE=localhost/vnc-desktop-ubuntu:browser-2604
 # that has it; d_build picks the stage named like d_distro, with
 # BASE=localhost/vnc-desktop-<distro>:browser[-<version>], and tags the image
 # vnc-desktop-<distro>:labwc[-<version>]. The build context is the repo root.
-#   ubuntu - Ubuntu 26.04 + labwc, foot terminal
+#   ubuntu    - Ubuntu 26.04 + labwc, foot terminal
+#   archlinux - Arch Linux + labwc, foot terminal, Chromium
 #
 # The session: start.sh runs /usr/local/bin/vnc-wayland (../vnc-wayland) instead of
 # vncserver when it exists. It runs vnc-session (labwc) and wayvnc on port 5901, with a
@@ -58,5 +59,51 @@ RUN printf '%s\n' '#!/bin/sh' 'export XDG_CURRENT_DESKTOP=labwc:wlroots' 'exec l
     && test "$(printf '%s\n' pw-check | vncpasswd -f | openssl enc -d -des-ecb -K e84ad660c4721ae0 \
             -nopad -provider legacy -provider default | tr -d '\0')" = pw-check
 # (the check: vnc-wayland can decode a TigerVNC passwd file, for nested instances)
+
+USER ${USERID}
+
+# ---------------------------------------------------------------------------------------
+# Stage "archlinux": as "ubuntu", with Arch's packages
+FROM ${BASE} AS archlinux
+USER root
+
+ARG USERID
+ARG USER_UID
+ARG USER_GID
+
+# Arch's labwc has cap_sys_nice=ep, which can't be granted in a nested container (exec
+# fails): this pacman hook strips it at install and on every later upgrade (vnc-pkg).
+COPY --chmod=644 container/labwc/labwc-no-file-caps.hook /etc/pacman.d/hooks/
+
+# Same packages as "ubuntu" (xorg-xwayland: Xwayland)
+# keep list sorted
+RUN pacman -Syu --noconfirm --needed \
+    foot \
+    grim \
+    labwc \
+    swaybg \
+    wayvnc \
+    wlr-randr \
+    wtype \
+    xorg-xwayland \
+    && { mountpoint -q /var/cache/apt-archlinux || rm -rf /var/cache/apt-archlinux/*; } \
+    && rm -rf /var/lib/pacman/sync/* \
+    && [ -z "$(getcap /usr/bin/labwc)" ]
+
+COPY --chmod=755 container/vnc-wayland /usr/local/bin/vnc-wayland
+
+# labwc's config as in "ubuntu"; the menu starts Chromium instead of Chrome
+COPY container/labwc/rc.xml container/labwc/menu.xml container/labwc/autostart /etc/xdg/labwc/
+RUN m=/etc/xdg/labwc/menu.xml \
+    && grep -q 'label="Google Chrome"' $m && grep -q 'command="google-chrome-stable"' $m \
+    && sed -i -e 's/label="Google Chrome"/label="Chromium"/' \
+              -e 's/command="google-chrome-stable"/command="chromium"/' $m \
+    && grep -q 'command="chromium"' $m
+
+RUN printf '%s\n' '#!/bin/sh' 'export XDG_CURRENT_DESKTOP=labwc:wlroots' 'exec labwc' \
+        > /usr/local/bin/vnc-session \
+    && chmod 755 /usr/local/bin/vnc-session \
+    && test "$(printf '%s\n' pw-check | vncpasswd -f | openssl enc -d -des-ecb -K e84ad660c4721ae0 \
+            -nopad -provider legacy -provider default | tr -d '\0')" = pw-check
 
 USER ${USERID}

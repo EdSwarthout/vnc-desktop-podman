@@ -82,7 +82,10 @@ Wayland compositors can't be a session on the VNC X server; two patterns exist (
   (`WLR_BACKENDS=headless`; pixman without a render node). Add the desktop to
   `d_wayland_desktops` in `env.rc` (user + password login for `d_vnc`). Include `grim`
   (screenshots) and `wtype` (`tests/lock.sh` Wayland mode); runtime dir
-  `/tmp/runtime-<uid>`, socket `wayland-0`.
+  `/tmp/runtime-<uid>`, socket `wayland-0`. Check the compositor binary for file caps
+  (`getcap`): `=ep` caps outside the container's bounding set (Arch labwc and sway:
+  `cap_sys_nice`) make exec fail nested; strip them with a pacman hook (see
+  `container/labwc/labwc-no-file-caps.hook`) or the distro's equivalent.
 - **Headless compositor + RDP bridge** (`container/gnomewl/`): keep Xvnc, and let
   `vnc-session` show the compositor through a full-screen RDP client on `:1`. For
   `d_exec -s` the session process must *exec* into its final loop after exporting

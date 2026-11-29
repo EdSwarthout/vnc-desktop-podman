@@ -180,6 +180,20 @@ else
     fail "d_build labwc" "got: $labwc_line"
 fi
 
+if [ "$(uname -m)" = x86_64 ]; then   # archlinux: amd64 only
+    mkdir -p "$tmp/cache/apt-cache-archlinux/archives"
+    out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/cache'; d_distro=archlinux d_target=labwc d_build")
+    al_line=$(grep -F '[podman build ' <<< "$out" | grep -F -- '-t vnc-desktop-archlinux:labwc ' || true)
+    if grep -Fq -- 'container/labwc/Containerfile' <<< "$al_line" \
+       && grep -Fq -- '--target archlinux' <<< "$al_line" \
+       && grep -Fq -- 'BASE=localhost/vnc-desktop-archlinux:browser' <<< "$al_line" \
+       && grep -Fq 'with Chromium' <<< "$al_line"; then
+        pass "d_build archlinux labwc uses labwc/Containerfile stage archlinux on browser"
+    else
+        fail "d_build archlinux labwc" "got: $al_line"
+    fi
+fi
+
 out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/cache'; d_target=gnomewl d_build")
 gw_line=$(grep -F '[podman build ' <<< "$out" | grep -F -- '-t vnc-desktop-ubuntu:gnomewl-2604' || true)
 if grep -Fq -- 'container/gnomewl/Containerfile' <<< "$gw_line" \

@@ -25,8 +25,8 @@ desktops use two different patterns.
 | `lock.sh` mode | Wayland (`foot` + `wtype`) | bridge (xterm on Xwayland, keys via xdotool on `VNC_DISPLAY`) |
 | Idle cost | small | ~1.3 GB RSS, ~370 threads |
 
-Both: Ubuntu 26.04 only so far; `d_test` passes on amd64 (nested) and arm64 (DGX Spark,
-top-level). CPU rendering by default, a GPU render node with `d_dri_render` (below);
+Both on Ubuntu 26.04, `labwc` also on Arch (amd64); `d_test` passes on amd64 (nested) and
+arm64 (DGX Spark, top-level; Ubuntu). CPU rendering by default, a GPU render node with `d_dri_render` (below);
 runtime dir `/tmp/runtime-<uid>`, socket `wayland-0`, Xwayland
 on `:0`.
 Target names never have a hyphen: `env.rc` reads `X-Y` as desktop `X` + agent `Y`.
@@ -66,6 +66,15 @@ Target names never have a hyphen: `env.rc` reads `X-Y` as desktop `X` + agent `Y
   the same name overrides). No panel; Super+Return = foot.
 - Why labwc, not sway: Arch's sway has `cap_sys_nice=ep` (breaks under nested podman);
   labwc was proven headless before.
+- **Arch stage** (`archlinux` in `container/labwc/Containerfile`): the same files; the
+  menu `sed`s Chrome to `chromium`. Arch's labwc 0.20.3 *also* ships `cap_sys_nice=ep`
+  now (Omarchy's older snapshot didn't): exec fails in a nested container (the cap isn't
+  in its bounding set). `container/labwc/labwc-no-file-caps.hook` in
+  `/etc/pacman.d/hooks/` runs `setcap -r /usr/bin/labwc` after every install/upgrade
+  (so `vnc-pkg upgrade` can't bring it back); the build asserts `getcap` is empty.
+  `d_test` passed on CPU and with `d_dri_render=auto` (nested, Intel). Arch's bash prompt
+  sets the terminal title from `$USER@$HOSTNAME`: nested it shows the parent's host
+  name and no user (cosmetic).
 
 ## gnomewl: GNOME Shell over the RDP-in-VNC bridge
 `vnc-session` startup, in order (logs in `~/.cache/vnc-desktop/gnomewl/`):
@@ -181,7 +190,8 @@ d_exec -s gdbus call --session --dest org.gnome.SessionManager \
 - A real RDP client with `d_rdp=1`; Super+Space and other chords through noVNC in a real
   browser; Antigravity over Xwayland; keyboard layouts through RDP.
 - labwc stages for Debian 13 (labwc 0.8.3) and Fedora 45 (labwc 0.20.2): wayvnc 0.9.1,
-  wlr-randr, grim, wtype, foot, Xwayland are packaged on both. Arch: no sway (file cap).
+  wlr-randr, grim, wtype, foot, Xwayland are packaged on both. Check their labwc for file
+  caps (`getcap`) as on Arch. Arch: no sway (file cap).
 - GPU: NVIDIA CDI on the DGX Spark (`--device nvidia.com/gpu=all`) is untried; AMD
   render nodes and a top-level run with `d_dri_render` are untested.
 - Dropped: KMS on vkms (host modprobe, root fakes, 1024x768, CPU anyway).

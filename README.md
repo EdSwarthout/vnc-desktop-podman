@@ -9,7 +9,7 @@ coding-agent CLIs. Distros and their desktops:
 | Ubuntu 26.04 | XFCE, LXQt, GNOME Flashback, KDE Plasma, MATE, Cinnamon; Wayland: labwc, GNOME Shell ([Wayland desktops](#wayland-desktops)) |
 | Debian 13 (trixie) | GNOME Shell |
 | Fedora 45 | XFCE, LXQt |
-| Arch Linux | Openbox (with Chromium) |
+| Arch Linux | Openbox; Wayland: labwc (with Chromium) |
 
 On top of a desktop there are [agent desktops](#agent-desktops):
 [OpenCode](container/opencode/README.md), [Google Antigravity](container/antigravity/README.md)
@@ -143,7 +143,7 @@ one is runnable with `d_run`. The versions are `d_versions` in `env.rc`.
 | `mate`    | MATE (mate-panel, marco, caja), `mate-terminal`, `scrot` | MATE | ubuntu |
 | `cinnamon` | Cinnamon (software-rendering session), Nemo, `gnome-terminal`, `scrot` | Cinnamon | ubuntu |
 | `openbox` | Openbox, a bare window manager, `scrot` | Openbox | archlinux |
-| `labwc` | [Wayland](#wayland-desktops): labwc (wlroots) over `wayvnc` instead of TigerVNC, `foot`, `grim`, `wtype`, Xwayland | labwc | ubuntu |
+| `labwc` | [Wayland](#wayland-desktops): labwc (wlroots) over `wayvnc` instead of TigerVNC, `foot`, `grim`, `wtype`, Xwayland | labwc | ubuntu, archlinux |
 | `gnomewl` | [Wayland](#wayland-desktops): GNOME Shell 50 headless, shown on the VNC display over RDP (gnome-remote-desktop + `xfreerdp3`), Files, `gnome-terminal`, `scrot` | GNOME Shell | ubuntu |
 | `lxqt-opencode` | [OpenCode](container/opencode/README.md) Desktop and the `opencode` terminal UI | LXQt | ubuntu, fedora |
 | `lxqt-antigravity` | [Google Antigravity](container/antigravity/README.md) App and Python SDK | LXQt | ubuntu, fedora |
@@ -190,15 +190,17 @@ which ends the session and stops the container. There is no panel. A
 
 ### Wayland desktops
 
-Two Ubuntu desktops are Wayland compositors rather than X sessions. Both render on
-the CPU by default (no `/dev/dri` needed), on amd64 and arm64, or on a GPU render node
+Two desktops are Wayland compositors rather than X sessions: `labwc` (Ubuntu, Arch) and
+`gnomewl` (Ubuntu). Both render on the CPU by default (no `/dev/dri` needed), on amd64 and
+arm64 (Arch: amd64 only), or on a GPU render node
 ([below](#gpu-rendering-wayland-desktops)); Wayland apps (Chrome with
 `--ozone-platform=wayland`, Electron apps) run natively and X apps through Xwayland.
 
 `labwc` runs the [labwc](https://labwc.github.io/) stacking compositor on wlroots'
 headless backend, shown by **`wayvnc`** on the same port 5901 (and noVNC) in place of
 TigerVNC. No panel: right-click the background for the menu (**Terminal** (foot),
-**Google Chrome**, **Exit**, which ends the session and stops the container);
+**Google Chrome** (Chromium on Arch), **Exit**, which ends the session and stops the
+container);
 Super+Return opens a terminal. wayvnc has no classic VNC password: **log in with user
 name + password**, the container user and the VNC password. noVNC asks for both
 (open it over **HTTPS** from other machines: [Connect](#connect-to-the-desktop));
@@ -207,7 +209,9 @@ environment only), which shows a "server key fingerprint" on first connect. Olde
 viewers without RSA-AES can't connect. On first boot `start.sh` keeps the whole
 password in `~/.config/tigervnc/passwd.plain` (mode 600; TigerVNC's `passwd` keeps
 only 8 characters); a nested instance, which has only its parent's `passwd`, uses
-its first 8.
+its first 8. Arch's labwc package gives `/usr/bin/labwc` the file capability
+`cap_sys_nice`, which a nested container can't grant (labwc wouldn't start): a pacman
+hook in the image strips it, including after `vnc-pkg upgrade`.
 
 `gnomewl` is **GNOME Shell 50** (Ubuntu's own, Wayland-only) running headless, with
 gnome-remote-desktop mirroring its screen over RDP, and a full-screen `xfreerdp3` on

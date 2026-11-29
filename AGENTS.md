@@ -8,7 +8,7 @@ coding-agent CLI installers, `vnc-pkg`, and nested rootless podman, in three lay
 - **desktops** on a distro's `browser`: `container/<desktop>/Containerfile`, one stage per
   distro that has it: Ubuntu `xfce`, `lxqt`, `gnome` (Flashback), `kde`, `mate`, `cinnamon`,
   and Wayland `labwc` (wayvnc), `gnomewl` (GNOME Shell 50 over RDP in VNC);
-  Debian `gnome` (Shell); Fedora `xfce`, `lxqt`; Arch `openbox`;
+  Debian `gnome` (Shell); Fedora `xfce`, `lxqt`; Arch `openbox`, Wayland `labwc`;
 - **agent desktops** `<desktop>-<agent>` on a desktop: `container/<agent>/Containerfile`:
   `lxqt-opencode`, `lxqt-antigravity` (Ubuntu, Fedora), `gnome-opencode`,
   `gnome-antigravity`, `gnome-claude` (Ubuntu); an agent's `ubuntu` stage works on any
@@ -190,6 +190,10 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
     (Arch's `dbus-launch` lacks X11 support), noVNC tarball + websockify venv, `pasta`
     hard-linked (Ubuntu host AppArmor profile path matching), `TMPDIR=/tmp` in
     `nested.conf`, Chromium via `/etc/chromium-flags.conf`, custom Openbox `menu.xml`.
+    Arch `labwc`: the `ubuntu` stage's files (menu: Chromium), plus
+    `/etc/pacman.d/hooks/labwc-no-file-caps.hook` (`setcap -r`: Arch ships labwc with
+    `cap_sys_nice=ep`, which a nested container can't grant, so exec fails; the build
+    asserts no caps).
 - **GPU render node** (Wayland desktops only, opt-in): `d_dri_render=auto` (first Intel
   `0x8086`/AMD `0x1002` node, never NVIDIA `0x10de`: no Mesa driver) or
   `=/dev/dri/renderDNNN`; `d_run` adds `--device <node> --group-add keep-groups`. Never

@@ -1,0 +1,15 @@
+# Arch's labwc has the file capability cap_sys_nice=ep (for realtime scheduling). A
+# nested podman container's bounding set lacks CAP_SYS_NICE, and the kernel refuses to
+# exec a file whose required capabilities it can't grant ("Operation not permitted").
+# Strip it whenever pacman installs or upgrades labwc (vnc-pkg upgrade too).
+# /etc/pacman.d/hooks/labwc-no-file-caps.hook in the labwc and hyprland images.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/bin/labwc
+
+[Action]
+Description = Removing labwc's file capabilities (not grantable in nested containers)
+When = PostTransaction
+Exec = /usr/bin/setcap -r /usr/bin/labwc
