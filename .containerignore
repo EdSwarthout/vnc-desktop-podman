@@ -18,6 +18,7 @@
 !container/labwc/rc.xml
 !container/nested-subids
 !container/opencode/setup-opencode.sh
+!container/codex/setup-chatgpt.sh
 !container/start.sh
 !container/vnc-pkg
 !container/vnc-wayland

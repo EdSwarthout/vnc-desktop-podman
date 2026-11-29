@@ -31,6 +31,7 @@ jobs:
             tests/test_env.sh \
             tests/wayvnc_pointer.sh
           shellcheck -s sh container/opencode/setup-opencode.sh
+          shellcheck -s sh container/codex/setup-chatgpt.sh
 
       - name: Unit test env.rc and chrome/env.rc (stubbed podman)
         run: bash tests/test_env.sh

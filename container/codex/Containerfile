@@ -1,0 +1,57 @@
+ARG BASE=localhost/vnc-desktop-ubuntu:lxqt-2604
+
+# Codex desktop (agent desktop "codex", d_target=<desktop>-codex, e.g. lxqt-codex,
+# gnome-codex): the official ChatGPT Linux desktop app, which includes Codex. Stages
+# follow the package formats: ubuntu/debian (.deb), fedora (.rpm). The build context
+# is the repo root; images are tagged vnc-desktop-<distro>:<desktop>-codex[-<version>].
+# The app is preview software; see README.md here.
+
+# ---------------------------------------------------------------------------------------
+# Debian-family stages share OpenAI's architecture-specific .deb.
+FROM ${BASE} AS ubuntu
+USER root
+ARG USERID
+ARG USER_UID
+ARG USER_GID
+ARG CHATGPT_DEB=
+RUN curl -fsSLo /tmp/chatgpt.deb \
+        "${CHATGPT_DEB:-https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_$(dpkg --print-architecture).deb}" \
+    && apt-get update && apt-get install -y --no-install-recommends bubblewrap /tmp/chatgpt.deb \
+    && rm /tmp/chatgpt.deb \
+    && { mountpoint -q /var/cache/apt-ubuntu || apt-get clean; } \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+COPY --chmod=755 container/codex/setup-chatgpt.sh /tmp/setup-chatgpt.sh
+RUN /tmp/setup-chatgpt.sh && rm /tmp/setup-chatgpt.sh
+USER ${USERID}
+
+FROM localhost/vnc-desktop-debian:gnome-13 AS debian
+USER root
+ARG USERID
+ARG USER_UID
+ARG USER_GID
+ARG CHATGPT_DEB=
+RUN curl -fsSLo /tmp/chatgpt.deb \
+        "${CHATGPT_DEB:-https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_$(dpkg --print-architecture).deb}" \
+    && apt-get update && apt-get install -y --no-install-recommends bubblewrap /tmp/chatgpt.deb \
+    && rm /tmp/chatgpt.deb \
+    && { mountpoint -q /var/cache/apt-debian || apt-get clean; } \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+COPY --chmod=755 container/codex/setup-chatgpt.sh /tmp/setup-chatgpt.sh
+RUN /tmp/setup-chatgpt.sh && rm /tmp/setup-chatgpt.sh
+USER ${USERID}
+
+# ---------------------------------------------------------------------------------------
+FROM localhost/vnc-desktop-fedora:lxqt-45 AS fedora
+USER root
+ARG USERID
+ARG USER_UID
+ARG USER_GID
+ARG CHATGPT_RPM=
+RUN curl -fsSLo /tmp/chatgpt.rpm \
+        "${CHATGPT_RPM:-https://persistent.oaistatic.com/codex-app-prod/linux/rpm/latest/chatgpt.$(uname -m).rpm}" \
+    && dnf -y install bubblewrap /tmp/chatgpt.rpm \
+    && rm /tmp/chatgpt.rpm \
+    && { mountpoint -q /var/cache/apt-fedora || dnf clean all; }
+COPY --chmod=755 container/codex/setup-chatgpt.sh /tmp/setup-chatgpt.sh
+RUN /tmp/setup-chatgpt.sh && rm /tmp/setup-chatgpt.sh
+USER ${USERID}

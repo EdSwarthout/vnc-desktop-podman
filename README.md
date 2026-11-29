@@ -12,8 +12,8 @@ coding-agent CLIs. Distros and their desktops:
 | Arch Linux | Openbox; Wayland: labwc, Hyprland (GPU only); with Chromium |
 
 On top of a desktop there are [agent desktops](#agent-desktops):
-[OpenCode](container/opencode/README.md), [Google Antigravity](container/antigravity/README.md)
-and the [Claude desktop app](container/claude/README.md), and there is
+[OpenCode](container/opencode/README.md), [Google Antigravity](container/antigravity/README.md),
+[Codex](container/codex/README.md), and the [Claude desktop app](container/claude/README.md), and there is
 an image for [Chrome automation](chrome/README.md). Smaller stages (headless, or VNC
 with just an xterm, with or without the browser) come from each distro's own
 `Containerfile`. Each instance keeps its home directory on the host, so settings,
@@ -26,7 +26,7 @@ Why use it: [A full Linux desktop for your AI agent, in a rootless container](do
 | `container/`    | What the images are built from (you normally don't touch it): |
 | `container/deb/`, `fedora/`, `archlinux/` | `Containerfile` with the distro's stages `base` → `vnc` → `browser` (`deb/` is shared by Ubuntu and Debian; see [Images](#images)) |
 | `container/xfce/`, `lxqt/`, `gnome/`, `kde/`, `mate/`, `cinnamon/`, `openbox/`, `labwc/`, `gnomewl/`, `hyprland/` | Desktops: a `Containerfile` with one stage per distro that has the desktop, built on that distro's `browser` (`gnomewl/` and `hyprland/` also have their session scripts and configs) |
-| `container/opencode/`, `antigravity/`, `claude/` | [Agent desktops](#agent-desktops): a `Containerfile` with one stage per distro, built on a desktop, and a README |
+| `container/opencode/`, `antigravity/`, `claude/`, `codex/` | [Agent desktops](#agent-desktops): a `Containerfile` with one stage per distro, built on a desktop, and a README |
 | `container/chrome/` | `devtools`: a `Containerfile`, Ubuntu's `browser` + Chrome Canary and browser tools |
 | `container/cli-installers/` | `install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`, in every `browser` stage (see [CLI installers](#cli-installers)) |
 | `container/start.sh` | Container entrypoint (all images): first-boot setup, starts the VNC session if the stage has one |
@@ -120,7 +120,7 @@ There are three layers, each built on the one before:
 2. **A desktop**, in `container/<desktop>/Containerfile`, built on the distro's `browser`.
 3. **An agent desktop** `<desktop>-<agent>`, in `container/<agent>/Containerfile`, built on
    that desktop: `lxqt-opencode`, `lxqt-antigravity`, `gnome-opencode`,
-   `gnome-antigravity`, `gnome-claude`.
+   `gnome-antigravity`, `gnome-claude`, `lxqt-codex`, `gnome-codex`.
 
 `d_target` names any of them; `d_build` builds what it's built on first. A desktop's
 or agent's `Containerfile` has one stage per distro that has it, named after the
@@ -151,6 +151,8 @@ one is runnable with `d_run`. The versions are `d_versions` in `env.rc`.
 | `gnome-opencode` | the same as `lxqt-opencode` | GNOME Flashback | ubuntu |
 | `gnome-antigravity` | the same as `lxqt-antigravity` | GNOME Flashback | ubuntu |
 | `gnome-claude` | the [Claude desktop app](container/claude/README.md) (`claude-desktop`, beta) | GNOME Flashback | ubuntu |
+| `lxqt-codex` | [ChatGPT desktop app with Codex](container/codex/README.md) | LXQt | ubuntu, fedora |
+| `gnome-codex` | the same as `lxqt-codex` | GNOME | ubuntu, debian |
 | `devtools` | [Chrome automation](chrome/README.md): Chrome Canary, MCP servers, Puppeteer, Playwright, Lighthouse | Openbox + `xterm` | ubuntu |
 
 [`docs/`](docs/README.md) has a screenshot of each desktop as it first comes up. A
@@ -288,21 +290,29 @@ run beside the distro's plain desktops. Every image also has the
 | `lxqt-opencode`, `gnome-opencode` | OpenCode Desktop and the `opencode` terminal UI | LXQt (ubuntu, fedora), GNOME Flashback (ubuntu) | see Desktop | 7150+N / 6330+N | [container/opencode](container/opencode/README.md) |
 | `lxqt-antigravity`, `gnome-antigravity` | Google Antigravity App and its Python SDK (`install_agy` for the `agy` CLI) | LXQt (ubuntu, fedora), GNOME Flashback (ubuntu) | see Desktop | 7200+N / 6380+N | [container/antigravity](container/antigravity/README.md) |
 | `gnome-claude` | the Claude desktop app (`claude-desktop`, beta) | GNOME Flashback | ubuntu | 7400+N / 6580+N | [container/claude](container/claude/README.md) |
+| `lxqt-codex`, `gnome-codex` | ChatGPT desktop app with Codex (preview) | LXQt (ubuntu, fedora), GNOME (ubuntu, debian) | see Desktop | 7500+N / 6630+N | [container/codex](container/codex/README.md) |
 
 ```bash
 d_target=lxqt-opencode d_build                  # builds vnc-desktop-ubuntu:lxqt-2604 first (lxqt-oc also works)
 d_select 1; d_target=lxqt-oc d_run              # u26-lxqt-oc-7151
 d_distro=fedora d_target=lxqt-oc d_run          # Fedora's: f45-lxqt-oc-7151
 d_target=gnome-oc d_run                         # on Ubuntu's GNOME Flashback instead
+d_target=lxqt-cx d_run                          # ChatGPT desktop with Codex
 ```
 
-`d_target` accepts either the full agent name (`opencode`, `antigravity`, `claude`) or
-its short form (`oc`, `agy`, `cl`), e.g. `gnome-agy` or `gnome-cl`. Image tags always use
+`d_target` accepts either the full agent name (`opencode`, `antigravity`, `claude`, `codex`) or
+its short form (`oc`, `agy`, `cl`, `cx`), e.g. `gnome-agy` or `gnome-cl`. Image tags always use
 the full name (`vnc-desktop-ubuntu:gnome-antigravity-2604`), while instance names use the
 short form (`u26-gnome-agy-7201`).
 
 The ports belong to the agent, not the desktop: `lxqt-opencode` and `gnome-opencode`
 on the same N want the same ports, so run them on different numbers.
+
+Codex uses VNC 7500+N and noVNC 6630+N. The desktop app is currently a preview and
+includes ChatGPT alongside Codex. OpenAI provides Ubuntu/Debian `.deb` and Fedora `.rpm`
+packages for amd64 and arm64; its compatibility page currently lists Fedora 43/44, while
+this repository uses Fedora 45. Arch's installer performs a full system upgrade, so
+there is no Arch agent stage.
 
 They build on amd64 and arm64. `gnome-claude` is Ubuntu only, as the app is still in
 beta; it gives a new home a passwordless keyring for the app's secrets (not
@@ -405,7 +415,7 @@ same agent on two distros shares its ports. Nested instances, run inside an
 instance, are named differently; see item 4 of "Inside the container".
 
 An instance is named `<short_distro>-<short_target>-<VNC port>` (`u26`, `d13`, `f45`,
-`arch`, with agents abbreviated `oc`/`agy`/`cl`). Its container, hostname and home
+`arch`, with agents abbreviated `oc`/`agy`/`cl`/`cx`). Its container, hostname and home
 (under `$d_dir`) all have that name.
 
 | Distro / target | Instance N, e.g. | VNC port (host) | noVNC port (host) |
@@ -418,6 +428,7 @@ An instance is named `<short_distro>-<short_target>-<VNC port>` (`u26`, `d13`, `
 | `*-opencode` / `*-oc`    | `u26-lxqt-oc-<7150+N>` | 7150+N | 6330+N |
 | `*-antigravity` / `*-agy` | `f45-lxqt-agy-<7200+N>` | 7200+N | 6380+N |
 | `*-claude` / `*-cl`      | `u26-gnome-cl-<7400+N>` | 7400+N | 6580+N |
+| `*-codex` / `*-cx`      | `u26-lxqt-cx-<7500+N>` | 7500+N | 6630+N |
 
 `gnomewl` also has RDP on 7450+N, published only with `d_rdp=1` ([Wayland desktops](#wayland-desktops)).
 
@@ -652,7 +663,7 @@ the host, update `.env`, `source env.rc`, then `d_run` again — or run
 
 **Try every target at once:** `d_all N` builds each target of `$d_distro` (Ubuntu: `base vnc browser
 xfce lxqt gnome kde mate cinnamon labwc gnomewl devtools lxqt-opencode lxqt-antigravity
-gnome-opencode gnome-antigravity gnome-claude`) and runs it
+gnome-opencode gnome-antigravity gnome-claude lxqt-codex gnome-codex`) and runs it
 on instance N, N+1, …, opening a `d_vnc` viewer in the background for each one with a desktop (log
 in `/tmp/d_all-<name>.log`). `d_all 11 xfce lxqt` limits it to those targets. N is required, because
 `d_run` replaces whatever instance has that number.
@@ -705,7 +716,8 @@ for all of it and the other options.
 **Agent desktops:** `d_target=lxqt-opencode d_build`, then `d_select N;
 d_target=lxqt-opencode d_run` gives LXQt with OpenCode Desktop in the menu
 (Development) and `opencode` (the terminal UI) on the PATH. The others are
-`lxqt-antigravity`, `gnome-opencode`, `gnome-antigravity` and `gnome-claude`; see
+`lxqt-antigravity`, `gnome-opencode`, `gnome-antigravity`, `gnome-claude`, `lxqt-codex`
+and `gnome-codex`; see
 [Agent desktops](#agent-desktops).
 
 **Remove an instance:** `d_rm [N]` removes the container (and its `d_commit` image, if any) **and deletes its home

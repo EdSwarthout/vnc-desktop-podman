@@ -11,7 +11,8 @@ coding-agent CLI installers, `vnc-pkg`, and nested rootless podman, in three lay
   Debian `gnome` (Shell); Fedora `xfce`, `lxqt`; Arch `openbox`, Wayland `labwc`, `hyprland` (GPU only);
 - **agent desktops** `<desktop>-<agent>` on a desktop: `container/<agent>/Containerfile`:
   `lxqt-opencode`, `lxqt-antigravity` (Ubuntu, Fedora), `gnome-opencode`,
-  `gnome-antigravity`, `gnome-claude` (Ubuntu); an agent's `ubuntu` stage works on any
+  `gnome-antigravity`, `gnome-claude` (Ubuntu); `lxqt-codex` (Ubuntu, Fedora),
+  `gnome-codex` (Ubuntu, Debian); an agent's `ubuntu` stage works on any
   Ubuntu desktop (`BASE` is the desktop image);
 plus `devtools` (`container/chrome/`, Chrome automation on Ubuntu's `browser`).
 
@@ -48,7 +49,7 @@ Under `container/` (build context is always the repo root):
   `hyprland/` holds `vnc-session` (labwc headless on the render node, Hyprland nested in
   it), `hyprland.lua` and `labwc-rc.xml` (the parent's config). `labwc/` holds its
   `rc.xml`, `menu.xml`, `autostart` and `labwc-no-file-caps.hook` (Arch).
-- `opencode/`, `antigravity/`, `claude/` — agent desktop `Containerfile`s + `README.md`
+- `opencode/`, `antigravity/`, `claude/`, `codex/` — agent desktop `Containerfile`s + `README.md`
   (keep main `README.md`'s Agent desktops table in sync).
   - `opencode`: Electron `.deb`/`.rpm` from opencode.ai's "latest" URL (not GitHub);
     shared `setup-opencode.sh` installs `/usr/local/bin/ai.opencode` (`--no-sandbox
@@ -62,6 +63,9 @@ Under `container/` (build context is always the repo root):
   - `claude`: `ubuntu` on `gnome` only (beta); Anthropic apt repo + `gnome-keyring` +
     wrapper seeding a passwordless plaintext keyring when `~/.local/share/keyrings/default`
     is absent.
+- `codex/` — `ubuntu`/`debian` `.deb` and `fedora` `.rpm` stages for OpenAI's ChatGPT
+  desktop app with Codex (preview); wraps Electron for rootless use. `install_codex` in
+  `cli-installers/` installs the standalone Codex CLI.
 - `chrome/Containerfile` — `d_target=devtools` (`ubuntu` on `browser`): Chrome Canary
   wrapper, Openbox + xterm, `scrot`, `socat`, `ffmpeg`, `x11-utils`, global npm tools
   (`chrome-devtools-mcp`, `@playwright/mcp`, `puppeteer-core`, `playwright-core`,
@@ -104,7 +108,7 @@ Top-level files:
   image with `org.opencontainers.image.description` from `d_desc_distros`/`d_descs` (**add
   new distros/targets there**).
 - `.containerignore` — allow-list for repo-root build context (`LICENSE`,
-  `container/{start.sh,nested-subids,vnc-pkg,vncserver-wrapper,vnc-wayland,cli-installers,opencode/setup-opencode.sh,archlinux/neatvnc-rebuild}`,
+  `container/{start.sh,nested-subids,vnc-pkg,vncserver-wrapper,vnc-wayland,cli-installers,opencode/setup-opencode.sh,codex/setup-chatgpt.sh,archlinux/neatvnc-rebuild}`,
   the `gnomewl/` scripts, the `labwc/` and `hyprland/` files, `user_files`). **Any new `COPY` source needs a `!` line here.**
 - `chrome/env.rc` — sourced by `env.rc`: `d_chrome`, `d_chrome_mcp`, `d_devtools`.
 - `tests/` — `tests.sh` (nested podman), `test_env.sh` (stubbed-`podman` unit tests, run in
@@ -237,7 +241,7 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
   `lxqt-oc`, `gnome-cl`) forms; image tags keep the full name (`vnc-desktop-ubuntu:gnome-antigravity-2604`).
   VNC / noVNC bases: ubuntu 6900/6080, debian 6950/6130, devtools
   7000/6180, archlinux 7050/6230, opencode 7150/6330, antigravity 7200/6380, fedora
-  7350/6530, claude 7400/6580 (7100/6280 reserved for omarchy). RDP: `d_rdp_ports0`
+  7350/6530, claude 7400/6580, codex 7500/6630 (7100/6280 reserved for omarchy). RDP: `d_rdp_ports0`
   (`gnomewl` 7450+N → 3389), published by `d_run` only with `d_rdp=1`, on `d_bind`. Same distro/layer shares
   ports across targets; `d_run_new`, `d_screenshots`, and `d_test` check `_d_port_used`.
 - **Nested podman**: `/etc/subuid`/`/etc/subgid` fit inside 0..65535 (`subgid` adds
