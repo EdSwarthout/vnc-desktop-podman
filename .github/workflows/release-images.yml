@@ -86,6 +86,7 @@ jobs:
           distro_ver=$(bash -c 'source ./env.rc && printf "%s" "${d_versions[ubuntu]}"')
           desc_antigravity=$(bash -c 'source ./env.rc && d_distro=ubuntu && d_target=gnome-antigravity && _d_distro && printf "%s: %s" "${d_desc_distros[$d_distro]}" "$(_d_desc)"')
           desc_claude=$(bash -c 'source ./env.rc && d_distro=ubuntu && d_target=gnome-claude && _d_distro && printf "%s: %s" "${d_desc_distros[$d_distro]}" "$(_d_desc)"')
+          desc_codex=$(bash -c 'source ./env.rc && d_distro=ubuntu && d_target=gnome-codex && _d_distro && printf "%s: %s" "${d_desc_distros[$d_distro]}" "$(_d_desc)"')
 
           {
             printf 'USERID=%s\n' "$userid"
@@ -98,13 +99,15 @@ jobs:
             printf 'DISTRO_VER=%s\n' "$distro_ver"
             printf 'TAG_ANTIGRAVITY=gnome-antigravity-%s\n' "$distro_ver"
             printf 'TAG_CLAUDE=gnome-claude-%s\n' "$distro_ver"
+            printf 'TAG_CODEX=gnome-codex-%s\n' "$distro_ver"
             printf 'DESC_ANTIGRAVITY=%s\n' "$desc_antigravity"
             printf 'DESC_CLAUDE=%s\n' "$desc_claude"
+            printf 'DESC_CODEX=%s\n' "$desc_codex"
           } >> "$GITHUB_ENV"
 
           echo "Repo: $image_repo"
           echo "User: $userid ($user_uid:$user_gid)"
-          echo "Tags: gnome-antigravity-$distro_ver, gnome-claude-$distro_ver"
+          echo "Tags: gnome-antigravity-$distro_ver, gnome-claude-$distro_ver, gnome-codex-$distro_ver"
           echo "Version label: $image_version"
 
       - name: Free disk space if needed
@@ -157,7 +160,7 @@ jobs:
             -v /tmp/apt-cache-ubuntu:/var/cache/apt-ubuntu \
             .
 
-      - name: Build gnome-antigravity and gnome-claude images
+      - name: Build gnome-antigravity, gnome-claude, and gnome-codex images
         run: |
           set -euo pipefail
           common_labels=(
@@ -203,6 +206,20 @@ jobs:
             -v /tmp/apt-cache-ubuntu:/var/cache/apt-ubuntu \
             .
 
+          sudo podman build \
+            -t "localhost/vnc-desktop-ubuntu:${TAG_CODEX}" \
+            -f container/codex/Containerfile --target ubuntu \
+            --build-arg "BASE=localhost/vnc-desktop-ubuntu:gnome-${DISTRO_VER}" \
+            --build-arg "USERID=${USERID}" \
+            --build-arg "USER_UID=${USER_UID}" \
+            --build-arg "USER_GID=${USER_GID}" \
+            "${common_labels[@]}" \
+            --label "org.opencontainers.image.title=vnc-desktop-ubuntu:${TAG_CODEX}" \
+            --label "org.opencontainers.image.description=${DESC_CODEX}" \
+            --security-opt label=disable \
+            -v /tmp/apt-cache-ubuntu:/var/cache/apt-ubuntu \
+            .
+
       - name: Smoke test built images
         run: |
           set -euo pipefail
@@ -228,7 +245,8 @@ jobs:
                 [ ! -e /usr/local/share/user_files.tar ]
                 for bin in /usr/local/bin/start.sh /usr/local/bin/vncserver /usr/local/bin/vnc-session \
                            /usr/local/bin/google-chrome-stable /usr/local/bin/vnc-pkg \
-                           /usr/local/bin/install_claude /usr/local/bin/install_agy; do
+                           /usr/local/bin/install_claude /usr/local/bin/install_agy \
+                           /usr/local/bin/install_codex; do
                   test -x "$bin"
                 done
               '
@@ -255,6 +273,17 @@ jobs:
             command -v gnome-keyring-daemon >/dev/null
           '
 
+          check_common "localhost/vnc-desktop-ubuntu:${TAG_CODEX}" "$DESC_CODEX"
+          sudo podman run --rm --entrypoint /bin/bash "localhost/vnc-desktop-ubuntu:${TAG_CODEX}" -c '
+            set -euo pipefail
+            test -x /usr/local/bin/chatgpt
+            test -x /usr/bin/chatgpt
+            command -v bwrap >/dev/null
+            desktop=$(find /usr/share/applications -maxdepth 1 -iname "*chatgpt*.desktop" -print -quit)
+            test -n "$desktop"
+            grep -q "^Exec=/usr/local/bin/chatgpt" "$desktop"
+          '
+
       - name: Push arch-specific images to GHCR
         if: env.SHOULD_PUSH == 'true'
         env:
@@ -264,7 +293,7 @@ jobs:
           mkdir -p digests
           printf '%s\n' "$GITHUB_TOKEN" | sudo podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
-          for tag in "$TAG_ANTIGRAVITY" "$TAG_CLAUDE"; do
+          for tag in "$TAG_ANTIGRAVITY" "$TAG_CLAUDE" "$TAG_CODEX"; do
             echo "=== Pushing ${IMAGE_REPO}:${tag}-${ARCH}"
             sudo podman push --format oci \
               --digestfile "digests/${tag}.digest" \
@@ -332,14 +361,17 @@ jobs:
           distro_ver=$(bash -c 'source ./env.rc && printf "%s" "${d_versions[ubuntu]}"')
           tag_antigravity="gnome-antigravity-${distro_ver}"
           tag_claude="gnome-claude-${distro_ver}"
+          tag_codex="gnome-codex-${distro_ver}"
           desc_antigravity=$(bash -c 'source ./env.rc && d_distro=ubuntu && d_target=gnome-antigravity && _d_distro && printf "%s: %s" "${d_desc_distros[$d_distro]}" "$(_d_desc)"')
           desc_claude=$(bash -c 'source ./env.rc && d_distro=ubuntu && d_target=gnome-claude && _d_distro && printf "%s: %s" "${d_desc_distros[$d_distro]}" "$(_d_desc)"')
+          desc_codex=$(bash -c 'source ./env.rc && d_distro=ubuntu && d_target=gnome-codex && _d_distro && printf "%s: %s" "${d_desc_distros[$d_distro]}" "$(_d_desc)"')
 
           printf '%s\n' "$GITHUB_TOKEN" | sudo podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
           declare -A descs=(
             ["$tag_antigravity"]="$desc_antigravity"
             ["$tag_claude"]="$desc_claude"
+            ["$tag_codex"]="$desc_codex"
           )
 
           {
@@ -353,7 +385,7 @@ jobs:
             echo "|-----|-----------------|--------------|--------------|"
           } >> "$GITHUB_STEP_SUMMARY"
 
-          for tag in "$tag_antigravity" "$tag_claude"; do
+          for tag in "$tag_antigravity" "$tag_claude" "$tag_codex"; do
             amd64_digest=$(tr -d '[:space:]' < "digests/amd64/${tag}.digest")
             arm64_digest=$(tr -d '[:space:]' < "digests/arm64/${tag}.digest")
             local_list="localhost/${tag}"
@@ -393,5 +425,8 @@ jobs:
             echo ""
             echo "podman pull ${image_repo}:${tag_claude}"
             echo "podman tag ${image_repo}:${tag_claude} localhost/vnc-desktop-ubuntu:${tag_claude}"
+            echo ""
+            echo "podman pull ${image_repo}:${tag_codex}"
+            echo "podman tag ${image_repo}:${tag_codex} localhost/vnc-desktop-ubuntu:${tag_codex}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
