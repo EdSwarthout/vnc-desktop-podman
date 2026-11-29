@@ -8,6 +8,9 @@
 !container/gnomewl/mock-logind.py
 !container/gnomewl/mock-session-manager.py
 !container/gnomewl/vnc-session
+!container/hyprland/hyprland.lua
+!container/hyprland/labwc-rc.xml
+!container/hyprland/vnc-session
 !container/labwc/autostart
 !container/labwc/labwc-no-file-caps.hook
 !container/labwc/menu.xml

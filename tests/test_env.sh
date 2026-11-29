@@ -192,6 +192,14 @@ if [ "$(uname -m)" = x86_64 ]; then   # archlinux: amd64 only
     else
         fail "d_build archlinux labwc" "got: $al_line"
     fi
+    out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/cache'; d_distro=archlinux d_target=hyprland d_build")
+    hy_line=$(grep -F '[podman build ' <<< "$out" | grep -F -- '-t vnc-desktop-archlinux:hyprland ' || true)
+    if grep -Fq -- 'container/hyprland/Containerfile' <<< "$hy_line" && grep -Fq -- '--target archlinux' <<< "$hy_line" \
+       && grep -Fq -- 'BASE=localhost/vnc-desktop-archlinux:browser' <<< "$hy_line"; then
+        pass "d_build archlinux hyprland uses hyprland/Containerfile stage archlinux on browser"
+    else
+        fail "d_build archlinux hyprland" "got: $hy_line"
+    fi
 fi
 
 out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/cache'; d_target=gnomewl d_build")
@@ -278,6 +286,20 @@ if ! grep -q '/dev/dri' <<< "$out1" \
     pass "d_dri_render: off by default, auto skips NVIDIA, bad values refused"
 else
     fail "d_dri_render" "got: $out1 / $out2 / $out3 / $out4"
+fi
+# hyprland needs a render node: refused without one, run with one (archlinux: amd64 only)
+if [ "$(uname -m)" = x86_64 ]; then
+    : > "$fake/dev/dri/renderD129"
+    mkdir -p "$tmp/rdp/arch-hyprland-7054/.config/tigervnc" && echo x > "$tmp/rdp/arch-hyprland-7054/.config/tigervnc/passwd"
+    hy_run() { run_env "container=; source '$repo/env.rc'; d_dir='$tmp/rdp'; d_distro=archlinux; d_target=hyprland; d_select 4 >/dev/null; _d_dri_root='$fake'; $1 d_run" 2>&1; }
+    out1=$(hy_run "" || true)
+    out2=$(hy_run "d_dri_render=auto")
+    if grep -q 'needs a GPU render node' <<< "$out1" && ! grep -Fq '[podman run ' <<< "$out1" \
+       && grep -Fq -- '--device /dev/dri/renderD129 --group-add keep-groups' <<< "$out2"; then
+        pass "d_run refuses hyprland without a render node"
+    else
+        fail "d_run hyprland" "got: $out1 / $out2"
+    fi
 fi
 
 # 4a''. d_vnc and d_novnc print the address for another machine on the host only

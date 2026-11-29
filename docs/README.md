@@ -37,6 +37,11 @@ right-click on the background. Taken with `grim`.
 On Arch Linux the same, with Chromium in the menu:
 ![Arch Linux labwc stage](archlinux/labwc.png)
 
+## `hyprland`: Hyprland (Wayland, nested in labwc, GPU render node; Arch)
+Two foot terminals tiled (Super+Return twice, through TigerVNC); `d_dri_render=auto`.
+Taken with `grim`.
+![Arch Linux hyprland stage](archlinux/hyprland.png)
+
 ## `gnomewl`: GNOME Shell 50 (Wayland, over RDP in VNC)
 It starts in the Activities overview, as GNOME does; the orange indicator top right is
 gnome-remote-desktop sharing the screen with the bridge.

@@ -1,0 +1,46 @@
+#!/bin/bash
+# vnc-session of the hyprland image (d_target=hyprland), run by vnc-wayland: Hyprland nested
+# in a headless labwc, on a GPU render node. Hyprland can't render headless by itself
+# (aquamarine's DRM backend takes only card* nodes, and its headless backend has no
+# buffer allocator), so labwc runs on wlroots' headless backend on the render node and
+# Hyprland runs as its client, on aquamarine's Wayland backend, which allocates on the
+# same node through labwc's dmabuf feedback. Without a render node (pixman labwc) it
+# aborts ("CBackend::create() failed!"): hence GPU only (d_run with d_dri_render=auto).
+#
+# Sockets: labwc wayland-0 (vnc-wayland sets its output HEADLESS-1 to $VNC_RESOLUTION;
+# labwc maximizes Hyprland's window, whose size becomes Hyprland's output WAYLAND-1),
+# Hyprland wayland-1. vnc-wayland shows WAYLAND-1 on wayland-1 (the image's
+# VNC_WAYLAND_SERVE) and has exported WAYLAND_DISPLAY=wayland-1 to this session, so this
+# process's environment (what d_exec -s copies) points at Hyprland. Exits, stopping the
+# container, when either compositor does (Hyprland's Exit: Super+Shift+E).
+set -u
+[ "${WLR_RENDERER:-}" = gles2 ] && [ -n "${WLR_RENDER_DRM_DEVICE:-}" ] || {
+    echo "hyprland: needs a GPU render node (Intel/AMD, Mesa): d_run with d_dri_render=auto" >&2
+    exit 1
+}
+export XDG_CURRENT_DESKTOP=Hyprland
+
+pids=()
+trap 'kill "${pids[@]}" 2>/dev/null; wait; exit 0' TERM INT
+
+# labwc: the parent. Its own config dir (no decorations, everything maximized, no
+# bindings: wayvnc talks to Hyprland, so labwc gets no input); no WAYLAND_DISPLAY, so it
+# takes wayland-0
+env -u WAYLAND_DISPLAY labwc -C /etc/vnc-hyprland/labwc &
+pids+=($!)
+for _ in $(seq 100); do
+    [ -S "$XDG_RUNTIME_DIR/wayland-0" ] && break
+    kill -0 "${pids[0]}" 2>/dev/null || { echo "hyprland: labwc exited" >&2; exit 1; }
+    sleep 0.1
+done
+
+cfg=/etc/vnc-hyprland/hyprland.lua
+[ -e ~/.config/hypr/hyprland.lua ] && cfg=~/.config/hypr/hyprland.lua
+WAYLAND_DISPLAY=wayland-0 Hyprland --config "$cfg" &
+pids+=($!)
+
+wait -n "${pids[@]}"
+rc=$?
+kill "${pids[@]}" 2>/dev/null
+wait
+exit "$rc"

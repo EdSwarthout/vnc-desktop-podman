@@ -8,7 +8,7 @@ coding-agent CLI installers, `vnc-pkg`, and nested rootless podman, in three lay
 - **desktops** on a distro's `browser`: `container/<desktop>/Containerfile`, one stage per
   distro that has it: Ubuntu `xfce`, `lxqt`, `gnome` (Flashback), `kde`, `mate`, `cinnamon`,
   and Wayland `labwc` (wayvnc), `gnomewl` (GNOME Shell 50 over RDP in VNC);
-  Debian `gnome` (Shell); Fedora `xfce`, `lxqt`; Arch `openbox`, Wayland `labwc`;
+  Debian `gnome` (Shell); Fedora `xfce`, `lxqt`; Arch `openbox`, Wayland `labwc`, `hyprland` (GPU only);
 - **agent desktops** `<desktop>-<agent>` on a desktop: `container/<agent>/Containerfile`:
   `lxqt-opencode`, `lxqt-antigravity` (Ubuntu, Fedora), `gnome-opencode`,
   `gnome-antigravity`, `gnome-claude` (Ubuntu); an agent's `ubuntu` stage works on any
@@ -41,10 +41,13 @@ Under `container/` (build context is always the repo root):
 - `fedora/Containerfile` — Fedora 45 (`registry.fedoraproject.org/fedora:45`), dnf5.
 - `archlinux/Containerfile` — Arch Linux (rolling, amd64 only), pacman, Chromium in `browser`.
 - `xfce/`, `lxqt/`, `gnome/`, `kde/`, `mate/`, `cinnamon/`, `openbox/`, `labwc/`,
-  `gnomewl/` — desktop `Containerfile`s (`ARG BASE`, one stage per supported distro named
+  `gnomewl/`, `hyprland/` — desktop `Containerfile`s (`ARG BASE`, one stage per supported distro named
   `<distro>`). `gnomewl/` also holds `vnc-session`, `mock-logind.py`,
   `mock-session-manager.py` and `grd-set-credentials` (libsecret; stores grd's RDP
   credentials from stdin, as `grdctl rdp set-credentials` segfaults without a tty).
+  `hyprland/` holds `vnc-session` (labwc headless on the render node, Hyprland nested in
+  it), `hyprland.lua` and `labwc-rc.xml` (the parent's config). `labwc/` holds its
+  `rc.xml`, `menu.xml`, `autostart` and `labwc-no-file-caps.hook` (Arch).
 - `opencode/`, `antigravity/`, `claude/` — agent desktop `Containerfile`s + `README.md`
   (keep main `README.md`'s Agent desktops table in sync).
   - `opencode`: Electron `.deb`/`.rpm` from opencode.ai's "latest" URL (not GitHub);
@@ -69,10 +72,13 @@ Under `container/` (build context is always the repo root):
   home volume, self-updating.
 - `vncserver-wrapper` — `/usr/local/bin/vncserver` in every `vnc` stage; foreground
   `Xtigervnc`/`Xvnc` + `xstartup`, sets `XDG_SESSION_TYPE=x11` etc., exits when either ends.
-- `vnc-wayland` — `/usr/local/bin/vnc-wayland` in `labwc`; `start.sh` runs it instead of
-  `vncserver` when present: `dbus-launch`, the image's `vnc-session` (compositor on wlroots'
-  headless backend, pixman), `wlr-randr`, `wayvnc` on 5901 (user + password, RSA key in
-  `~/.config/wayvnc/`); exits when either ends.
+- `vnc-wayland` — `/usr/local/bin/vnc-wayland` in `labwc` and `hyprland`; `start.sh` runs it
+  instead of `vncserver` when present: `dbus-launch`, the image's `vnc-session` (compositor
+  on wlroots' headless backend, socket `wayland-0`), `wlr-randr`, `wayvnc` on 5901 (user +
+  password, RSA key in `~/.config/wayvnc/`) on `VNC_WAYLAND_SERVE=<socket>:<output>`
+  (hyprland: `wayland-1:WAYLAND-1`, also the session's `WAYLAND_DISPLAY`); wayvnc is
+  restarted while the session lives (5 quick failures give up); exits when the session
+  ends. `WAYVNC_RELAX_ENCRYPTION=false` (Arch images) drops Apple DH.
 - `start.sh` — entrypoint (under `--init`, `set -e`): strips ambient caps (`setpriv`),
   exports `$SHELL` from passwd, first-boot home seeding (`/etc/skel`, guarded `~/.local/bin`
   PATH, `user_files.tar`, `D_NAME` prompt), runs `sudo /usr/local/sbin/nested-subids`,
@@ -99,10 +105,12 @@ Top-level files:
   new distros/targets there**).
 - `.containerignore` — allow-list for repo-root build context (`LICENSE`,
   `container/{start.sh,nested-subids,vnc-pkg,vncserver-wrapper,vnc-wayland,cli-installers,opencode/setup-opencode.sh}`,
-  the `gnomewl/` scripts, the `labwc/` config files, `user_files`). **Any new `COPY` source needs a `!` line here.**
+  the `gnomewl/` scripts, the `labwc/` and `hyprland/` files, `user_files`). **Any new `COPY` source needs a `!` line here.**
 - `chrome/env.rc` — sourced by `env.rc`: `d_chrome`, `d_chrome_mcp`, `d_devtools`.
 - `tests/` — `tests.sh` (nested podman), `test_env.sh` (stubbed-`podman` unit tests, run in
-  `.github/workflows/ci.yml` with `shellcheck`), `screenshot.sh`, `lock.sh`.
+  `.github/workflows/ci.yml` with `shellcheck`), `screenshot.sh`, `lock.sh`,
+  `wayvnc_pointer.sh` + `rfb_pointer.py` (`d_test` on wayvnc desktops: a second, login-free
+  wayvnc on 127.0.0.1:5999 inside the instance; pointer moves must bring frame updates).
 - `docs/` — `README.md` screenshot gallery (`docs/<distro>/<target>.png`) and
   `Advantages-article.md`.
 - `.env` — local `VNC_PASSWORD` and overrides (gitignored; **never commit or print**).
@@ -193,13 +201,23 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
     Arch `labwc`: the `ubuntu` stage's files (menu: Chromium), plus
     `/etc/pacman.d/hooks/labwc-no-file-caps.hook` (`setcap -r`: Arch ships labwc with
     `cap_sys_nice=ep`, which a nested container can't grant, so exec fails; the build
-    asserts no caps).
+    asserts no caps). Both Arch Wayland images set `WAYVNC_RELAX_ENCRYPTION=false`: Arch's
+    neatvnc 1.0.3 (nettle 4.0) aborts when a client picks Apple DH, noVNC's only wayvnc
+    login, so noVNC can't log in there (`d_vnc`/TigerVNC RSA-AES can; `d_novnc` says so).
+    Arch `hyprland`: Hyprland 0.57.2 (aquamarine 0.16.0) can't render headless or on a bare
+    render node, so `vnc-session` runs labwc headless on the node (`-C
+    /etc/vnc-hyprland/labwc`: no decorations, maximize all) and Hyprland as its client
+    (`wayland-1`); GPU only (pixman parent: "CBackend::create() failed!"), so
+    `d_gpu_desktops` makes `d_run` refuse it without `d_dri_render`. aquamarine 0.16 needs
+    none of the Omarchy 0.15.1 startup workarounds. Config Lua only
+    (`/etc/vnc-hyprland/hyprland.lua`, home's `~/.config/hypr/hyprland.lua` wins);
+    `hyprctl -i 0` from `d_exec -s` (no instance signature in the session's env).
 - **GPU render node** (Wayland desktops only, opt-in): `d_dri_render=auto` (first Intel
   `0x8086`/AMD `0x1002` node, never NVIDIA `0x10de`: no Mesa driver) or
   `=/dev/dri/renderDNNN`; `d_run` adds `--device <node> --group-add keep-groups`. Never
   hard-code `renderD128` (NVIDIA on the DGX Spark), never pass `card*` or all of
   `/dev/dri`. `vnc-wayland` picks gles2 on an openable non-NVIDIA node, else pixman;
-  mutter finds the node itself. Default stays CPU.
+  mutter finds the node itself. Default stays CPU; `hyprland` needs it.
 - **Architectures**: Ubuntu, Debian, Fedora, Chrome, OpenCode, Antigravity, and Claude
   Desktop build on amd64 and arm64 (`dpkg --print-architecture` / `uname -m`). Keep changes
   architecture-neutral; Arch is amd64-only.

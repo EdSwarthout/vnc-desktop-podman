@@ -2,9 +2,10 @@
 name: wayland-desktops
 description: >-
   Runbook and notes for the Wayland desktops in vnc-desktop-podman: labwc
-  (wlroots headless + wayvnc, container/vnc-wayland) and gnomewl (GNOME Shell 50
+  (wlroots headless + wayvnc, container/vnc-wayland; Ubuntu, Arch), hyprland (Arch:
+  Hyprland nested in a headless labwc on a GPU render node) and gnomewl (GNOME Shell 50
   headless + gnome-remote-desktop shown on Xvnc by xfreerdp3, the RDP-in-VNC bridge).
-  Use when changing, debugging or testing labwc/gnomewl, vnc-wayland, d_rdp, RDP or
+  Use when changing, debugging or testing labwc/hyprland/gnomewl, vnc-wayland, d_rdp, RDP or
   wayvnc auth, Xwayland, lock.sh Wayland/bridge modes, or when adding another Wayland
   compositor, distro stage or GPU support.
 ---
@@ -26,7 +27,8 @@ desktops use two different patterns.
 | Idle cost | small | ~1.3 GB RSS, ~370 threads |
 
 Both on Ubuntu 26.04, `labwc` also on Arch (amd64); `d_test` passes on amd64 (nested) and
-arm64 (DGX Spark, top-level; Ubuntu). CPU rendering by default, a GPU render node with `d_dri_render` (below);
+arm64 (DGX Spark, top-level; Ubuntu); `hyprland` (Arch) passes top-level on hwd23 with
+`d_dri_render=auto` (Intel UHD 770) and nested. CPU rendering by default, a GPU render node with `d_dri_render` (below);
 runtime dir `/tmp/runtime-<uid>`, socket `wayland-0`, Xwayland
 on `:0`.
 Target names never have a hyphen: `env.rc` reads `X-Y` as desktop `X` + agent `Y`.
@@ -36,10 +38,13 @@ Target names never have a hyphen: `env.rc` reads `X-Y` as desktop `X` + agent `Y
   (`podman restart`), writes wayvnc's config into the runtime dir (tmpfs), keeps the RSA
   key in `~/.config/wayvnc/rsa_key.pem` (`openssl genrsa -traditional`; stable "server key
   fingerprint"), `eval "$(dbus-launch --sh-syntax)"`, runs `/usr/local/bin/vnc-session`
-  (execs labwc), waits for the socket, `wlr-randr --output HEADLESS-1 --custom-mode`, then
-  `wayvnc -r -C conf 0.0.0.0 5901`. Exits with whichever of labwc/wayvnc ends first: the
-  same contract as `vncserver-wrapper`, so `start.sh`'s `wait -n` and websockify are
-  unchanged.
+  (execs labwc), waits for `wayland-0`, `wlr-randr --output HEADLESS-1 --custom-mode`,
+  then for `VNC_WAYLAND_SERVE`'s socket/output if set (hyprland), then
+  `wayvnc -r [-o OUT] -C conf 0.0.0.0 5901` in a **restart loop** (a subshell: restarts
+  wayvnc while the session lives, 5 quick failures in a row give up). Exits when the
+  session ends (or the loop gives up): the same contract as `vncserver-wrapper`, so
+  `start.sh`'s `wait -n` and websockify are unchanged. `_d_session_sh` skips `wayvnc`
+  and the loop (comm `vnc-wayland`).
 - **Renderer**: gles2 fails without `/dev/dri` ("no DRM FD available"); pixman is fine.
   `vnc-wayland` sets `WLR_RENDER_DRM_DEVICE` to the first `/dev/dri/renderD*` it can
   open whose vendor isn't NVIDIA and picks gles2 on it, else pixman; it logs
@@ -75,6 +80,67 @@ Target names never have a hyphen: `env.rc` reads `X-Y` as desktop `X` + agent `Y
   `d_test` passed on CPU and with `d_dri_render=auto` (nested, Intel). Arch's bash prompt
   sets the terminal title from `$USER@$HOSTNAME`: nested it shows the parent's host
   name and no user (cosmetic).
+
+- **Arch: no Apple DH.** Arch's neatvnc 1.0.3 (built with nettle 4.0) **aborts** the
+  moment a client chooses Apple DH (type 30), and noVNC (1.7, no RA2 5/129) always does.
+  RSA-AES (TigerVNC) is fine. The Arch images set `ENV WAYVNC_RELAX_ENCRYPTION=false`
+  (offers rsa-aes256/rsa-aes128 only): noVNC then fails cleanly ("Failed to connect"),
+  `d_novnc` says to use `d_vnc`. Arch packaging issue "Crashes with nettle 4.0"
+  (gitlab.archlinux.org, neatvnc #4; site blocks automated fetches). Revisit when Arch's
+  neatvnc moves on: `d_test`'s "VNC server survives a client" check picks type 30 when
+  offered, so dropping the ENV and rerunning `d_test` tells. Found 2026-11-28 only by a
+  real noVNC login: `d_test` had passed (it didn't connect a client then).
+
+## hyprland: Hyprland nested in labwc (Arch, GPU only)
+Files: `container/hyprland/{Containerfile,vnc-session,hyprland.lua,labwc-rc.xml}`, plus
+`container/labwc/labwc-no-file-caps.hook`. The pattern is Omarchy's render-node mode
+(research), with Arch's current packages.
+- Why nested: Hyprland 0.57.2 / aquamarine 0.16.0 can't render headless (headless
+  backend has no allocator) or on a bare render node (DRM backend takes `card*` only).
+  As a client of labwc (wlroots headless, gles2 on the node), aquamarine's Wayland
+  backend allocates GBM buffers on the node from labwc's dmabuf feedback. **CPU only
+  fails** (pixman labwc, no dmabuf node): `CBackend::create() failed!` abort. So
+  `d_gpu_desktops=(hyprland)`: `d_run` refuses it without a node; `vnc-session` exits
+  with a hint if `vnc-wayland` didn't pick gles2.
+- `vnc-session`: `env -u WAYLAND_DISPLAY labwc -C /etc/vnc-hyprland/labwc &` (takes
+  `wayland-0`; the parent config: no decorations, maximize all, no bindings), wait for
+  the socket, `WAYLAND_DISPLAY=wayland-0 Hyprland --config … &` (makes `wayland-1`),
+  `wait -n` on both, kill both on exit/TERM. No exec trick needed: `vnc-wayland` exports
+  `WAYLAND_DISPLAY=wayland-1` (from `VNC_WAYLAND_SERVE=wayland-1:WAYLAND-1`) to the
+  session, so `d_exec -s`, `lock.sh` (`-s`) target Hyprland; `screenshot.sh` without
+  `-s` shoots labwc's output, which is Hyprland's window (same picture).
+  `HYPRLAND_INSTANCE_SIGNATURE` isn't in the session env: `hyprctl -i 0`.
+- **aquamarine 0.16 needs none of Omarchy's 0.15.1 workarounds** (no `wtype` nudge, no
+  disabled-monitor start + `hyprctl reload`): `WAYLAND-1` appears at once at labwc's
+  `$VNC_RESOLUTION`. wayvnc on `WAYLAND-1` with `-r` works; Hyprland shows i915
+  `drm-engine-render` time.
+- **Config is Lua only** in 0.57 (a hyprlang `.conf` → "lua config error … emergency
+  binds"). API: `hl.config({...})`, `hl.monitor`, `hl.bind("SUPER + X", hl.dsp.…)`,
+  `hl.dsp.exec_cmd`, `hl.dsp.exit()`, `hl.on("hyprland.start", fn)`; stubs in
+  `/usr/share/hypr/stubs/hl.meta.lua`, example `/usr/share/hypr/hyprland.lua`.
+  Colours as strings (`"rgb(2e3440)"`): a bare `0x2e3440` has alpha 0 (black).
+  `misc.disable_watchdog_warning` hides "started without start-hyprland";
+  `ecosystem.no_update_news`/`no_donation_nag` stop first-run dialogs. Runtime changes:
+  `hyprctl -i 0 eval 'hl.config(…)'`, `hyprctl -i 0 dispatch 'hl.dsp.…()'`.
+- **Pointer: software cursors** (`cursor.no_hardware_cursors = 1`). Hyprland's default
+  (2, auto; 0 too) nested in labwc uses a "hardware" cursor (the parent draws it): a
+  pointer move doesn't redraw Hyprland's output, so wayvnc (`-r` draws the pointer into
+  frames) sends **no update**: the pointer was invisible over foot and jumped over emacs
+  (whenever the window repainted), top-level on hwd23 and nested alike. Measured with an
+  RFB client: 0 of 10 moves brought an update with 2 or 0, 10 of 10 with 1.
+  `tests/wayvnc_pointer.sh` (in `d_test` for wayvnc desktops) checks this: a second
+  wayvnc without login on 127.0.0.1:5999 inside the instance (`-S` its own control
+  socket: "Another wayvnc process is already running" otherwise) + `rfb_pointer.py`.
+  Pointer input itself was fine (`hyprctl -i 0 cursorpos` follows).
+- **wtype doesn't trigger Hyprland binds** (Super+Return via `wtype -M logo` did
+  nothing; typing text works; `hyprctl dispatch` of the same bind works), but **a real
+  VNC client does**: TigerVNC (RA2_256) on a private `Xtigervnc :55`, keys by `xdotool`
+  on `:55`: Super+Return opened a terminal, Super+Shift+E exited (container stopped).
+  Script binds with `hyprctl -i 0 dispatch`, not wtype. Never drive xdotool on the
+  parent's own `:1` (the user's desktop); give the viewer a throwaway `HOME` (its
+  "Server key fingerprint" prompt writes known hosts).
+- wayvnc's restart loop checked: `kill -ABRT` wayvnc → new PID within seconds, the
+  container and Hyprland's windows stay.
 
 ## gnomewl: GNOME Shell over the RDP-in-VNC bridge
 `vnc-session` startup, in order (logs in `~/.cache/vnc-desktop/gnomewl/`):
@@ -175,6 +241,10 @@ d_exec -s gdbus call --session --dest org.gnome.SessionManager \
     --object-path /org/gnome/SessionManager --method org.gnome.SessionManager.Logout 1
                                   # container must exit ("vncserver exited")
 ```
+- `d_test`'s "VNC server survives a client" check: an RFB handshake on 5901 (python3 in
+  the instance) that chooses Apple DH (30) when offered, then compares the server's PID
+  before/after (catches a crash that the wayvnc restart loop would otherwise hide).
+- hyprland: `d_distro=archlinux d_dri_render=auto d_test N hyprland`.
 - No password leak: grep every `/proc/[0-9]*/{cmdline,environ}` in the instance for the
   contents of `rdp-pass` / `passwd.plain`.
 - Without an RDP client on the parent, test the published port with
@@ -193,5 +263,6 @@ d_exec -s gdbus call --session --dest org.gnome.SessionManager \
   wlr-randr, grim, wtype, foot, Xwayland are packaged on both. Check their labwc for file
   caps (`getcap`) as on Arch. Arch: no sway (file cap).
 - GPU: NVIDIA CDI on the DGX Spark (`--device nvidia.com/gpu=all`) is untried; AMD
-  render nodes and a top-level run with `d_dri_render` are untested.
+  render nodes are untested (top-level Intel: hyprland on hwd23 passed).
+- hyprland/Arch labwc: noVNC once Arch's neatvnc is fixed; Omarchy as a target.
 - Dropped: KMS on vkms (host modprobe, root fakes, 1024x768, CPU anyway).

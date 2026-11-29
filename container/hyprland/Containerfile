@@ -1,0 +1,64 @@
+ARG BASE=localhost/vnc-desktop-archlinux:browser
+
+# Hyprland (d_target=hyprland), a Wayland tiling compositor, nested in a headless labwc
+# on a GPU render node (Hyprland can't render headless by itself), shown over wayvnc
+# (noVNC as everywhere), on a distro's browser stage (the browser, the CLI installers,
+# nested podman). Needs a GPU render node: d_run with d_dri_render=auto (Intel/AMD,
+# Mesa). One stage per distro that has it; d_build picks the stage named like d_distro,
+# with BASE=localhost/vnc-desktop-<distro>:browser[-<version>], and tags the image
+# vnc-desktop-<distro>:hyprland[-<version>]. The build context is the repo root.
+#   archlinux - Arch Linux + Hyprland 0.57 (aquamarine 0.16), foot, fuzzel, Chromium
+#
+# The session: start.sh runs /usr/local/bin/vnc-wayland (../vnc-wayland), which runs
+# vnc-session (labwc, then Hyprland nested in it: see vnc-session) and wayvnc on
+# Hyprland's output (VNC_WAYLAND_SERVE), port 5901, user name + password login.
+
+# ---------------------------------------------------------------------------------------
+# Stage "archlinux"
+FROM ${BASE} AS archlinux
+USER root
+
+# d_build passes these to every Containerfile. The user itself comes with the base image
+# (as does ENV USERID), so they're unused here.
+ARG USERID
+ARG USER_UID
+ARG USER_GID
+
+# Arch's labwc has cap_sys_nice=ep, which can't be granted in a nested container (exec
+# fails): this pacman hook strips it at install and on every later upgrade (vnc-pkg).
+COPY --chmod=644 container/labwc/labwc-no-file-caps.hook /etc/pacman.d/hooks/
+
+# foot: the terminal; fuzzel: launcher (Super+R); grim: screenshots (tests/screenshot.sh);
+# hyprland; labwc: Hyprland's headless parent; wayvnc: the VNC server; wlr-randr: output
+# size; wtype: typing (tests/lock.sh); xorg-xwayland: X11 apps
+# keep list sorted
+RUN pacman -Syu --noconfirm --needed \
+    foot \
+    fuzzel \
+    grim \
+    hyprland \
+    labwc \
+    wayvnc \
+    wlr-randr \
+    wtype \
+    xorg-xwayland \
+    && { mountpoint -q /var/cache/apt-archlinux || rm -rf /var/cache/apt-archlinux/*; } \
+    && rm -rf /var/lib/pacman/sync/* \
+    && [ -z "$(getcap /usr/bin/labwc)" ] && [ -z "$(getcap /usr/bin/Hyprland)" ]
+
+COPY --chmod=755 container/vnc-wayland /usr/local/bin/vnc-wayland
+COPY --chmod=755 container/hyprland/vnc-session /usr/local/bin/vnc-session
+COPY --chmod=644 container/hyprland/hyprland.lua /etc/vnc-hyprland/hyprland.lua
+COPY --chmod=644 container/hyprland/labwc-rc.xml /etc/vnc-hyprland/labwc/rc.xml
+
+# vnc-wayland shows Hyprland's output on Hyprland's socket, not labwc's
+ENV VNC_WAYLAND_SERVE=wayland-1:WAYLAND-1
+# Arch's neatvnc (1.0.3, nettle 4.0) aborts when a client picks Apple's DH: vnc-wayland
+# offers RSA-AES only (TigerVNC, d_vnc). noVNC, which can only do Apple's DH, can't log in.
+ENV WAYVNC_RELAX_ENCRYPTION=false
+
+# (the check: vnc-wayland can decode a TigerVNC passwd file, for nested instances)
+RUN test "$(printf '%s\n' pw-check | vncpasswd -f | openssl enc -d -des-ecb -K e84ad660c4721ae0 \
+            -nopad -provider legacy -provider default | tr -d '\0')" = pw-check
+
+USER ${USERID}

@@ -91,6 +91,9 @@ RUN pacman -Syu --noconfirm --needed \
     && [ -z "$(getcap /usr/bin/labwc)" ]
 
 COPY --chmod=755 container/vnc-wayland /usr/local/bin/vnc-wayland
+# Arch's neatvnc (1.0.3, nettle 4.0) aborts when a client picks Apple's DH: vnc-wayland
+# offers RSA-AES only (TigerVNC, d_vnc). noVNC, which can only do Apple's DH, can't log in.
+ENV WAYVNC_RELAX_ENCRYPTION=false
 
 # labwc's config as in "ubuntu"; the menu starts Chromium instead of Chrome
 COPY container/labwc/rc.xml container/labwc/menu.xml container/labwc/autostart /etc/xdg/labwc/

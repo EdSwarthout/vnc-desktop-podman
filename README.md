@@ -9,7 +9,7 @@ coding-agent CLIs. Distros and their desktops:
 | Ubuntu 26.04 | XFCE, LXQt, GNOME Flashback, KDE Plasma, MATE, Cinnamon; Wayland: labwc, GNOME Shell ([Wayland desktops](#wayland-desktops)) |
 | Debian 13 (trixie) | GNOME Shell |
 | Fedora 45 | XFCE, LXQt |
-| Arch Linux | Openbox; Wayland: labwc (with Chromium) |
+| Arch Linux | Openbox; Wayland: labwc, Hyprland (GPU only); with Chromium |
 
 On top of a desktop there are [agent desktops](#agent-desktops):
 [OpenCode](container/opencode/README.md), [Google Antigravity](container/antigravity/README.md)
@@ -25,14 +25,14 @@ Why use it: [A full Linux desktop for your AI agent, in a rootless container](do
 |-----------------|---------------------------------------------------------------|
 | `container/`    | What the images are built from (you normally don't touch it): |
 | `container/deb/`, `fedora/`, `archlinux/` | `Containerfile` with the distro's stages `base` → `vnc` → `browser` (`deb/` is shared by Ubuntu and Debian; see [Images](#images)) |
-| `container/xfce/`, `lxqt/`, `gnome/`, `kde/`, `mate/`, `cinnamon/`, `openbox/`, `labwc/`, `gnomewl/` | Desktops: a `Containerfile` with one stage per distro that has the desktop, built on that distro's `browser` (`gnomewl/` also has its session script and helpers) |
+| `container/xfce/`, `lxqt/`, `gnome/`, `kde/`, `mate/`, `cinnamon/`, `openbox/`, `labwc/`, `gnomewl/`, `hyprland/` | Desktops: a `Containerfile` with one stage per distro that has the desktop, built on that distro's `browser` (`gnomewl/` and `hyprland/` also have their session scripts and configs) |
 | `container/opencode/`, `antigravity/`, `claude/` | [Agent desktops](#agent-desktops): a `Containerfile` with one stage per distro, built on a desktop, and a README |
 | `container/chrome/` | `devtools`: a `Containerfile`, Ubuntu's `browser` + Chrome Canary and browser tools |
 | `container/cli-installers/` | `install_claude`, `install_agy`, `install_opencode`, `install_grok`, `install_t3code`, in every `browser` stage (see [CLI installers](#cli-installers)) |
 | `container/start.sh` | Container entrypoint (all images): first-boot setup, starts the VNC session if the stage has one |
 | `container/vnc-pkg` | `/usr/local/sbin/vnc-pkg` (sudo-allowed) + `/usr/local/bin/vnc-pkg` wrapper: upgrade, install, or remove repo packages inside an instance |
 | `container/vncserver-wrapper` | `/usr/local/bin/vncserver` in every `vnc` stage: runs the VNC X server and the session in the foreground |
-| `container/vnc-wayland` | `/usr/local/bin/vnc-wayland` in `labwc`: runs the compositor and `wayvnc` in the foreground, in place of `vncserver` |
+| `container/vnc-wayland` | `/usr/local/bin/vnc-wayland` in `labwc` and `hyprland`: runs the compositor and `wayvnc` in the foreground, in place of `vncserver` |
 | `container/nested-subids` | Fits nested podman's sub-IDs to the container at boot (all images) |
 | `user_files/<distro>/` | Your files for new homes (not in git; see [below](#run-an-instance)) |
 | `chrome/`       | Chrome automation: `env.rc` (`d_chrome`, `d_chrome_mcp`, `d_devtools`, sourced by the top-level `env.rc`), an example script and a [README](chrome/README.md) of the options |
@@ -144,6 +144,7 @@ one is runnable with `d_run`. The versions are `d_versions` in `env.rc`.
 | `cinnamon` | Cinnamon (software-rendering session), Nemo, `gnome-terminal`, `scrot` | Cinnamon | ubuntu |
 | `openbox` | Openbox, a bare window manager, `scrot` | Openbox | archlinux |
 | `labwc` | [Wayland](#wayland-desktops): labwc (wlroots) over `wayvnc` instead of TigerVNC, `foot`, `grim`, `wtype`, Xwayland | labwc | ubuntu, archlinux |
+| `hyprland` | [Wayland](#wayland-desktops): Hyprland (tiling) nested in a headless labwc, over `wayvnc`, `foot`, `fuzzel`, `grim`; **needs a GPU render node** (`d_dri_render`) | Hyprland | archlinux |
 | `gnomewl` | [Wayland](#wayland-desktops): GNOME Shell 50 headless, shown on the VNC display over RDP (gnome-remote-desktop + `xfreerdp3`), Files, `gnome-terminal`, `scrot` | GNOME Shell | ubuntu |
 | `lxqt-opencode` | [OpenCode](container/opencode/README.md) Desktop and the `opencode` terminal UI | LXQt | ubuntu, fedora |
 | `lxqt-antigravity` | [Google Antigravity](container/antigravity/README.md) App and Python SDK | LXQt | ubuntu, fedora |
@@ -190,9 +191,9 @@ which ends the session and stops the container. There is no panel. A
 
 ### Wayland desktops
 
-Two desktops are Wayland compositors rather than X sessions: `labwc` (Ubuntu, Arch) and
-`gnomewl` (Ubuntu). Both render on the CPU by default (no `/dev/dri` needed), on amd64 and
-arm64 (Arch: amd64 only), or on a GPU render node
+Three desktops are Wayland compositors rather than X sessions: `labwc` (Ubuntu, Arch),
+`gnomewl` (Ubuntu) and `hyprland` (Arch). `labwc` and `gnomewl` render on the CPU by default
+(no `/dev/dri` needed), on amd64 and arm64 (Arch: amd64 only), or on a GPU render node
 ([below](#gpu-rendering-wayland-desktops)); Wayland apps (Chrome with
 `--ozone-platform=wayland`, Electron apps) run natively and X apps through Xwayland.
 
@@ -212,6 +213,23 @@ only 8 characters); a nested instance, which has only its parent's `passwd`, use
 its first 8. Arch's labwc package gives `/usr/bin/labwc` the file capability
 `cap_sys_nice`, which a nested container can't grant (labwc wouldn't start): a pacman
 hook in the image strips it, including after `vnc-pkg upgrade`.
+
+**noVNC can't log in to the Arch Wayland desktops** (`labwc`, `hyprland`): use `d_vnc`
+(TigerVNC 1.13+) or another VNC client with RSA-AES. noVNC's only login method for
+wayvnc is Apple's DH, and Arch's wayvnc library (neatvnc 1.0.3, built with nettle 4.0)
+aborts when a client picks it, so the Arch images don't offer it. If wayvnc dies anyway,
+`vnc-wayland` restarts it: clients reconnect, the desktop keeps running.
+
+`hyprland` (Arch) runs [Hyprland](https://hypr.land/), a tiling compositor, **on a GPU
+render node only** (`d_dri_render=auto` d_run; without one `d_run` refuses it): Hyprland
+can't render headless by itself, so it runs nested in a headless labwc on the node, as
+that labwc's only, maximized window, and wayvnc shows Hyprland. Keys: **Super+Return**
+(or Super+Q) a terminal (foot), **Super+R** launcher (fuzzel), **Super+B** Chromium,
+**Super+C** close, **Super+F** fullscreen, **Super+V** float, Super+1…0 workspaces,
+**Super+Shift+E** (or Super+M) exit, which ends the session and stops the container.
+The config is `/etc/vnc-hyprland/hyprland.lua` (Hyprland 0.57 reads Lua only); a
+`~/.config/hypr/hyprland.lua` of your own replaces it. From `d_exec -s`, run
+`hyprctl -i 0 …` (only Hyprland's own children have its instance signature).
 
 `gnomewl` is **GNOME Shell 50** (Ubuntu's own, Wayland-only) running headless, with
 gnome-remote-desktop mirroring its screen over RDP, and a full-screen `xfreerdp3` on
@@ -237,7 +255,8 @@ screen as the VNC ones.
 
 On a host with an Intel or AMD GPU (Mesa), `d_dri_render` passes one GPU render node to
 the instance and the compositor renders on it: labwc with OpenGL ES (gles2) instead of
-pixman, gnomewl's mutter with its GBM renderer. It's off by default.
+pixman, gnomewl's mutter with its GBM renderer, Hyprland (which needs one) through its
+labwc parent. It's off by default.
 - `d_dri_render=auto` (in `.env` or per command) picks the first Intel or AMD render
   node in `/dev/dri`. It skips NVIDIA's, which has no Mesa driver: on an NVIDIA-only
   host such as the DGX Spark the desktops keep rendering on the CPU.
@@ -253,7 +272,7 @@ share one node, and a nested instance can pass on the node its parent has
 (`d_dri_render=auto` there too). It applies when `d_run` creates the container: run
 `d_run` again after changing it. The X desktops don't use it (Xvnc renders on the CPU).
 To check: `podman logs <instance> | grep renderer` (labwc), or
-`d_exec sh -c 'ls -l /proc/$(pgrep -x labwc || pgrep -x gnome-shell)/fd | grep renderD'`.
+`d_exec sh -c 'ls -l /proc/$(pgrep -x Hyprland || pgrep -x labwc || pgrep -x gnome-shell)/fd | grep renderD'`.
 
 
 ### Agent desktops
@@ -464,8 +483,8 @@ which one exited.
 - **VNC client:** `d_vnc` runs `vncviewer` against the selected instance using
   its stored password file. From another machine, point a VNC client at
   `<host>:6901` (Ubuntu instance 1).
-- `labwc` asks for a user name too (the container user), and `gnomewl` can also be
-  reached over RDP (`d_rdp=1 d_run`, then `d_rdp`): see [Wayland desktops](#wayland-desktops).
+- `labwc` and `hyprland` ask for a user name too (the container user; on Arch only
+  `d_vnc`/TigerVNC can log in, not noVNC), and `gnomewl` can also be reached over RDP (`d_rdp=1 d_run`, then `d_rdp`): see [Wayland desktops](#wayland-desktops).
 
 > The ports are published on all interfaces and VNC traffic (and noVNC over plain
 > HTTP) is unencrypted. Use this only on a trusted LAN behind a firewall, or set
