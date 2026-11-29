@@ -67,8 +67,8 @@ Under `container/` (build context is always the repo root):
   (`chrome-devtools-mcp`, `@playwright/mcp`, `puppeteer-core`, `playwright-core`,
   `lighthouse`, `NODE_PATH`), user-owned `/opt/uv` + `/opt/venv` (`playwright`), and
   `install_chrome_devtools`.
-- `cli-installers/` — `install_claude`, `install_agy`, `install_opencode`, `install_grok`,
-  `install_t3code`: copied to `/usr/local/bin` in every `browser` stage; run by user into
+- `cli-installers/` — `install_claude`, `install_agy`, `install_opencode`, `install_codex`,
+  `install_grok`, `install_t3code`: copied to `/usr/local/bin` in every `browser` stage; run by user into
   home volume, self-updating.
 - `vncserver-wrapper` — `/usr/local/bin/vncserver` in every `vnc` stage; foreground
   `Xtigervnc`/`Xvnc` + `xstartup`, sets `XDG_SESSION_TYPE=x11` etc., exits when either ends.
@@ -129,8 +129,8 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
   runtime. Optional `user_files/<distro>/` (gitignored, user's private files — don't edit
   or print) is packed into `/usr/local/share/user_files.tar` via bracket-glob `COPY` with
   `LICENSE` sentinel and unpacked on first boot over `/etc/skel`.
-- **Agent CLIs** (`install_claude`, `install_agy`, `install_opencode`, `install_grok`,
-  `install_t3code`) install at runtime into the home volume, not baked into images. Shared
+- **Agent CLIs** (`install_claude`, `install_agy`, `install_opencode`, `install_codex`,
+  `install_grok`, `install_t3code`) install at runtime into the home volume, not baked into images. Shared
   CLI tools (`fd`/`fd-find`, `fzf`, `zstd`, `inotify-tools` for `d_commit_watch`,
   `btrfs-progs` for Omarchy's btrfs rootfs, FreeRDP 3 `xfreerdp3` for `d_rdp`; Fedora's
   `xfreerdp` gets an `xfreerdp3` symlink) live in `base`; `featherpad` in `lxqt`. Grok

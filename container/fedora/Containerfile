@@ -287,7 +287,7 @@ RUN printf '#!/bin/sh\nexec /usr/bin/google-chrome-stable --no-sandbox --no-firs
     && grep -q '^Exec=/usr/local/bin/google-chrome-stable' /usr/share/applications/google-chrome.desktop
 
 # CLI installers, run as the user at runtime (the home is a volume): install_claude
-# (Claude Code), install_agy (Antigravity CLI), install_opencode, install_grok,
+# (Claude Code), install_agy (Antigravity CLI), install_opencode, install_codex, install_grok,
 # install_t3code. Each runs its vendor's installer into the home, where the tool
 # persists and updates itself; see the scripts in ../cli-installers.
 COPY --chmod=755 container/cli-installers/ /usr/local/bin/

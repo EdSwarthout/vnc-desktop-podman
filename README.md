@@ -28,7 +28,7 @@ Why use it: [A full Linux desktop for your AI agent, in a rootless container](do
 | `container/xfce/`, `lxqt/`, `gnome/`, `kde/`, `mate/`, `cinnamon/`, `openbox/`, `labwc/`, `gnomewl/`, `hyprland/` | Desktops: a `Containerfile` with one stage per distro that has the desktop, built on that distro's `browser` (`gnomewl/` and `hyprland/` also have their session scripts and configs) |
 | `container/opencode/`, `antigravity/`, `claude/` | [Agent desktops](#agent-desktops): a `Containerfile` with one stage per distro, built on a desktop, and a README |
 | `container/chrome/` | `devtools`: a `Containerfile`, Ubuntu's `browser` + Chrome Canary and browser tools |
-| `container/cli-installers/` | `install_claude`, `install_agy`, `install_opencode`, `install_grok`, `install_t3code`, in every `browser` stage (see [CLI installers](#cli-installers)) |
+| `container/cli-installers/` | `install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`, in every `browser` stage (see [CLI installers](#cli-installers)) |
 | `container/start.sh` | Container entrypoint (all images): first-boot setup, starts the VNC session if the stage has one |
 | `container/vnc-pkg` | `/usr/local/sbin/vnc-pkg` (sudo-allowed) + `/usr/local/bin/vnc-pkg` wrapper: upgrade, install, or remove repo packages inside an instance |
 | `container/vncserver-wrapper` | `/usr/local/bin/vncserver` in every `vnc` stage: runs the VNC X server and the session in the foreground |
@@ -380,6 +380,7 @@ the home, where the tool persists across rebuilds and updates itself.
 | `install_claude` | [Claude Code](https://claude.com/claude-code), `~/.local/bin/claude` | `claude` |
 | `install_agy` | the [Antigravity](https://antigravity.google) CLI, `~/.local/bin/agy` | `agy` |
 | `install_opencode` | [OpenCode](https://opencode.ai)'s own build, `~/.opencode/bin` (first on PATH via `~/.bashrc`) | `opencode` |
+| `install_codex` | [OpenAI Codex CLI](https://github.com/openai/codex), `~/.local/bin/codex` | `codex` |
 | `install_grok` | xAI's [Grok Build](https://x.ai/cli) CLI, `~/.grok/bin` (first on PATH via `~/.bashrc`) | `grok`; `grok update` |
 | `install_t3code` | [T3 Code](https://t3.codes), a web GUI for coding agents: a release in `~/.t3/runtime/versions/<v>` (~500 MB) and `~/.local/bin/t3` | `t3`; `t3 update` |
 

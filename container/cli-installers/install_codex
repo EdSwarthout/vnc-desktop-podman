@@ -1,0 +1,10 @@
+#!/bin/bash
+# install_codex: OpenAI Codex CLI, run as the user. The standalone installer puts
+# codex in ~/.local/bin (home volume), where it persists across rebuilds. Run the
+# downloaded script from a file so its final interactive launch inherits the terminal
+# instead of stdin from a curl pipe.
+set -ex
+installer=$(mktemp)
+trap 'rm -f "$installer"' EXIT
+curl -fsSL https://chatgpt.com/codex/install.sh -o "$installer"
+sh "$installer" "$@"
