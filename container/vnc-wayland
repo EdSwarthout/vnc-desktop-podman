@@ -27,10 +27,21 @@ export WAYLAND_DISPLAY=wayland-0
 unset DISPLAY
 export XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1
-# pixman: without a GPU render node, wlroots' gles2 renderer finds no DRM device
+# Renderer: gles2 on a GPU render node passed to the container (d_dri_render in env.rc)
+# that we can open and that isn't NVIDIA's (0x10de: no Mesa driver); else pixman (CPU):
+# without a render node wlroots' gles2 finds no DRM device. WLR_RENDERER or
+# WLR_RENDER_DRM_DEVICE in the environment override this.
 if [ -z "${WLR_RENDERER:-}" ]; then
+    if [ -z "${WLR_RENDER_DRM_DEVICE:-}" ]; then
+        for n in /dev/dri/renderD*; do
+            [ -r "$n" ] && [ -w "$n" ] || continue
+            [ "$(cat "/sys/class/drm/${n##*/}/device/vendor" 2>/dev/null)" != 0x10de ] || continue
+            export WLR_RENDER_DRM_DEVICE=$n; break
+        done
+    fi
     if [ -n "${WLR_RENDER_DRM_DEVICE:-}" ]; then export WLR_RENDERER=gles2; else export WLR_RENDERER=pixman; fi
 fi
+echo "vnc-wayland: renderer $WLR_RENDERER${WLR_RENDER_DRM_DEVICE:+ on $WLR_RENDER_DRM_DEVICE}" >&2
 
 # wayvnc's config: user, password, RSA key
 if [ -s "$vncdir/passwd.plain" ]; then

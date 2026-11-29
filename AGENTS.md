@@ -169,7 +169,7 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
     `startlxqt` in `lxqt-x11-session`, `xfce-polkit.desktop` removed, `TMPDIR=/tmp` in
     `nested.conf`, `pasta` hard-linked if symlinked.
   - Ubuntu `labwc` (Wayland): labwc on wlroots headless + `wayvnc` via `vnc-wayland`;
-    pixman only without a render node; no VncAuth, so `d_vnc` sets `VNC_USERNAME`/
+    pixman, or gles2 on a render node passed in (`d_dri_render`); no VncAuth, so `d_vnc` sets `VNC_USERNAME`/
     `VNC_PASSWORD` for TigerVNC 1.13+ (RA2) and noVNC 1.6 uses Apple DH; runtime dir
     `/tmp/runtime-<uid>`, socket `wayland-0`; `grim` (screenshots), `wtype` (`lock.sh`
     Wayland mode); menu Exit ends the session (`labwc --exit` needs `LABWC_PID`).
@@ -188,6 +188,12 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
     (Arch's `dbus-launch` lacks X11 support), noVNC tarball + websockify venv, `pasta`
     hard-linked (Ubuntu host AppArmor profile path matching), `TMPDIR=/tmp` in
     `nested.conf`, Chromium via `/etc/chromium-flags.conf`, custom Openbox `menu.xml`.
+- **GPU render node** (Wayland desktops only, opt-in): `d_dri_render=auto` (first Intel
+  `0x8086`/AMD `0x1002` node, never NVIDIA `0x10de`: no Mesa driver) or
+  `=/dev/dri/renderDNNN`; `d_run` adds `--device <node> --group-add keep-groups`. Never
+  hard-code `renderD128` (NVIDIA on the DGX Spark), never pass `card*` or all of
+  `/dev/dri`. `vnc-wayland` picks gles2 on an openable non-NVIDIA node, else pixman;
+  mutter finds the node itself. Default stays CPU.
 - **Architectures**: Ubuntu, Debian, Fedora, Chrome, OpenCode, Antigravity, and Claude
   Desktop build on amd64 and arm64 (`dpkg --print-architecture` / `uname -m`). Keep changes
   architecture-neutral; Arch is amd64-only.

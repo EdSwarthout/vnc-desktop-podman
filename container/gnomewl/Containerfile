@@ -8,7 +8,8 @@ ARG BASE=localhost/vnc-desktop-ubuntu:browser-2604
 # podman). One stage per distro that has it; d_build picks the stage named like
 # d_distro, with BASE=localhost/vnc-desktop-<distro>:browser[-<version>], and tags the
 # image vnc-desktop-<distro>:gnomewl[-<version>]. The build context is the repo root.
-#   ubuntu - Ubuntu 26.04 + GNOME Shell 50 (Wayland, Xwayland), CPU rendering
+#   ubuntu - Ubuntu 26.04 + GNOME Shell 50 (Wayland, Xwayland), CPU rendering, or the
+#            GPU render node passed in (d_dri_render), which mutter picks up itself
 #
 # The session (vnc-session, here) starts GNOME's parts itself, as gnome-session needs
 # systemd: see vnc-session. No screen locking: without GDM the Shell has no screen

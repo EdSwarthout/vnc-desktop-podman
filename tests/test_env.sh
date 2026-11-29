@@ -243,6 +243,29 @@ else
     fail "d_run missing d_novnc_cert" "got: $out"
 fi
 
+# 4a'''. d_dri_render: none by default; auto passes the first Intel/AMD render node (not
+# NVIDIA) with keep-groups; anything but auto or /dev/dri/renderDNNN is refused
+fake=$tmp/dri
+mkdir -p "$fake/dev/dri" "$fake/sys/class/drm/renderD128/device" "$fake/sys/class/drm/renderD129/device"
+: > "$fake/dev/dri/renderD128"; : > "$fake/dev/dri/renderD129"; : > "$fake/dev/dri/card1"
+echo 0x10de > "$fake/sys/class/drm/renderD128/device/vendor"
+echo 0x8086 > "$fake/sys/class/drm/renderD129/device/vendor"
+dri_run() { run_env "container=; source '$repo/env.rc'; d_dir='$tmp/rdp'; d_target=xfce; d_select 4 >/dev/null; _d_dri_root='$fake'; $1 d_run" 2>&1; }
+out1=$(dri_run "")
+out2=$(dri_run "d_dri_render=auto")
+out3=$(dri_run "d_dri_render=/dev/dri/card1" || true)
+rm "$fake/dev/dri/renderD129"
+out4=$(dri_run "d_dri_render=auto")
+if ! grep -q '/dev/dri' <<< "$out1" \
+   && grep -Fq -- '--device /dev/dri/renderD129 --group-add keep-groups' <<< "$out2" && ! grep -q 'renderD128' <<< "$out2" \
+   && grep -q 'not .*/dev/dri/card1' <<< "$out3" && ! grep -Fq '[podman run ' <<< "$out3" \
+   && grep -q 'no Intel or AMD render node' <<< "$out4" && ! grep -q -- '--device /dev/dri' <<< "$out4" \
+   && grep -Fq '[podman run ' <<< "$out4"; then
+    pass "d_dri_render: off by default, auto skips NVIDIA, bad values refused"
+else
+    fail "d_dri_render" "got: $out1 / $out2 / $out3 / $out4"
+fi
+
 # 4a''. d_vnc and d_novnc print the address for another machine on the host only
 out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/vnc'; d_target=xfce; d_select 7 >/dev/null
     hostname() { echo hosty; }; vncviewer() { :; }; xdg-open() { :; }; d_vnc; d_novnc" 2>&1)

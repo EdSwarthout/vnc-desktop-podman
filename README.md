@@ -88,7 +88,8 @@ Why use it: [A full Linux desktop for your AI agent, in a rootless container](do
    the first 8 characters) and your `d_dir`. `env.rc` sources it, so it can
    override any of the defaults at the top of `env.rc` (`d_dir`, `d_user`,
    `d_bind`, `d_distro`, `d_target`, `d_aptcaches`, `d_homes0`, `d_run_opts`,
-   `d_novnc_cert`/`d_novnc_key`, see [Connect](#connect-to-the-desktop)):
+   `d_novnc_cert`/`d_novnc_key`, see [Connect](#connect-to-the-desktop), `d_dri_render`,
+   see [GPU rendering](#gpu-rendering-wayland-desktops)):
    ```bash
    cat > .env <<'EOF'
    export VNC_PASSWORD=yourpass
@@ -190,7 +191,8 @@ which ends the session and stops the container. There is no panel. A
 ### Wayland desktops
 
 Two Ubuntu desktops are Wayland compositors rather than X sessions. Both render on
-the CPU (no `/dev/dri` needed), on amd64 and arm64; Wayland apps (Chrome with
+the CPU by default (no `/dev/dri` needed), on amd64 and arm64, or on a GPU render node
+([below](#gpu-rendering-wayland-desktops)); Wayland apps (Chrome with
 `--ozone-platform=wayland`, Electron apps) run natively and X apps through Xwayland.
 
 `labwc` runs the [labwc](https://labwc.github.io/) stacking compositor on wlroots'
@@ -226,6 +228,28 @@ clipboard off** (`xfreerdp3 -clipboard`): a client with the clipboard on makes
 gnome-remote-desktop abort (its FUSE clipboard can't mount in a container), which
 drops every client for about 2 seconds until it restarts. RDP clients see the same
 screen as the VNC ones.
+
+#### GPU rendering (Wayland desktops)
+
+On a host with an Intel or AMD GPU (Mesa), `d_dri_render` passes one GPU render node to
+the instance and the compositor renders on it: labwc with OpenGL ES (gles2) instead of
+pixman, gnomewl's mutter with its GBM renderer. It's off by default.
+- `d_dri_render=auto` (in `.env` or per command) picks the first Intel or AMD render
+  node in `/dev/dri`. It skips NVIDIA's, which has no Mesa driver: on an NVIDIA-only
+  host such as the DGX Spark the desktops keep rendering on the CPU.
+- `d_dri_render=/dev/dri/renderD128` passes that node. Check which GPU a node is
+  first (`cat /sys/class/drm/renderD128/device/vendor`: `0x8086` Intel, `0x1002` AMD,
+  `0x10de` NVIDIA): on a host with two GPUs the numbering isn't fixed.
+
+`d_run` adds `--device <node> --group-add keep-groups`, so the instance keeps the host
+user's supplementary groups for access to the node: the host user must be able to
+open it (`render` group, usually), and podman must use crun. It never passes
+`/dev/dri/card*` (the host's displays) or all of `/dev/dri`. Several instances can
+share one node, and a nested instance can pass on the node its parent has
+(`d_dri_render=auto` there too). It applies when `d_run` creates the container: run
+`d_run` again after changing it. The X desktops don't use it (Xvnc renders on the CPU).
+To check: `podman logs <instance> | grep renderer` (labwc), or
+`d_exec sh -c 'ls -l /proc/$(pgrep -x labwc || pgrep -x gnome-shell)/fd | grep renderD'`.
 
 
 ### Agent desktops

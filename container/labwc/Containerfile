@@ -12,7 +12,7 @@ ARG BASE=localhost/vnc-desktop-ubuntu:browser-2604
 # The session: start.sh runs /usr/local/bin/vnc-wayland (../vnc-wayland) instead of
 # vncserver when it exists. It runs vnc-session (labwc) and wayvnc on port 5901, with a
 # user name + password login (wayvnc has no classic VNC password): see vnc-wayland.
-# Without a GPU render node wlroots renders with pixman (CPU).
+# It renders with pixman (CPU), or with gles2 on a GPU render node passed in (d_dri_render).
 
 # ---------------------------------------------------------------------------------------
 # Stage "ubuntu"

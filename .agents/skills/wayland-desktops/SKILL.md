@@ -26,7 +26,8 @@ desktops use two different patterns.
 | Idle cost | small | ~1.3 GB RSS, ~370 threads |
 
 Both: Ubuntu 26.04 only so far; `d_test` passes on amd64 (nested) and arm64 (DGX Spark,
-top-level). CPU rendering, runtime dir `/tmp/runtime-<uid>`, socket `wayland-0`, Xwayland
+top-level). CPU rendering by default, a GPU render node with `d_dri_render` (below);
+runtime dir `/tmp/runtime-<uid>`, socket `wayland-0`, Xwayland
 on `:0`.
 Target names never have a hyphen: `env.rc` reads `X-Y` as desktop `X` + agent `Y`.
 
@@ -40,7 +41,10 @@ Target names never have a hyphen: `env.rc` reads `X-Y` as desktop `X` + agent `Y
   same contract as `vncserver-wrapper`, so `start.sh`'s `wait -n` and websockify are
   unchanged.
 - **Renderer**: gles2 fails without `/dev/dri` ("no DRM FD available"); pixman is fine.
-  `vnc-wayland` picks gles2 only when `WLR_RENDER_DRM_DEVICE` is set.
+  `vnc-wayland` sets `WLR_RENDER_DRM_DEVICE` to the first `/dev/dri/renderD*` it can
+  open whose vendor isn't NVIDIA and picks gles2 on it, else pixman; it logs
+  `vnc-wayland: renderer …` (podman logs). `WLR_RENDERER`/`WLR_RENDER_DRM_DEVICE` in the
+  environment override that.
 - **Auth**: wayvnc 0.9.1 has **no VncAuth**. Config `enable_auth=true`, `username`,
   `password`, `rsa_private_key_file`, `relax_encryption=true` → RA2_256/RA2 (TigerVNC
   1.13+, from `VNC_USERNAME`/`VNC_PASSWORD` in the viewer's environment) and Apple DH
@@ -121,6 +125,26 @@ Key facts and traps:
   Desktop) pick Wayland themselves. Agent desktops on gnomewl (`gnomewl-opencode`) need
   no env.rc change but aren't built or tested yet; `claude` stays on `gnome`.
 
+## GPU render node (`d_dri_render`)
+Opt-in in `env.rc`, default CPU. `_d_dri_node` resolves it: `auto` → first
+`/dev/dri/renderD*` whose `/sys/class/drm/<node>/device/vendor` is `0x8086` (Intel) or
+`0x1002` (AMD), never `0x10de` (NVIDIA: no Mesa driver in the image); an explicit
+`/dev/dri/renderDNNN` must exist (NVIDIA only warns); anything else fails `d_run`.
+`_d_run_args` adds `--device <node> --group-add keep-groups` (access through the host
+user's `render` group: the node shows as `nobody:nogroup` inside, groups as 65534;
+needs crun). Never `card*` (drives the host's monitors) or all of `/dev/dri`.
+- labwc: `vnc-wayland` finds the node (above); mutter (gnomewl) opens it itself
+  ("Created gbm renderer", Mesa iris). The images already have Mesa
+  (`libgl1-mesa-dri`, `mesa-libgallium`, `libgbm1`, `libegl-mesa0`).
+- Nested works: the parent's `/dev/dri/renderD128` passes on with the same options, and
+  `/sys/class/drm` (all host nodes) is visible for `auto`.
+- Check: compositor fds (`ls -l /proc/<labwc|gnome-shell pid>/fd | grep renderD`; `d_test`
+  does it when `d_dri_render` is set), and GPU time in
+  `/proc/<pid>/fdinfo/<fd>` (`drm-driver: i915`, `drm-engine-render` growing).
+- Hosts: hwd23 (amd64) `renderD128` = Intel UHD 770 (iris), `renderD129` = NVIDIA RTX
+  4090, `card1` = host monitors: `auto` picks `renderD128`. DGX Spark (arm64)
+  `renderD128` = NVIDIA GB10: `auto` passes nothing.
+
 ## Secrets
 Never put a password on a command line or in an environment: `/proc/*/cmdline` and
 `environ` are checked. Pass it on stdin (`grd-set-credentials`, `xfreerdp3
@@ -158,9 +182,6 @@ d_exec -s gdbus call --session --dest org.gnome.SessionManager \
   browser; Antigravity over Xwayland; keyboard layouts through RDP.
 - labwc stages for Debian 13 (labwc 0.8.3) and Fedora 45 (labwc 0.20.2): wayvnc 0.9.1,
   wlr-randr, grim, wtype, foot, Xwayland are packaged on both. Arch: no sway (file cap).
-- **GPU opt-in** (not implemented): pass one Mesa render node by hand (`--device
-  /dev/dri/renderDNNN --group-add keep-groups`; mutter uses it unchanged, labwc needs
-  `WLR_RENDER_DRM_DEVICE`). Never hard-code `renderD128`, never pass `card*` or all of
-  `/dev/dri`. hwd23: Intel `renderD128` only (not the NVIDIA `renderD129`, not `card1`);
-  DGX Spark: CPU only (NVIDIA GB10 has no Mesa driver; CDI untried).
+- GPU: NVIDIA CDI on the DGX Spark (`--device nvidia.com/gpu=all`) is untried; AMD
+  render nodes and a top-level run with `d_dri_render` are untested.
 - Dropped: KMS on vkms (host modprobe, root fakes, 1024x768, CPU anyway).
