@@ -133,7 +133,7 @@ one is runnable with `d_run`. The versions are `d_versions` in `env.rc`.
 
 | Target | Adds | Session | Distros |
 |--------|------|---------|---------|
-| `base`    | network/debug and development tools (compilers, Python, Node, `gh`, `fd`, `fzf`, …), editors, nested rootless podman | none: headless, use `podman exec -it <instance> bash` | all |
+| `base`    | network/debug and development tools (compilers, Python, Node, `gh`, `fd`, `fzf`, `inotifywait`, `btrfs`, `xfreerdp3`, …), editors, nested rootless podman | none: headless, use `podman exec -it <instance> bash` | all |
 | `vnc`     | TigerVNC server/viewer, noVNC | `xterm` | all |
 | `browser` | Google Chrome (`--no-sandbox` wrapper; Arch: Chromium), fonts (incl. CJK, emoji), the [CLI installers](#cli-installers) | `xterm` | all |
 | `xfce`    | XFCE, `xfce4-screenshooter` | XFCE | ubuntu, fedora |

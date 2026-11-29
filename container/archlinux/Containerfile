@@ -54,18 +54,21 @@ RUN pacman -Syu --noconfirm --needed \
     base-devel \
     bc \
     bind \
+    btrfs-progs \
     bzip2 \
     ca-certificates \
     catatonit \
     curl \
     emacs-nox \
     fd \
+    freerdp \
     fuse-overlayfs \
     fzf \
     git \
     github-cli \
     gnupg \
     inetutils \
+    inotify-tools \
     iperf3 \
     iproute2 \
     iputils \

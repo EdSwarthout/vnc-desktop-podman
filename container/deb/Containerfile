@@ -55,6 +55,7 @@ RUN rm /etc/apt/apt.conf.d/docker-clean \
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     bc \
     bind9-dnsutils \
+    btrfs-progs \
     build-essential \
     bzip2 \
     ca-certificates \
@@ -63,11 +64,13 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     emacs-nox \
     fd-find \
     file \
+    freerdp3-x11 \
     fuse-overlayfs \
     fzf \
     gh \
     git \
     gnupg \
+    inotify-tools \
     iperf3 \
     iproute2 \
     iputils-ping \

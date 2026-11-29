@@ -50,6 +50,7 @@ RUN dnf -y upgrade && dnf -y install \
     ShellCheck \
     bc \
     bind-utils \
+    btrfs-progs \
     bzip2 \
     ca-certificates \
     catatonit \
@@ -59,6 +60,7 @@ RUN dnf -y upgrade && dnf -y install \
     fd-find \
     file \
     findutils \
+    freerdp \
     fuse-overlayfs \
     fzf \
     gcc \
@@ -67,6 +69,7 @@ RUN dnf -y upgrade && dnf -y install \
     git \
     gnupg2 \
     hostname \
+    inotify-tools \
     iperf3 \
     iproute \
     iputils \
@@ -101,6 +104,9 @@ RUN dnf -y upgrade && dnf -y install \
     zip \
     zstd \
     && { mountpoint -q /var/cache/apt-fedora || dnf clean all; }
+
+# Fedora's FreeRDP 3 client is xfreerdp; the other distros' (and env.rc's d_rdp) xfreerdp3
+RUN test -x /usr/bin/xfreerdp && ln -s /usr/bin/xfreerdp /usr/local/bin/xfreerdp3
 
 # Non-root user with a fixed UID/GID; a user the base image ships with that UID makes way
 # (Fedora's has none; kept in step with deb/Containerfile). No general root: sudoers

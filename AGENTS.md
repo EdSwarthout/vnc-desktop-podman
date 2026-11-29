@@ -123,7 +123,9 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
   `LICENSE` sentinel and unpacked on first boot over `/etc/skel`.
 - **Agent CLIs** (`install_claude`, `install_agy`, `install_opencode`, `install_grok`,
   `install_t3code`) install at runtime into the home volume, not baked into images. Shared
-  CLI tools (`fd`/`fd-find`, `fzf`, `zstd`) live in `base`; `featherpad` in `lxqt`. Grok
+  CLI tools (`fd`/`fd-find`, `fzf`, `zstd`, `inotify-tools` for `d_commit_watch`,
+  `btrfs-progs` for Omarchy's btrfs rootfs, FreeRDP 3 `xfreerdp3` for `d_rdp`; Fedora's
+  `xfreerdp` gets an `xfreerdp3` symlink) live in `base`; `featherpad` in `lxqt`. Grok
   and T3 Code are CLI installers only (no agent desktops).
 - **Shared per-distro package caches** (NFS-shareable, not buildah cache mounts): host
   `$d_dir/apt-cache-<distro>/archives` (or `d_aptcaches[<distro>]`) mounted at
