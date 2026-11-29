@@ -22,6 +22,7 @@ jobs:
             container/nested-subids \
             container/cli-installers/* \
             container/vnc-wayland \
+            container/archlinux/neatvnc-rebuild \
             container/gnomewl/vnc-session \
             container/hyprland/vnc-session \
             tests/tests.sh \

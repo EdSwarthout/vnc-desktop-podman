@@ -214,11 +214,12 @@ its first 8. Arch's labwc package gives `/usr/bin/labwc` the file capability
 `cap_sys_nice`, which a nested container can't grant (labwc wouldn't start): a pacman
 hook in the image strips it, including after `vnc-pkg upgrade`.
 
-**noVNC can't log in to the Arch Wayland desktops** (`labwc`, `hyprland`): use `d_vnc`
-(TigerVNC 1.13+) or another VNC client with RSA-AES. noVNC's only login method for
-wayvnc is Apple's DH, and Arch's wayvnc library (neatvnc 1.0.3, built with nettle 4.0)
-aborts when a client picks it, so the Arch images don't offer it. If wayvnc dies anyway,
-`vnc-wayland` restarts it: clients reconnect, the desktop keeps running.
+The Arch Wayland desktops (`labwc`, `hyprland`) rebuild Arch's wayvnc library (neatvnc
+1.0.3) with an upstream fix it lacks: built with nettle 4.0, it aborted when a client
+picked Apple's DH, noVNC's only login method for wayvnc. A `vnc-pkg upgrade` that brings a
+new neatvnc puts Arch's library back; if that one still lacks the fix, noVNC can't log in
+until the image is rebuilt (`d_vnc` can). If wayvnc dies, `vnc-wayland` restarts it:
+clients reconnect, the desktop keeps running.
 
 `hyprland` (Arch) runs [Hyprland](https://hypr.land/), a tiling compositor, **on a GPU
 render node only** (`d_dri_render=auto` d_run; without one `d_run` refuses it): Hyprland

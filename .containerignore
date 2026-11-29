@@ -3,6 +3,7 @@
 # A new COPY source must be added here (the build fails with "no such file").
 *
 !LICENSE
+!container/archlinux/neatvnc-rebuild
 !container/cli-installers
 !container/gnomewl/grd-set-credentials
 !container/gnomewl/mock-logind.py

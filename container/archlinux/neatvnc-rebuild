@@ -1,0 +1,69 @@
+#!/bin/bash
+# neatvnc-rebuild: Arch's neatvnc (wayvnc's library) with the upstream fixes it lacks, for
+# the Arch Wayland images (labwc, hyprland). Arch builds release v1.0.x with the two nettle 4
+# ports cherry-picked (5b190f0, f97805d), but not 8057ec4 ("crypto: fix base16 decode buffer
+# length", master only): under nettle 4 base16_decode_update() takes the buffer's size in
+# its length argument, so the Apple DH prime decodes to nothing and an assert aborts wayvnc
+# the moment a client picks Apple's DH (type 30), which noVNC always does.
+#
+#   neatvnc-rebuild build OUT    (builder stage, as root, with wayvnc, gcc, git, meson,
+#                                 pkgconf installed) builds Arch's version, the same meson
+#                                 options as its PKGBUILD, plus every one of the commits
+#                                 below its tag lacks, into OUT; nothing when it lacks none
+#   neatvnc-rebuild install DIR  (the image, as root) puts DIR's library in place of the
+#                                 package's file: same package version required
+#
+# Once Arch's neatvnc has them all, build writes nothing and install does nothing. A later
+# `vnc-pkg upgrade` that brings a new neatvnc replaces the library with Arch's again.
+set -euo pipefail
+fixes=(5b190f0fd9e6b0bfd32752a9115242f87ec36c59 f97805deaaea489a1c8c851324163a92a3125195
+       8057ec4ad67386213a3ad634c309acbf2c4cb168)
+# The package's real library file (libneatvnc.so.1.0.3), not its symlinks
+lib=$(pacman -Qlq neatvnc | grep -E '^/usr/lib/libneatvnc\.so\.[0-9]+\.[0-9]+\.[0-9]+$')
+pkg=$(pacman -Q neatvnc)
+
+case ${1-}:${2-} in
+build:?*)
+    out=$2
+    ver=${pkg#neatvnc }
+    ver=${ver%-*}
+    src=$(mktemp -d)
+    git clone -q --branch "v$ver" https://github.com/any1/neatvnc.git "$src"
+    git -C "$src" fetch -q origin master
+    picks=()
+    for c in "${fixes[@]}"; do
+        git -C "$src" merge-base --is-ancestor "$c" HEAD || picks+=("$c")
+    done
+    mkdir -p "$out"
+    if [ "${#picks[@]}" -eq 0 ]; then
+        echo "neatvnc-rebuild: $pkg has the fixes, nothing to build"
+        exit 0
+    fi
+    git -C "$src" -c user.name=build -c user.email=build@localhost cherry-pick -n "${picks[@]}"
+    # Arch's options (arch-meson: --prefix=/usr --buildtype=plain ...)
+    arch-meson "$src" "$src/build" -Djpeg=enabled -Dtls=enabled
+    meson compile -C "$src/build"
+    built=$src/build/$(basename "$lib")
+    [ -f "$built" ]
+    cp "$built" "$out/"
+    echo "$pkg" > "$out/package"
+    echo "neatvnc-rebuild: $pkg + ${picks[*]}"
+    ;;
+install:?*)
+    dir=$2
+    if [ ! -f "$dir/package" ]; then
+        echo "neatvnc-rebuild: nothing to install, $pkg kept"
+        exit 0
+    fi
+    if [ "$(cat "$dir/package")" != "$pkg" ]; then
+        echo "neatvnc-rebuild: built for $(cat "$dir/package"), but $pkg is installed" >&2
+        exit 1
+    fi
+    install -m 755 "$dir/$(basename "$lib")" "$lib"
+    echo "neatvnc-rebuild: $lib replaced"
+    ;;
+*)
+    echo "usage: neatvnc-rebuild {build OUT|install DIR}" >&2
+    exit 2
+    ;;
+esac

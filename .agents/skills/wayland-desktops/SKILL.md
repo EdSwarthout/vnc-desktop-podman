@@ -81,15 +81,19 @@ Target names never have a hyphen: `env.rc` reads `X-Y` as desktop `X` + agent `Y
   sets the terminal title from `$USER@$HOSTNAME`: nested it shows the parent's host
   name and no user (cosmetic).
 
-- **Arch: no Apple DH.** Arch's neatvnc 1.0.3 (built with nettle 4.0) **aborts** the
-  moment a client chooses Apple DH (type 30), and noVNC (1.7, no RA2 5/129) always does.
-  RSA-AES (TigerVNC) is fine. The Arch images set `ENV WAYVNC_RELAX_ENCRYPTION=false`
-  (offers rsa-aes256/rsa-aes128 only): noVNC then fails cleanly ("Failed to connect"),
-  `d_novnc` says to use `d_vnc`. Arch packaging issue "Crashes with nettle 4.0"
-  (gitlab.archlinux.org, neatvnc #4; site blocks automated fetches). Revisit when Arch's
-  neatvnc moves on: `d_test`'s "VNC server survives a client" check picks type 30 when
-  offered, so dropping the ENV and rerunning `d_test` tells. Found 2026-11-28 only by a
-  real noVNC login: `d_test` had passed (it didn't connect a client then).
+- **Arch: neatvnc rebuilt for Apple DH.** Arch's neatvnc 1.0.3 (built with nettle 4.0)
+  **aborted** the moment a client chose Apple DH (type 30), which noVNC (1.7, no RA2
+  5/129) always does: `initialise_p()` in `src/crypto/nettle/key.c` passes length 0 to
+  `base16_decode_update()`, which nettle 4 takes as the buffer size, so
+  `assert(len == sizeof(buf))` fails. Upstream fix `8057ec4` is on master only (not in
+  v1.0.4). Both Arch Wayland Containerfiles have a `neatvnc-archlinux` builder stage
+  running `container/archlinux/neatvnc-rebuild build /out` (Arch's version, its
+  PKGBUILD's options, plus whichever of `5b190f0 f97805d 8057ec4` its tag lacks), and
+  the `archlinux` stage `install`s the library over the package's file (same package
+  version required; nothing to do once Arch's tag has them). Verified: `d_test` (offers
+  `[129, 5, 30]`, survives choosing 30) and a real Apple DH login (SecurityResult 0).
+  The earlier workaround, `WAYVNC_RELAX_ENCRYPTION=false` (RSA-AES only), is still in
+  `vnc-wayland`. A `vnc-pkg upgrade` bringing a new neatvnc reverts to Arch's library.
 
 ## hyprland: Hyprland nested in labwc (Arch, GPU only)
 Files: `container/hyprland/{Containerfile,vnc-session,hyprland.lua,labwc-rc.xml}`, plus
@@ -264,5 +268,5 @@ d_exec -s gdbus call --session --dest org.gnome.SessionManager \
   caps (`getcap`) as on Arch. Arch: no sway (file cap).
 - GPU: NVIDIA CDI on the DGX Spark (`--device nvidia.com/gpu=all`) is untried; AMD
   render nodes are untested (top-level Intel: hyprland on hwd23 passed).
-- hyprland/Arch labwc: noVNC once Arch's neatvnc is fixed; Omarchy as a target.
+- Arch labwc/hyprland: drop `neatvnc-rebuild` once Arch's neatvnc has `8057ec4`; Omarchy as a target.
 - Dropped: KMS on vkms (host modprobe, root fakes, 1024x768, CPU anyway).

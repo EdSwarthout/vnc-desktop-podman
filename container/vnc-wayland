@@ -10,9 +10,9 @@
 #
 # Login is a user name + password: wayvnc has no classic VNC authentication (VncAuth).
 # With relax_encryption it offers RSA-AES (TigerVNC 1.13+) and Apple's DH (noVNC 1.6).
-# WAYVNC_RELAX_ENCRYPTION=false (the Arch images' ENV) offers RSA-AES only: Arch's neatvnc
-# 1.0.3 (built with nettle 4.0) aborts when a client picks Apple's DH, and noVNC can only
-# do that one, so there noVNC can't log in at all (TigerVNC, d_vnc, can).
+# WAYVNC_RELAX_ENCRYPTION=false offers RSA-AES only (TigerVNC, d_vnc; noVNC can't log in).
+# The Arch images rebuild neatvnc, which aborted on Apple's DH under nettle 4
+# (../archlinux/neatvnc-rebuild).
 # The user name is the container user's; the password is the instance's VNC password:
 # ~/.config/tigervnc/passwd.plain (written by start.sh on first boot from passwd.init),
 # else the TigerVNC passwd file, decoded (that one keeps only the first 8 characters; a

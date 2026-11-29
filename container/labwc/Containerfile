@@ -63,6 +63,25 @@ RUN printf '%s\n' '#!/bin/sh' 'export XDG_CURRENT_DESKTOP=labwc:wlroots' 'exec l
 USER ${USERID}
 
 # ---------------------------------------------------------------------------------------
+# Stage "neatvnc-archlinux": Arch's neatvnc rebuilt with the upstream fix it lacks (Apple's
+# DH, noVNC's login, aborts wayvnc: see container/archlinux/neatvnc-rebuild); "archlinux"
+# takes only the library from it
+FROM ${BASE} AS neatvnc-archlinux
+USER root
+COPY --chmod=755 container/archlinux/neatvnc-rebuild /usr/local/sbin/neatvnc-rebuild
+# keep list sorted
+RUN pacman -Syu --noconfirm --needed \
+    gcc \
+    git \
+    meson \
+    ninja \
+    pkgconf \
+    wayvnc \
+    && neatvnc-rebuild build /out \
+    && { mountpoint -q /var/cache/apt-archlinux || rm -rf /var/cache/apt-archlinux/*; } \
+    && rm -rf /var/lib/pacman/sync/*
+
+# ---------------------------------------------------------------------------------------
 # Stage "archlinux": as "ubuntu", with Arch's packages
 FROM ${BASE} AS archlinux
 USER root
@@ -91,9 +110,10 @@ RUN pacman -Syu --noconfirm --needed \
     && [ -z "$(getcap /usr/bin/labwc)" ]
 
 COPY --chmod=755 container/vnc-wayland /usr/local/bin/vnc-wayland
-# Arch's neatvnc (1.0.3, nettle 4.0) aborts when a client picks Apple's DH: vnc-wayland
-# offers RSA-AES only (TigerVNC, d_vnc). noVNC, which can only do Apple's DH, can't log in.
-ENV WAYVNC_RELAX_ENCRYPTION=false
+# wayvnc's library with the fix (a no-op once Arch's has it), the same neatvnc version
+COPY --from=neatvnc-archlinux /out /tmp/neatvnc
+COPY --chmod=755 container/archlinux/neatvnc-rebuild /tmp/neatvnc-rebuild
+RUN /tmp/neatvnc-rebuild install /tmp/neatvnc && rm -rf /tmp/neatvnc /tmp/neatvnc-rebuild
 
 # labwc's config as in "ubuntu"; the menu starts Chromium instead of Chrome
 COPY container/labwc/rc.xml container/labwc/menu.xml container/labwc/autostart /etc/xdg/labwc/

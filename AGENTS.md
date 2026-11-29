@@ -78,7 +78,7 @@ Under `container/` (build context is always the repo root):
   password, RSA key in `~/.config/wayvnc/`) on `VNC_WAYLAND_SERVE=<socket>:<output>`
   (hyprland: `wayland-1:WAYLAND-1`, also the session's `WAYLAND_DISPLAY`); wayvnc is
   restarted while the session lives (5 quick failures give up); exits when the session
-  ends. `WAYVNC_RELAX_ENCRYPTION=false` (Arch images) drops Apple DH.
+  ends. `WAYVNC_RELAX_ENCRYPTION=false` drops Apple DH (noVNC's login; unused).
 - `start.sh` — entrypoint (under `--init`, `set -e`): strips ambient caps (`setpriv`),
   exports `$SHELL` from passwd, first-boot home seeding (`/etc/skel`, guarded `~/.local/bin`
   PATH, `user_files.tar`, `D_NAME` prompt), runs `sudo /usr/local/sbin/nested-subids`,
@@ -104,7 +104,7 @@ Top-level files:
   image with `org.opencontainers.image.description` from `d_desc_distros`/`d_descs` (**add
   new distros/targets there**).
 - `.containerignore` — allow-list for repo-root build context (`LICENSE`,
-  `container/{start.sh,nested-subids,vnc-pkg,vncserver-wrapper,vnc-wayland,cli-installers,opencode/setup-opencode.sh}`,
+  `container/{start.sh,nested-subids,vnc-pkg,vncserver-wrapper,vnc-wayland,cli-installers,opencode/setup-opencode.sh,archlinux/neatvnc-rebuild}`,
   the `gnomewl/` scripts, the `labwc/` and `hyprland/` files, `user_files`). **Any new `COPY` source needs a `!` line here.**
 - `chrome/env.rc` — sourced by `env.rc`: `d_chrome`, `d_chrome_mcp`, `d_devtools`.
 - `tests/` — `tests.sh` (nested podman), `test_env.sh` (stubbed-`podman` unit tests, run in
@@ -201,9 +201,10 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
     Arch `labwc`: the `ubuntu` stage's files (menu: Chromium), plus
     `/etc/pacman.d/hooks/labwc-no-file-caps.hook` (`setcap -r`: Arch ships labwc with
     `cap_sys_nice=ep`, which a nested container can't grant, so exec fails; the build
-    asserts no caps). Both Arch Wayland images set `WAYVNC_RELAX_ENCRYPTION=false`: Arch's
-    neatvnc 1.0.3 (nettle 4.0) aborts when a client picks Apple DH, noVNC's only wayvnc
-    login, so noVNC can't log in there (`d_vnc`/TigerVNC RSA-AES can; `d_novnc` says so).
+    asserts no caps). Both Arch Wayland images replace `libneatvnc.so.*` with one built by
+    `container/archlinux/neatvnc-rebuild` (stage `neatvnc-archlinux`: Arch's version + the
+    upstream commits its tag lacks, e.g. `8057ec4`): Arch's neatvnc 1.0.3 (nettle 4.0)
+    aborts on Apple DH, noVNC's only wayvnc login. A no-op once Arch has the fix.
     Arch `hyprland`: Hyprland 0.57.2 (aquamarine 0.16.0) can't render headless or on a bare
     render node, so `vnc-session` runs labwc headless on the node (`-C
     /etc/vnc-hyprland/labwc`: no decorations, maximize all) and Hyprland as its client

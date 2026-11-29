@@ -14,6 +14,25 @@ ARG BASE=localhost/vnc-desktop-archlinux:browser
 # Hyprland's output (VNC_WAYLAND_SERVE), port 5901, user name + password login.
 
 # ---------------------------------------------------------------------------------------
+# Stage "neatvnc-archlinux": Arch's neatvnc rebuilt with the upstream fix it lacks (Apple's
+# DH, noVNC's login, aborts wayvnc: see container/archlinux/neatvnc-rebuild); "archlinux"
+# takes only the library from it
+FROM ${BASE} AS neatvnc-archlinux
+USER root
+COPY --chmod=755 container/archlinux/neatvnc-rebuild /usr/local/sbin/neatvnc-rebuild
+# keep list sorted
+RUN pacman -Syu --noconfirm --needed \
+    gcc \
+    git \
+    meson \
+    ninja \
+    pkgconf \
+    wayvnc \
+    && neatvnc-rebuild build /out \
+    && { mountpoint -q /var/cache/apt-archlinux || rm -rf /var/cache/apt-archlinux/*; } \
+    && rm -rf /var/lib/pacman/sync/*
+
+# ---------------------------------------------------------------------------------------
 # Stage "archlinux"
 FROM ${BASE} AS archlinux
 USER root
@@ -47,15 +66,16 @@ RUN pacman -Syu --noconfirm --needed \
     && [ -z "$(getcap /usr/bin/labwc)" ] && [ -z "$(getcap /usr/bin/Hyprland)" ]
 
 COPY --chmod=755 container/vnc-wayland /usr/local/bin/vnc-wayland
+# wayvnc's library with the fix (a no-op once Arch's has it), the same neatvnc version
+COPY --from=neatvnc-archlinux /out /tmp/neatvnc
+COPY --chmod=755 container/archlinux/neatvnc-rebuild /tmp/neatvnc-rebuild
+RUN /tmp/neatvnc-rebuild install /tmp/neatvnc && rm -rf /tmp/neatvnc /tmp/neatvnc-rebuild
 COPY --chmod=755 container/hyprland/vnc-session /usr/local/bin/vnc-session
 COPY --chmod=644 container/hyprland/hyprland.lua /etc/vnc-hyprland/hyprland.lua
 COPY --chmod=644 container/hyprland/labwc-rc.xml /etc/vnc-hyprland/labwc/rc.xml
 
 # vnc-wayland shows Hyprland's output on Hyprland's socket, not labwc's
 ENV VNC_WAYLAND_SERVE=wayland-1:WAYLAND-1
-# Arch's neatvnc (1.0.3, nettle 4.0) aborts when a client picks Apple's DH: vnc-wayland
-# offers RSA-AES only (TigerVNC, d_vnc). noVNC, which can only do Apple's DH, can't log in.
-ENV WAYVNC_RELAX_ENCRYPTION=false
 
 # (the check: vnc-wayland can decode a TigerVNC passwd file, for nested instances)
 RUN test "$(printf '%s\n' pw-check | vncpasswd -f | openssl enc -d -des-ecb -K e84ad660c4721ae0 \
