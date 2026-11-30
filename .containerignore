@@ -4,6 +4,7 @@
 *
 !LICENSE
 !container/archlinux/neatvnc-rebuild
+!container/chrome/install_chrome_devtools
 !container/cli-installers
 !container/gnomewl/grd-set-credentials
 !container/gnomewl/mock-logind.py

@@ -14,7 +14,7 @@ coding-agent CLI installers, `vnc-pkg`, and nested rootless podman, in three lay
   `gnome-antigravity`, `gnome-claude` (Ubuntu); `lxqt-codex` (Ubuntu, Fedora),
   `gnome-codex` (Ubuntu, Debian); an agent's `ubuntu` stage works on any
   Ubuntu desktop (`BASE` is the desktop image);
-plus `devtools` (`container/chrome/`, Chrome automation on Ubuntu's `browser`).
+plus `devtools` (`container/chrome/`, Chrome automation on Ubuntu's `gnome`).
 
 Images are tagged `vnc-desktop-<distro>:<target>[-<version>]` (Ubuntu `2604`, Debian `13`,
 Fedora `45`, Arch rolling/none). Everything images build from lives under `container/`;
@@ -66,10 +66,11 @@ Under `container/` (build context is always the repo root):
 - `codex/` — `ubuntu`/`debian` `.deb` and `fedora` `.rpm` stages for OpenAI's ChatGPT
   desktop app with Codex (preview); wraps Electron for rootless use. `install_codex` in
   `cli-installers/` installs the standalone Codex CLI.
-- `chrome/Containerfile` — `d_target=devtools` (`ubuntu` on `browser`): Chrome Canary
-  wrapper, Openbox + xterm, `scrot`, `socat`, `ffmpeg`, `x11-utils`, global npm tools
+- `chrome/Containerfile` — `d_target=devtools` (`ubuntu` on `gnome`): Chrome Canary
+  wrapper, `ffmpeg`, `socat`, global npm tools
   (`chrome-devtools-mcp`, `@playwright/mcp`, `puppeteer-core`, `playwright-core`,
-  `lighthouse`, `NODE_PATH`), user-owned `/opt/uv` + `/opt/venv` (`playwright`), and
+  `lighthouse`, `NODE_PATH`), user-owned `/opt/uv` + `/opt/venv` (`playwright`),
+  `/etc/skel/.config/cd4a/config.json` (`--no-sandbox` default), and
   `install_chrome_devtools`.
 - `cli-installers/` — `install_claude`, `install_agy`, `install_opencode`, `install_codex`,
   `install_grok`, `install_t3code`: copied to `/usr/local/bin` in every `browser` stage; run by user into
@@ -108,7 +109,7 @@ Top-level files:
   image with `org.opencontainers.image.description` from `d_desc_distros`/`d_descs` (**add
   new distros/targets there**).
 - `.containerignore` — allow-list for repo-root build context (`LICENSE`,
-  `container/{start.sh,nested-subids,vnc-pkg,vncserver-wrapper,vnc-wayland,cli-installers,opencode/setup-opencode.sh,codex/setup-chatgpt.sh,archlinux/neatvnc-rebuild}`,
+  `container/{start.sh,nested-subids,vnc-pkg,vncserver-wrapper,vnc-wayland,cli-installers,chrome/install_chrome_devtools,opencode/setup-opencode.sh,codex/setup-chatgpt.sh,archlinux/neatvnc-rebuild}`,
   the `gnomewl/` scripts, the `labwc/` and `hyprland/` files, `user_files`). **Any new `COPY` source needs a `!` line here.**
 - `chrome/env.rc` — sourced by `env.rc`: `d_chrome`, `d_chrome_mcp`, `d_devtools`.
 - `tests/` — `tests.sh` (nested podman), `test_env.sh` (stubbed-`podman` unit tests, run in

@@ -19,7 +19,7 @@ Always run these after editing shell scripts or `env.rc`:
 ```bash
 shellcheck -s bash env.rc chrome/env.rc container/start.sh container/vnc-pkg \
     container/vncserver-wrapper container/nested-subids container/cli-installers/* \
-    container/vnc-wayland container/gnomewl/vnc-session container/hyprland/vnc-session \
+    container/vnc-wayland container/chrome/install_chrome_devtools container/gnomewl/vnc-session container/hyprland/vnc-session \
     tests/tests.sh tests/screenshot.sh tests/lock.sh tests/test_env.sh tests/wayvnc_pointer.sh
 shellcheck -s sh container/opencode/setup-opencode.sh
 bash tests/test_env.sh

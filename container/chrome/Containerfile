@@ -1,12 +1,13 @@
-ARG BASE=localhost/vnc-desktop-ubuntu:browser-2604
+ARG BASE=localhost/vnc-desktop-ubuntu:gnome-2604
 
-# A browser-automation image (d_target=devtools): a distro's browser stage (Google Chrome
-# stable, the CLI installers, TigerVNC/noVNC, nested podman) plus Chrome Canary and tools
-# for driving a browser. One stage per distro that has it; d_build picks the stage named
-# like d_distro, with BASE=localhost/vnc-desktop-<distro>:browser[-<version>], and tags
-# the image vnc-desktop-<distro>:devtools[-<version>]. The build context is the repo root.
-#   ubuntu - browser + Google Chrome Canary, Openbox, automation tools (npm, and Python's
-#            playwright in a uv-managed venv of the user's); session is an xterm
+# A browser-automation image (d_target=devtools): Ubuntu's gnome (GNOME Flashback) stage
+# (Google Chrome stable, the CLI installers, TigerVNC/noVNC, nested podman) plus Chrome
+# Canary and tools for driving a browser. One stage per distro that has it; d_build picks
+# the stage named like d_distro, with BASE=localhost/vnc-desktop-<distro>:gnome[-<version>],
+# and tags the image vnc-desktop-<distro>:devtools[-<version>]. The build context is the
+# repo root.
+#   ubuntu - GNOME Flashback + Google Chrome Canary, automation tools (npm, and Python's
+#            playwright in a uv-managed venv of the user's)
 # See ../../chrome/README.md for how to drive the browsers (d_chrome, d_chrome_mcp).
 
 # ---------------------------------------------------------------------------------------
@@ -20,23 +21,18 @@ ARG USERID
 ARG USER_UID
 ARG USER_GID
 
+# ffmpeg: turn screenshots or an x11grab of the display into a video, and used by
+#     chrome-devtools-mcp --experimentalScreencast
 # google-chrome-canary: from Google's apt repository, which the stable Chrome's postinst
-# set up in the base (google-chrome.sources); its own postinst adds a second sources
-# file for the same repository (google-chrome-canary.sources), which is harmless.
-# ffmpeg: turn screenshots or an x11grab of the display into a video
-# openbox: a window manager, so browser windows can be maximised, moved and focused
-#     (xdotool windowactivate needs one) and dialogs stack properly
-# scrot: tests/screenshot.sh
+#     set up in the base (google-chrome.sources); its own postinst adds a second sources
+#     file for the same repository (google-chrome-canary.sources), which is harmless.
 # socat: relay the DevTools port (it only listens on 127.0.0.1) or a Unix socket
-# x11-utils: xprop (used in vnc-session below) and xwininfo
+# (gnome-screenshot, xprop, and xwininfo are already installed in ubuntu:gnome)
 # keep list sorted
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     google-chrome-canary \
-    openbox \
-    scrot \
     socat \
-    x11-utils \
     && { mountpoint -q /var/cache/apt-ubuntu || apt-get clean; } \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
 
@@ -77,41 +73,26 @@ RUN PUPPETEER_SKIP_DOWNLOAD=1 npm install -g --no-fund --no-audit --no-update-no
         playwright-core \
         puppeteer-core \
     && rm -rf /root/.npm \
-    && for c in chrome-devtools-mcp lighthouse playwright-mcp; do command -v $c >/dev/null || { echo "no $c" >&2; exit 1; }; done
+    && for c in chrome-devtools chrome-devtools-mcp lighthouse playwright-mcp; do command -v $c >/dev/null || { echo "no $c" >&2; exit 1; }; done
 
-# install_chrome_devtools: for a Claude Code that runs in this instance (install_claude).
-# chrome-devtools-mcp ships agent skills (how to use the chrome-devtools CLI, debugging
-# accessibility, cookies, LCP, memory leaks, …); this copies them to the user's
-# ~/.claude/skills, leaving skills already there alone, and prints the command that
-# registers the MCP server. Run as the user at runtime, like install_claude: the home is
-# a volume. A browser must be up with the DevTools port (d_chrome from outside, or
-# google-chrome --remote-debugging-port=9222 --user-data-dir=$HOME/.config/chrome-automation).
-RUN printf '%s\n' '#!/bin/sh' \
-        'set -e' \
-        'src=/usr/local/lib/node_modules/chrome-devtools-mcp/skills' \
-        'mkdir -p ~/.claude/skills' \
-        'for s in "$src"/*/; do' \
-        '    n=$(basename "$s")' \
-        '    if [ -e ~/.claude/skills/"$n" ]; then echo "kept      ~/.claude/skills/$n"' \
-        '    else cp -r "$s" ~/.claude/skills/"$n"; echo "installed ~/.claude/skills/$n"; fi' \
-        'done' \
-        'echo "To add the MCP server to Claude Code here, run:"' \
-        'echo "  claude mcp add chrome-devtools -- chrome-devtools-mcp --browserUrl http://127.0.0.1:9222 --performanceCrux=false"' \
-        > /usr/local/bin/install_chrome_devtools \
-    && chmod +x /usr/local/bin/install_chrome_devtools \
-    && test -d /usr/local/lib/node_modules/chrome-devtools-mcp/skills
+# install_chrome_devtools: for agents running in this instance (Claude Code, Codex,
+# Gemini CLI, Antigravity, OpenCode). Copies the skills that chrome-devtools-mcp ships to
+# ~/.claude/skills and ~/.agents/skills, seeds ~/.config/cd4a/config.json if absent, and
+# prints the MCP setup commands. Run as the user at runtime: the home is a volume.
+COPY --chmod=755 container/chrome/install_chrome_devtools /usr/local/bin/install_chrome_devtools
+RUN test -d /usr/local/lib/node_modules/chrome-devtools-mcp/skills
 
-# The session: Openbox and an xterm; closing the xterm ends it, which stops the container.
-# The xterm waits (up to 5 s) until Openbox manages the display: a window that maps
-# while Openbox is starting can be left unmapped, i.e. an empty screen.
-RUN printf '%s\n' '#!/bin/sh' \
-        'openbox &' \
-        'for i in $(seq 50); do' \
-        '    xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "window id" && break' \
-        '    sleep 0.1' \
-        'done' \
-        'exec xterm' \
-        > /usr/local/bin/vnc-session
+# Seed /etc/skel/.config/cd4a/config.json for fresh homes: chrome-devtools-mcp and the
+# chrome-devtools CLI launch /opt/google/chrome/chrome directly (bypassing the wrapper),
+# so --no-sandbox is required when they start Chrome themselves inside the container.
+RUN mkdir -p /etc/skel/.config/cd4a \
+    && printf '%s\n' \
+        '{' \
+        '  "chromeArg": ["--no-sandbox"],' \
+        '  "performanceCrux": false,' \
+        '  "usageStatistics": false' \
+        '}' \
+        > /etc/skel/.config/cd4a/config.json
 
 # Python: uv and a virtual environment with playwright (the library; like the npm tools
 # it attaches to a running browser, see search_screenshot.py), both owned by the user

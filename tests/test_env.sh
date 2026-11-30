@@ -212,6 +212,20 @@ else
     fail "d_build gnomewl" "got: $gw_line"
 fi
 
+out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/cache'; d_target=devtools d_build")
+gnome_line=$(grep -F '[podman build ' <<< "$out" | grep -F -- '-t vnc-desktop-ubuntu:gnome-2604' || true)
+dt_line=$(grep -F '[podman build ' <<< "$out" | grep -F -- '-t vnc-desktop-ubuntu:devtools-2604' || true)
+if [ -n "$gnome_line" ] \
+   && grep -Fq -- 'container/chrome/Containerfile' <<< "$dt_line" \
+   && grep -Fq -- '--target ubuntu' <<< "$dt_line" \
+   && grep -Fq -- 'BASE=localhost/vnc-desktop-ubuntu:gnome-2604' <<< "$dt_line" \
+   && grep -Fq 'GNOME Flashback' <<< "$dt_line" \
+   && ! grep -Fq 'Openbox' <<< "$dt_line"; then
+    pass "d_build devtools builds gnome first and uses chrome/Containerfile stage ubuntu on gnome"
+else
+    fail "d_build devtools" "gnome=$gnome_line | dt=$dt_line"
+fi
+
 # 4a. RDP: d_run publishes 7450+N:3389 only for gnomewl with d_rdp=1, on d_bind
 mkdir -p "$tmp/rdp/u26-gnomewl-6904/.config/tigervnc"
 echo x > "$tmp/rdp/u26-gnomewl-6904/.config/tigervnc/passwd"
@@ -364,7 +378,7 @@ else
     fail "d_exec --" "got: $out"
 fi
 
-# 7. chrome/env.rc: set -u safety and shell-safe quoting in d_chrome_mcp
+# 7. chrome/env.rc: set -u safety, flags, connection overrides, and shell-safe quoting in d_chrome_mcp
 out=$(run_env "container=; source '$repo/env.rc'; d_select 1; d_devtools_opts=('--foo=a b'); d_chrome_mcp")
 if grep -Fq -- '--foo=a\ b' <<< "$out" || grep -Fq -- "'--foo=a b'" <<< "$out"; then
     pass "d_chrome_mcp shell-quotes d_devtools_opts"
@@ -373,10 +387,27 @@ else
 fi
 
 out=$(run_env "container=; source '$repo/env.rc'; d_select 1; d_chrome_mcp")
-if grep -Fq -- 'claude mcp add chrome-u26-lxqt-6901' <<< "$out"; then
-    pass "d_chrome_mcp safe under set -u with unset d_devtools_opts"
+if grep -Fq -- 'claude mcp add chrome-u26-lxqt-6901' <<< "$out" \
+   && grep -Fq -- '--browserUrl http://127.0.0.1:9222' <<< "$out" \
+   && grep -Fq -- '--no-performance-crux' <<< "$out" \
+   && grep -Fq -- '--filesystemRoot=/home/tester' <<< "$out"; then
+    pass "d_chrome_mcp safe under set -u with default --browserUrl, --no-performance-crux, and --filesystemRoot"
 else
     fail "d_chrome_mcp set -u" "got: $out"
+fi
+
+out=$(run_env "container=; source '$repo/env.rc'; d_select 1; d_devtools_opts=(--autoConnect); d_chrome_mcp")
+if grep -Fq -- '--autoConnect' <<< "$out" && ! grep -Fq -- '--browserUrl' <<< "$out"; then
+    pass "d_chrome_mcp omits --browserUrl when d_devtools_opts sets --autoConnect"
+else
+    fail "d_chrome_mcp autoConnect" "got: $out"
+fi
+
+out=$(run_env "container=; source '$repo/env.rc'; d_select 1; d_devtools_opts=(--channel=canary); d_chrome_mcp")
+if grep -Fq -- '--channel=canary' <<< "$out" && ! grep -Fq -- '--browserUrl' <<< "$out"; then
+    pass "d_chrome_mcp omits --browserUrl when d_devtools_opts sets --channel=canary"
+else
+    fail "d_chrome_mcp channel" "got: $out"
 fi
 
 # 8. arm64 (aarch64) excludes archlinux

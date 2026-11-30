@@ -27,7 +27,7 @@ Why use it: [A full Linux desktop for your AI agent, in a rootless container](do
 | `container/deb/`, `fedora/`, `archlinux/` | `Containerfile` with the distro's stages `base` → `vnc` → `browser` (`deb/` is shared by Ubuntu and Debian; see [Images](#images)) |
 | `container/xfce/`, `lxqt/`, `gnome/`, `kde/`, `mate/`, `cinnamon/`, `openbox/`, `labwc/`, `gnomewl/`, `hyprland/` | Desktops: a `Containerfile` with one stage per distro that has the desktop, built on that distro's `browser` (`gnomewl/` and `hyprland/` also have their session scripts and configs) |
 | `container/opencode/`, `antigravity/`, `claude/`, `codex/` | [Agent desktops](#agent-desktops): a `Containerfile` with one stage per distro, built on a desktop, and a README |
-| `container/chrome/` | `devtools`: a `Containerfile`, Ubuntu's `browser` + Chrome Canary and browser tools |
+| `container/chrome/` | `devtools`: a `Containerfile` and `install_chrome_devtools`, Ubuntu's `gnome` + Chrome Canary and browser tools |
 | `container/cli-installers/` | `install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`, in every `browser` stage (see [CLI installers](#cli-installers)) |
 | `container/start.sh` | Container entrypoint (all images): first-boot setup, starts the VNC session if the stage has one |
 | `container/vnc-pkg` | `/usr/local/sbin/vnc-pkg` (sudo-allowed) + `/usr/local/bin/vnc-pkg` wrapper: upgrade, install, or remove repo packages inside an instance |
@@ -153,7 +153,7 @@ one is runnable with `d_run`. The versions are `d_versions` in `env.rc`.
 | `gnome-claude` | the [Claude desktop app](container/claude/README.md) (`claude-desktop`, beta) | GNOME Flashback | ubuntu |
 | `lxqt-codex` | [ChatGPT desktop app with Codex](container/codex/README.md) | LXQt | ubuntu, fedora |
 | `gnome-codex` | the same as `lxqt-codex` | GNOME | ubuntu, debian |
-| `devtools` | [Chrome automation](chrome/README.md): Chrome Canary, MCP servers, Puppeteer, Playwright, Lighthouse | Openbox + `xterm` | ubuntu |
+| `devtools` | [Chrome automation](chrome/README.md): Chrome Canary, MCP servers, Puppeteer, Playwright, Lighthouse | GNOME Flashback | ubuntu |
 
 [`docs/`](docs/README.md) has a screenshot of each desktop as it first comes up. A
 home dir works with any image: the session comes from the image
@@ -714,7 +714,7 @@ and home, alongside the instance if it is running (no published ports). It skips
 selected instance's desktop with its DevTools (remote debugging) port open, inside
 the instance only, and `d_chrome_mcp` prints the command that lets Claude Code drive
 that browser; `d_devtools` is Chrome DevTools from the shell (`d_devtools list_pages`).
-`d_target=devtools` is an image for this: Ubuntu's `browser` plus Chrome Canary,
+`d_target=devtools` is an image for this: Ubuntu's `gnome` (GNOME Flashback) plus Chrome Canary,
 Puppeteer, Playwright (Node and Python, with `uv`), their MCP servers and Lighthouse
 (instances `u26-devtools-<7000+N>`, VNC 7000+N, noVNC 6180+N). See [chrome/README.md](chrome/README.md)
 for all of it and the other options.

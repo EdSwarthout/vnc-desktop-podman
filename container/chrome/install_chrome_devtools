@@ -1,0 +1,102 @@
+#!/bin/bash
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage: install_chrome_devtools [-f|--force] [-h|--help]
+
+Install Chrome DevTools for agents skills from chrome-devtools-mcp into
+~/.claude/skills and ~/.agents/skills, seed ~/.config/cd4a/config.json if
+missing, and print agent MCP setup commands.
+
+Options:
+  -f, --force  Overwrite existing skill directories (never overwrites config.json)
+  -h, --help   Show this help and exit
+EOF
+}
+
+force=0
+while [ $# -gt 0 ]; do
+    case $1 in
+        -f|--force) force=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "install_chrome_devtools: unknown option: $1" >&2; usage >&2; exit 1 ;;
+    esac
+    shift
+done
+
+src=/usr/local/lib/node_modules/chrome-devtools-mcp/skills
+if [ ! -d "$src" ]; then
+    echo "install_chrome_devtools: skills directory not found: $src" >&2
+    exit 1
+fi
+
+install_skills() {
+    local dest=$1 s n
+    mkdir -p "$dest"
+    for s in "$src"/*/; do
+        [ -d "$s" ] || continue
+        n=$(basename "$s")
+        if [ -e "$dest/$n" ]; then
+            if [ "$force" -eq 1 ]; then
+                rm -rf "${dest:?}/$n"
+                cp -r "${s%/}" "$dest/$n"
+                echo "updated   $dest/$n"
+            else
+                echo "kept      $dest/$n"
+            fi
+        else
+            cp -r "${s%/}" "$dest/$n"
+            echo "installed $dest/$n"
+        fi
+    done
+}
+
+claude_dir="$HOME/.claude/skills"
+agents_dir="$HOME/.agents/skills"
+install_skills "$claude_dir"
+if [ -d "$agents_dir" ] && [ "$agents_dir" -ef "$claude_dir" ]; then
+    echo "skipped   $agents_dir (same directory as $claude_dir)"
+else
+    install_skills "$agents_dir"
+fi
+
+cfg_dir="$HOME/.config/cd4a"
+cfg="$cfg_dir/config.json"
+if [ -e "$cfg" ]; then
+    echo "kept      $cfg"
+else
+    mkdir -p "$cfg_dir"
+    cat > "$cfg" <<'EOF'
+{
+  "chromeArg": ["--no-sandbox"],
+  "performanceCrux": false,
+  "usageStatistics": false
+}
+EOF
+    echo "installed $cfg"
+fi
+
+cat <<EOF
+
+Setup commands for agents running in this container:
+  Claude Code (debugging port from d_chrome / manual launch):
+    claude mcp add chrome-devtools -- chrome-devtools-mcp --browserUrl http://127.0.0.1:9222 --no-performance-crux --filesystemRoot="$HOME"
+  Claude Code (--autoConnect after enabling chrome://inspect/#remote-debugging):
+    claude mcp add chrome-devtools -- chrome-devtools-mcp --autoConnect --no-performance-crux --filesystemRoot="$HOME"
+  Claude Code plugin (installs MCP server + skills from GitHub):
+    /plugin marketplace add ChromeDevTools/chrome-devtools-mcp
+    /plugin install chrome-devtools-mcp@chrome-devtools-plugins
+
+  Codex:
+    codex mcp add chrome-devtools -- chrome-devtools-mcp --browserUrl http://127.0.0.1:9222 --no-performance-crux --filesystemRoot="$HOME"
+
+  Gemini CLI (MCP only, or full extension with skills):
+    gemini mcp add chrome-devtools chrome-devtools-mcp --browserUrl http://127.0.0.1:9222 --no-performance-crux --filesystemRoot="$HOME"
+    gemini extensions install --auto-update https://github.com/ChromeDevTools/chrome-devtools-mcp
+
+Notes:
+  - $cfg supplies --chromeArg=--no-sandbox so chrome-devtools-mcp and the
+    chrome-devtools CLI can launch Chrome directly inside the container.
+  - Add --devtools-comments to enable the inspect-in-devtools skill on Chrome M159+ (Canary).
+EOF

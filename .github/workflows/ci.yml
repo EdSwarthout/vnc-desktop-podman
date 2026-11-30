@@ -23,6 +23,7 @@ jobs:
             container/cli-installers/* \
             container/vnc-wayland \
             container/archlinux/neatvnc-rebuild \
+            container/chrome/install_chrome_devtools \
             container/gnomewl/vnc-session \
             container/hyprland/vnc-session \
             tests/tests.sh \
