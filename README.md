@@ -326,6 +326,7 @@ multi-arch (`amd64` and `arm64`) Podman images to GitHub Container Registry:
 - `ghcr.io/edswarthout/vnc-desktop-ubuntu:gnome-antigravity-2604`
 - `ghcr.io/edswarthout/vnc-desktop-ubuntu:gnome-claude-2604`
 - `ghcr.io/edswarthout/vnc-desktop-ubuntu:gnome-codex-2604`
+- `ghcr.io/edswarthout/vnc-desktop-ubuntu:gnome-opencode-2604`
 
 To pull and tag one locally for `d_run` (falls back with a message telling you a local
 `d_build` is required if the target isn't published on `$d_registry`):
@@ -336,6 +337,8 @@ d_target=gnome-antigravity d_pull
 d_target=gnome-claude d_pull
 # or:
 d_target=gnome-codex d_pull
+# or:
+d_target=gnome-opencode d_pull
 ```
 
 Prebuilt images use the Containerfile default user `ed` (`1001:1001`). On a host whose
