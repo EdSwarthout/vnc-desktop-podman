@@ -145,7 +145,8 @@ when the layer is built; `d_build_fresh` renews them.
 tab in the browser `d_chrome` started, does a web search (`--engine duckduckgo` |
 `bing` | `google`), saves the results page as a PNG (`--full-page` for all of it)
 and closes the tab. Where no results appear (a consent or robot check) it saves the
-page as it is and exits 1.
+page as it is and exits 1. See [`playwright.md`](playwright.md) for more Python,
+Node.js (`playwright-core`), and `playwright-mcp` examples in the `devtools` container.
 
 ## Two things that shape everything
 

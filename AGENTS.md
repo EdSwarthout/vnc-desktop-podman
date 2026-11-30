@@ -33,6 +33,9 @@ directly if using an agent that doesn't auto-load them):
   `gnomewl` over the RDP-in-VNC bridge): how they work, traps, testing, open work.
 - `.agents/skills/add-agent-desktop/SKILL.md` — checklist for adding an agent desktop
   (`<desktop>-<agent>`).
+- `.agents/skills/automating-chrome/SKILL.md` — driving Chrome/Canary/Chromium in instances
+  (`d_chrome`, `d_devtools`, `d_chrome_mcp`), the `devtools` image, `cd4a/config.json`,
+  `install_chrome_devtools`, and testing changes.
 
 ## Repository layout
 
@@ -260,7 +263,9 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
   and `tests/test_env.sh` passing.
 - `start.sh` runs under `set -e`: keep first-boot blocks idempotent.
 - Update `README.md` (and `AGENTS.md` / skills) for user-visible or structural changes.
-- Commit only when asked, directly on `main` (no feature branches). **Never push.**
+- Commit only when asked, directly on `main` (no feature branches), and include a
+  `Co-Authored-By` trailer identifying the agent/model (e.g.,
+  `Co-Authored-By: Antigravity (Gemini 4 Neon) <noreply@google.com>`). **Never push.**
 - Research branches (`research/*`) are snapshots of past investigations, not kept current:
   once their work is on `main`, later fixes go on `main` only.
 
