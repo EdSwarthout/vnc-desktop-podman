@@ -12,11 +12,11 @@ set -e
 printf '#!/bin/sh\nexec /opt/OpenCode/ai.opencode --no-sandbox --password-store=basic "$@"\n' \
     > /usr/local/bin/ai.opencode
 chmod +x /usr/local/bin/ai.opencode
-for f in ai.opencode.desktop opencode-desktop; do
+for f in ai.opencode.desktop.desktop opencode-desktop.desktop; do
     sed -i 's|^Exec=/opt/OpenCode/ai.opencode|Exec=/usr/local/bin/ai.opencode|' \
-        "/usr/share/applications/$f.desktop"
-    grep -q '^Exec=/usr/local/bin/ai.opencode' "/usr/share/applications/$f.desktop" \
-        || { echo "$f.desktop: Exec= not pointed at the wrapper" >&2; exit 1; }
+        "/usr/share/applications/$f"
+    grep -q '^Exec=/usr/local/bin/ai.opencode' "/usr/share/applications/$f" \
+        || { echo "$f: Exec= not pointed at the wrapper" >&2; exit 1; }
 done
 
 # The terminal UI: `opencode` is the desktop app's bundled CLI (one copy in the image).

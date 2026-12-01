@@ -307,7 +307,7 @@ jobs:
             test -x /usr/local/bin/ai.opencode
             test -x /opt/OpenCode/ai.opencode
             test -x /usr/local/bin/opencode
-            grep -q "^Exec=/usr/local/bin/ai.opencode" /usr/share/applications/ai.opencode.desktop
+            grep -q "^Exec=/usr/local/bin/ai.opencode" /usr/share/applications/ai.opencode.desktop.desktop
             grep -q "^Exec=/usr/local/bin/ai.opencode" /usr/share/applications/opencode-desktop.desktop
           '
 
