@@ -68,10 +68,11 @@ Desktops are Layer 2 images built on a distro's `browser` stage
    - If the Containerfile `COPY`s any new repo files, add a `!` line in `.containerignore`.
 
 8. **Update documentation and gallery:**
-   - `README.md`: intro table, file table, Images table, Desktops section, `d_all` list.
+   - `docs/README.md` (user guide): intro table, file table, Images table, Desktops section, `d_all` list.
+   - `README.md` (overview): the distro/desktop table.
    - `AGENTS.md`: intro, Repository layout, Design decisions (Desktop specifics).
    - Capture fresh-home screenshot: `[d_distro=<distro>] d_screenshots N <desktop>` and add
-     a section in `docs/README.md`.
+     a section in `docs/Desktop-Screenshot-Examples.md`.
 
 ## Wayland desktops
 Wayland compositors can't be a session on the VNC X server; two patterns exist (Ubuntu

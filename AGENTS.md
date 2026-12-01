@@ -19,7 +19,8 @@ plus `devtools` (`container/chrome/`, Chrome automation on Ubuntu's `gnome`).
 Images are tagged `vnc-desktop-<distro>:<target>[-<version>]` (Ubuntu `2604`, Debian `13`,
 Fedora `45`, Arch rolling/none). Everything images build from lives under `container/`;
 the top level has user-facing files (`env.rc`, `.env`, `README.md`, `docs/`, `tests/`,
-`user_files/`, `chrome/`). See `README.md` for user setup.
+`user_files/`, `chrome/`). `README.md` is a short overview; the full user guide (setup,
+images, options) is `docs/README.md`.
 
 ## On-demand skills (`.agents/skills/`)
 Detailed procedural runbooks live in `.agents/skills/` (discovered automatically by
@@ -53,7 +54,7 @@ Under `container/` (build context is always the repo root):
   it), `hyprland.lua` and `labwc-rc.xml` (the parent's config). `labwc/` holds its
   `rc.xml`, `menu.xml`, `autostart` and `labwc-no-file-caps.hook` (Arch).
 - `opencode/`, `antigravity/`, `claude/`, `codex/` — agent desktop `Containerfile`s + `README.md`
-  (keep main `README.md`'s Agent desktops table in sync).
+  (keep `docs/README.md`'s Agent desktops table in sync).
   - `opencode`: Electron `.deb`/`.rpm` from opencode.ai's "latest" URL (not GitHub);
     shared `setup-opencode.sh` installs `/usr/local/bin/ai.opencode` (`--no-sandbox
     --password-store=basic`), patches `.desktop` files, symlinks `opencode` to
@@ -119,8 +120,8 @@ Top-level files:
   `.github/workflows/ci.yml` with `shellcheck`), `screenshot.sh`, `lock.sh`,
   `wayvnc_pointer.sh` + `rfb_pointer.py` (`d_test` on wayvnc desktops: a second, login-free
   wayvnc on 127.0.0.1:5999 inside the instance; pointer moves must bring frame updates).
-- `docs/` — `README.md` screenshot gallery (`docs/<distro>/<target>.png`) and
-  `Advantages-article.md`.
+- `docs/` — `README.md` user guide, `Desktop-Screenshot-Examples.md` screenshot gallery
+  (`docs/<distro>/<target>.png`) and `Advantages-article.md`.
 - `.env` — local `VNC_PASSWORD` and overrides (gitignored; **never commit or print**).
 
 ## Where you are probably running
@@ -262,7 +263,8 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
   functions needing an instance call `_d_need_instance`; keep `shellcheck` clean (0 warnings)
   and `tests/test_env.sh` passing.
 - `start.sh` runs under `set -e`: keep first-boot blocks idempotent.
-- Update `README.md` (and `AGENTS.md` / skills) for user-visible or structural changes.
+- Update `docs/README.md` (the guide; `README.md` too when the overview changes, and
+  `AGENTS.md` / skills) for user-visible or structural changes.
 - Commit only when asked, directly on `main` (no feature branches), and include a
   `Co-Authored-By` trailer identifying the agent/model (e.g.,
   `Co-Authored-By: Antigravity (Gemini 4 Neon) <noreply@google.com>`). **Never push.**

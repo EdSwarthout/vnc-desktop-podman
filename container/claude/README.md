@@ -44,7 +44,7 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
     protect them. There's no user password to encrypt them with.
   - A home that already has a default keyring keeps it.
 - Everything from GNOME Flashback (`gnome`): see "Desktops" in the main
-  [README](../../README.md#desktops). To end the session (and stop the container), use
+  [README](../../docs/README.md#desktops). To end the session (and stop the container), use
   **Applications → System Tools → Log Out (stop the container)**.
 
 ## Updating

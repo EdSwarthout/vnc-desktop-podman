@@ -61,8 +61,9 @@ Agent desktops are Layer 3 images built on top of a distro's desktop stage
    - Create/update `container/<agent>/README.md` covering build/run commands, ports table,
      what's included, sandbox/keyring tradeoffs, updating (`d_build_fresh` / `--no-cache`),
      and starting from scripts (`d_exec -s -d`).
-   - Update main `README.md`: intro, file table, Images table, Agent desktops table,
+   - Update the user guide `docs/README.md`: intro, file table, Images table, Agent desktops table,
      `d_all` list, and Day-to-day section.
+   - Update the overview `README.md`: the "Agent desktops, ready to go" list.
    - Update `AGENTS.md`: intro and `container/` summary.
 
 ## Validation
