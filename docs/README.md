@@ -40,7 +40,7 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `chrome/`       | Chrome automation: `env.rc` (`d_chrome`, `d_chrome_mcp`, `d_devtools`, sourced by the top-level `env.rc`), `search_screenshot.py`, [playwright.md](../chrome/playwright.md), and a [README](../chrome/README.md) of the options |
 | `tests/`        | `tests.sh` (nested podman checks), `screenshot.sh` (desktop screenshot), `lock.sh` (the screen can't be locked), `wayvnc_pointer.sh` / `rfb_pointer.py` (Wayland pointer updates), `test_env.sh` (`env.rc` unit tests) |
 | `docs/`         | This guide; [screenshots](Desktop-Screenshot-Examples.md) of each desktop; [article](Advantages-article.md) on the advantages |
-| `env.rc`        | Shell helpers (`d_0`, `d_pull`, `d_build`, `d_build_fresh`, `d_select`, `d_run_new`, `d_run`, `d_run_cmd`, `d_vnc`, `d_novnc`, `d_rdp`, `d_logs`, `d_exec`, `d_commit`, `d_commit_watch`, `d_uncommit`, `d_all`, `d_screenshots`, `d_test`, `d_rm`; see [Quick reference](#quick-reference)) |
+| `env.rc`        | Shell helpers (`d_0`, `d_pull`, `d_build`, `d_build_fresh`, `d_select`, `d_run_new`, `d_run`, `d_run_cmd`, `d_vnc`, `d_novnc`, `d_rdp`, `d_ssh`, `d_ssh_enroll`, `d_logs`, `d_exec`, `d_commit`, `d_commit_watch`, `d_uncommit`, `d_all`, `d_screenshots`, `d_test`, `d_rm`; see [Quick reference](#quick-reference)) |
 | `.containerignore` | Keeps `d_build`'s context (the repo root) to the files the Containerfiles copy |
 | `.env`          | Your VNC password and local settings (not in git)             |
 
@@ -135,7 +135,7 @@ one is runnable with `d_run`. The versions are `d_versions` in `env.rc`.
 
 | Target | Adds | Session | Distros |
 |--------|------|---------|---------|
-| `base`    | network/debug and development tools (compilers, Python, Node, `gh`, `fd`, `fzf`, `inotifywait`, `btrfs`, `xfreerdp3`, …), editors, nested rootless podman | none: headless, use `podman exec -it <instance> bash` | all |
+| `base`    | network/debug and development tools (compilers, Python, Node, `gh`, `fd`, `fzf`, `inotifywait`, `btrfs`, `xfreerdp3`, …), editors, nested rootless podman; Dropbear SSH | none: headless, use `podman exec -it <instance> bash` or `d_ssh` | all |
 | `vnc`     | TigerVNC server/viewer, noVNC | `xterm` | all |
 | `browser` | Google Chrome (`--no-sandbox` wrapper; Arch: Chromium), fonts (incl. CJK, emoji), the [CLI installers](#cli-installers) | `xterm` | all |
 | `xfce`    | XFCE, `xfce4-screenshooter` | XFCE | ubuntu, fedora |
@@ -450,6 +450,30 @@ An instance is named `<short_distro>-<short_target>-<VNC port>` (`u26`, `d13`, `
 | `*-codex` / `*-cx`      | `u26-lxqt-cx-<7500+N>` | 7500+N | 6630+N |
 
 `gnomewl` also has RDP on 7450+N, published only with `d_rdp=1` ([Wayland desktops](#wayland-desktops)).
+
+**SSH:** every image, on every distro (from the headless `base` up: the desktops, agent
+desktops and `devtools` too), runs an SSH server, [Dropbear](https://matt.ucc.asn.au/dropbear/dropbear.html),
+as the container user on port 2222. With `d_ssh=1` (in `.env` or per command) `d_run`
+publishes it on **the VNC port + 1000** (`d_ssh_offset`), respecting `d_bind`:
+`u26-lxqt-6901` → 7901, `u26-lxqt-oc-7151` → 8151, `d13-gnome-6951` → 7951,
+`f45-lxqt-7351` → 8351, `arch-openbox-7051` → 8051. Login is by
+key only (passwords and root are refused): `d_ssh_enroll` adds the public key of the
+first identity ssh would offer (your `~/.ssh/config` `IdentityFile`, else `~/.ssh/id_*`;
+or a key or file you pass) to the home's `~/.ssh/authorized_keys` and forgets the
+instance's old host key in your `known_hosts` (as `127.0.0.1` and as this host's name);
+`d_ssh` logs in. Both say so when the instance doesn't publish SSH (started without
+`d_ssh=1`: "Connection refused"); `d_ssh=1 d_run` fixes it and keeps the home. The SSH
+server refuses keys when the home or `~/.ssh` is writable by group or others ("Permission
+denied (publickey)"; `d_logs` shows "must be owned by user or root, and not writable by
+group or others"), as a home made with umask 002 is, e.g. on NFS: `d_ssh_enroll` removes
+that permission (`chmod go-w`) and says so. Sessions get the container's
+environment, as `d_exec` does. The host key is made in the home on first boot
+(`~/.config/vnc-desktop/sshd/`), so it survives rebuilds; a new home gets a new one. SFTP
+and `scp` (also `scp -O`) work. From another machine: `ssh -p <VNC port + 1000> <user>@<host>`.
+
+```bash
+d_select 1; d_ssh=1 d_run; d_ssh_enroll; d_ssh   # u26-lxqt-6901: SSH on 7901
+```
 
 So Ubuntu's `lxqt`, instance 1, is `u26-lxqt-6901`, VNC 6901,
 noVNC 6081. Every target has its own instance and home, but the ports are per distro
@@ -781,6 +805,8 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_vnc` | Open TigerVNC `vncviewer` against the selected instance |
 | `d_novnc` | Open noVNC in the local browser and print the remote HTTPS URL |
 | `d_rdp` | Connect `xfreerdp3` to `gnomewl`'s RDP port (`d_rdp=1 d_run`) |
+| `d_ssh_enroll [KEY\|FILE]` | Authorize the key ssh would offer (`~/.ssh/config` `IdentityFile`, else `~/.ssh/id_*`; or `KEY`/`FILE`) in an instance; forget its old host key |
+| `d_ssh [ARGS...]` | `ssh` into the selected instance (`d_ssh=1 d_run`), port VNC + 1000 |
 | `d_logs` | Follow `podman logs -f` for the selected instance |
 | `d_exec [-s] [-d\|-i\|-t\|-it] CMD...` | Run `CMD` in the selected instance without ambient caps (`-s` loads session env) |
 | `d_commit [IMAGE[:TAG]]` | Commit the selected container (default: `$d_commit_image`, preferred by `d_run`) |
@@ -811,6 +837,7 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_pids_limit` | `16384` | Process/thread limit per instance (shared with nested instances) |
 | `d_dri_render` | *(empty: CPU)* | GPU render node for Wayland desktops: `auto` (Intel/AMD) or `/dev/dri/renderDNNN` |
 | `d_rdp` | `0` | Set `1` to publish `gnomewl`'s RDP port (`7450+N`) |
+| `d_ssh` / `d_ssh_offset` | `0` / `1000` | Set `d_ssh=1` to publish an instance's SSH port (VNC port + `d_ssh_offset`) |
 | `d_novnc_cert` / `d_novnc_key` | *(self-signed)* | Host PEM certificate/key copied into instances for trusted noVNC HTTPS |
 | `d_all_cmd` | `d_vnc` | Command `d_all` runs once each desktop is ready (empty for none) |
 | `d_shot_wait` | `30` | Extra settle seconds before screenshots in `d_screenshots` / `d_test` |

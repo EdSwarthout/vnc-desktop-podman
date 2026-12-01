@@ -48,7 +48,7 @@ RUN grep -q '^DownloadUser' /etc/pacman.conf && grep -q '^#CacheDir' /etc/pacman
 # Basics, network/debug and development tools, and nested rootless podman. The user
 # has no root in the container (below), so what's needed at runtime has to be here.
 # base-devel: gcc, make, patch, file, sudo, …; inetutils: hostname (start.sh);
-# bind: dig, nslookup; python has venv built in.
+# bind: dig, nslookup; python has venv built in. dropbear: the user's SSH server (below).
 # keep list sorted
 RUN pacman -Syu --noconfirm --needed \
     base-devel \
@@ -59,6 +59,7 @@ RUN pacman -Syu --noconfirm --needed \
     ca-certificates \
     catatonit \
     curl \
+    dropbear \
     emacs-nox \
     fd \
     freerdp \
@@ -98,6 +99,17 @@ RUN pacman -Syu --noconfirm --needed \
     zstd \
     && { mountpoint -q /var/cache/apt-archlinux || rm -rf /var/cache/apt-archlinux/*; } \
     && rm -rf /var/lib/pacman/sync/*
+
+# The user's SSH server (../sshd): Dropbear as the container user on port 2222, keys only
+# (-s -w -g: no password logins, no root), its host key made in the home on first boot
+# (sshd-start.sh, the CMD); d_run publishes it with d_ssh=1. Arch's dropbear needs no
+# systemd and makes no host keys at install (nor does openssh: its sshdgenkeys.service
+# never runs here). sftp-server and scp come from openssh; sshd-setup links its
+# /usr/lib/ssh/sftp-server at Dropbear's compiled-in path if that differs (Arch's
+# dropbear-scp isn't needed: openssh's scp serves legacy `scp -O`), checks all that,
+# installs session-env.sh's PATH fix and starts dropbear once.
+COPY --chmod=755 container/sshd/sshd-setup container/sshd/session-env.sh /usr/local/share/vnc-sshd/
+RUN /usr/local/share/vnc-sshd/sshd-setup /usr/lib/ssh/sftp-server
 
 # Non-root user with a fixed UID/GID; a user the base image ships with that UID makes way
 # (Arch's has none; kept in step with deb/Containerfile). No general root: sudoers allows
@@ -173,8 +185,9 @@ RUN printf '%s\n' '#!/bin/sh' \
     && chmod 755 /usr/local/bin/vnc-pkg
 
 # start.sh: first-boot home setup and nested-subids; then the VNC session if the stage
-# has one, otherwise it just waits (use `podman exec -it <name> bash`).
-COPY --chmod=755 container/start.sh /usr/local/bin/start.sh
+# has one, otherwise it just waits (use `podman exec -it <name> bash`, or SSH).
+# sshd-start.sh, the CMD of every stage: the user's SSH server, then start.sh.
+COPY --chmod=755 container/start.sh container/sshd/sshd-start.sh /usr/local/bin/
 
 # Files for the home: user_files/archlinux/ at the repo root (gitignored, may be absent:
 # the [x] in its COPY path is a glob, so a missing one matches nothing) is packed into
@@ -192,7 +205,7 @@ RUN rm /tmp/user_files/LICENSE \
 
 USER ${USERID}
 WORKDIR /home/${USERID}
-CMD ["/usr/local/bin/start.sh"]
+CMD ["/usr/local/bin/sshd-start.sh"]
 
 # ---------------------------------------------------------------------------------------
 # Stage "vnc": TigerVNC server/viewer and noVNC, no desktop: the session is an xterm

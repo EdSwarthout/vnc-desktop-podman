@@ -51,6 +51,7 @@ RUN rm /etc/apt/apt.conf.d/docker-clean \
 
 # Basics, network/debug and development tools, and nested rootless podman. The user
 # has no root in the container (below), so what's needed at runtime has to be here.
+# dropbear-bin + openssh-sftp-server: the user's SSH server (see below).
 # keep list sorted
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     bc \
@@ -61,6 +62,7 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     ca-certificates \
     catatonit \
     curl \
+    dropbear-bin \
     emacs-nox \
     fd-find \
     file \
@@ -83,6 +85,7 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     nodejs \
     npm \
     openssh-client \
+    openssh-sftp-server \
     passt \
     patch \
     podman \
@@ -104,6 +107,16 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     zstd \
     && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+
+# The user's SSH server (../sshd): Dropbear as the container user on port 2222, keys only
+# (-s -w -g: no password logins, no root), its host key made in the home on first boot
+# (sshd-start.sh, the CMD); d_run publishes it with d_ssh=1. dropbear-bin has no init
+# scripts or host keys of its own. File copies: sftp (and OpenSSH 9+'s scp, which uses it)
+# through openssh-sftp-server at Dropbear's compiled-in /usr/lib/sftp-server; legacy
+# `scp -O` runs `scp -t` here, from openssh-client. There is no Dropbear scp package.
+# sshd-setup checks all that, installs session-env.sh's PATH fix and starts dropbear once.
+COPY --chmod=755 container/sshd/sshd-setup container/sshd/session-env.sh /usr/local/share/vnc-sshd/
+RUN /usr/local/share/vnc-sshd/sshd-setup
 
 # Non-root user with a fixed UID/GID; a user the base image ships with that UID (Ubuntu's
 # "ubuntu" is 1000) makes way. No general root: sudoers allows only the boot-time
@@ -173,8 +186,9 @@ RUN printf '%s\n' '#!/bin/sh' \
     && chmod 755 /usr/local/bin/vnc-pkg
 
 # start.sh: first-boot home setup and nested-subids; then the VNC session if the stage
-# has one, otherwise it just waits (use `podman exec -it <name> bash`).
-COPY --chmod=755 container/start.sh /usr/local/bin/start.sh
+# has one, otherwise it just waits (use `podman exec -it <name> bash`, or SSH).
+# sshd-start.sh, the CMD of every stage: the user's SSH server, then start.sh.
+COPY --chmod=755 container/start.sh container/sshd/sshd-start.sh /usr/local/bin/
 
 # Files for the home: user_files/<distro>/ at the repo root (gitignored, may be absent:
 # USER_FILES_GLOB uses a bracket glob like ubunt[u]/debia[n], so a missing one matches
@@ -192,7 +206,7 @@ RUN rm /tmp/user_files/LICENSE \
 
 USER ${USERID}
 WORKDIR /home/${USERID}
-CMD ["/usr/local/bin/start.sh"]
+CMD ["/usr/local/bin/sshd-start.sh"]
 
 # ---------------------------------------------------------------------------------------
 # Stage "vnc": TigerVNC server/viewer and noVNC, no desktop: the session is an xterm

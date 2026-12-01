@@ -35,6 +35,10 @@ directly if using an agent that doesn't auto-load them):
   how they work, traps, testing, open work.
 - `.agents/skills/add-agent-desktop/SKILL.md` — checklist for adding an agent desktop
   (`<desktop>-<agent>`).
+- `.agents/skills/add-user-sshd/SKILL.md` — running an SSH server (Dropbear; OpenSSH notes)
+  as the container user (port 2222, keys only, host key in the home, session environment,
+  sftp/scp) in a distro or layer, the `d_ssh`/`d_ssh_enroll` helpers, known_hosts traps,
+  and testing.
 - `.agents/skills/automating-chrome/SKILL.md` — driving Chrome/Canary/Chromium in instances
   (`d_chrome`, `d_devtools`, `d_chrome_mcp`), the `devtools` image, `cd4a/config.json`,
   `install_chrome_devtools`, and testing changes.
@@ -80,6 +84,26 @@ Under `container/` (build context is always the repo root):
 - `cli-installers/` — `install_claude`, `install_agy`, `install_opencode`, `install_codex`,
   `install_grok`, `install_t3code`: copied to `/usr/local/bin` in every `browser` stage; run by user into
   home volume, self-updating.
+- `sshd/` — the user's SSH server, Dropbear, in every distro's `base` stage (so every
+  stage, desktop, agent desktop and `devtools`). Packages in `base`'s list: Ubuntu/Debian
+  `dropbear-bin` + `openssh-sftp-server`; Fedora `dropbear` (requires systemd, ~24 MB on
+  `base`; `vnc` pulls it in anyway) + `openssh-server` (only for
+  `/usr/libexec/openssh/sftp-server`); Arch `dropbear` (+ `openssh`, already there).
+  `sshd-setup` (build time, every distro, after the packages; Arch passes
+  `/usr/lib/ssh/sftp-server`): reads Dropbear's compiled-in sftp-server path from the
+  binary and links the given one there if missing, checks `scp` (legacy `scp -O`) and that
+  no host keys are baked in, links `session-env.sh` as `/etc/profile.d/00-vnc-sshd-path.sh`,
+  starts dropbear once on a throwaway key. `sshd-start.sh` (`base`'s `CMD`, inherited:
+  strips ambient caps, makes the host key in
+  `~/.config/vnc-desktop/sshd/`, runs `dropbear -F -E -s -w -g -e -K 15 -p 2222` (keys
+  only, no root, the container's env passed on: `-e`, minus `VNC_PASSWORD`) in a restart
+  loop, then execs the untouched `start.sh`; without dropbear only `start.sh`). Dropbear
+  still sets its compiled-in `PATH` (Fedora's: `/usr/bin:/bin`), so `sshd-start.sh` passes
+  the container's as `VNC_SSH_PATH` with `BASH_ENV=…/session-env.sh`, which puts it back
+  once (`bash -c` and login shells) and unsets both;
+  `env.rc` (sourced last by the top-level `env.rc`: `d_ssh_distros`, `d_ssh=1` makes `d_run`
+  (wrapped via `eval`) publish <VNC port>+`d_ssh_offset` (1000) → 2222, `d_ssh`,
+  `d_ssh_enroll`). See `.agents/skills/add-user-sshd/SKILL.md`.
 - `vncserver-wrapper` — `/usr/local/bin/vncserver` in every `vnc` stage; foreground
   `Xtigervnc`/`Xvnc` + `xstartup`, sets `XDG_SESSION_TYPE=x11` etc., exits when either ends.
 - `vnc-wayland` — `/usr/local/bin/vnc-wayland` in `labwc` and `hyprland`; `start.sh` runs it
@@ -109,14 +133,15 @@ Under `container/` (build context is always the repo root):
 Top-level files:
 - `env.rc` — host/nested bash helpers (`d_0`, `d_pull`, `d_build`, `d_build_fresh`, `d_select`,
   `d_run_new`, `d_run`, `d_run_cmd`, `d_vnc`, `d_novnc`, `d_logs`, `d_commit`,
-  `d_commit_watch`, `d_uncommit`, `d_exec`, `d_rdp`, `d_all`, `d_screenshots`, `d_test`,
+  `d_commit_watch`, `d_uncommit`, `d_exec`, `d_rdp`, `d_ssh`, `d_ssh_enroll`, `d_all`, `d_screenshots`, `d_test`,
   `d_rm`). Maps `ubuntu`/`debian` → `deb/` and `devtools` → `chrome/` via `d_dirs`. Labels every built
   image with `org.opencontainers.image.description` from `d_desc_distros`/`d_descs` (**add
   new distros/targets there**).
 - `.containerignore` — allow-list for repo-root build context (`LICENSE`,
-  `container/{start.sh,nested-subids,vnc-pkg,vncserver-wrapper,vnc-wayland,cli-installers,chrome/install_chrome_devtools,opencode/setup-opencode.sh,codex/setup-chatgpt.sh,archlinux/neatvnc-rebuild}`,
+  `container/{start.sh,nested-subids,vnc-pkg,vncserver-wrapper,vnc-wayland,cli-installers,chrome/install_chrome_devtools,opencode/setup-opencode.sh,codex/setup-chatgpt.sh,archlinux/neatvnc-rebuild,sshd/{sshd-start.sh,sshd-setup,session-env.sh}}`,
   the `gnomewl/` scripts, the `labwc/` and `hyprland/` files, `user_files`). **Any new `COPY` source needs a `!` line here.**
-- `chrome/env.rc` — sourced by `env.rc`: `d_chrome`, `d_chrome_mcp`, `d_devtools`.
+- `chrome/env.rc` — sourced by `env.rc`: `d_chrome`, `d_chrome_mcp`, `d_devtools`;
+  `container/sshd/env.rc` after it.
 - `tests/` — `tests.sh` (nested podman), `test_env.sh` (stubbed-`podman` unit tests, run in
   `.github/workflows/ci.yml` with `shellcheck`), `screenshot.sh`, `lock.sh`,
   `wayvnc_pointer.sh` + `rfb_pointer.py` (`d_test` on wayvnc desktops: a second, login-free
@@ -143,7 +168,8 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
   `install_grok`, `install_t3code`) install at runtime into the home volume, not baked into images. Shared
   CLI tools (`fd`/`fd-find`, `fzf`, `zstd`, `inotify-tools` for `d_commit_watch`,
   `btrfs-progs` for Omarchy's btrfs rootfs, FreeRDP 3 `xfreerdp3` for `d_rdp`; Fedora's
-  `xfreerdp` gets an `xfreerdp3` symlink) live in `base`; `featherpad` in `lxqt`. Grok
+  `xfreerdp` gets an `xfreerdp3` symlink, Dropbear and an `sftp-server` for SSH) live in
+  `base`; `featherpad` in `lxqt`. Grok
   and T3 Code are CLI installers only (no agent desktops).
 - **Shared per-distro package caches** (NFS-shareable, not buildah cache mounts): host
   `$d_dir/apt-cache-<distro>/archives` (or `d_aptcaches[<distro>]`) mounted at
@@ -248,7 +274,8 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
   VNC / noVNC bases: ubuntu 6900/6080, debian 6950/6130, devtools
   7000/6180, archlinux 7050/6230, opencode 7150/6330, antigravity 7200/6380, fedora
   7350/6530, claude 7400/6580, codex 7500/6630 (7100/6280 reserved for omarchy). RDP: `d_rdp_ports0`
-  (`gnomewl` 7450+N → 3389), published by `d_run` only with `d_rdp=1`, on `d_bind`. Same distro/layer shares
+  (`gnomewl` 7450+N → 3389), published by `d_run` only with `d_rdp=1`, on `d_bind`. SSH (every distro and stage): VNC
+  port + `d_ssh_offset` (1000, so 7900–8549) → 2222, only with `d_ssh=1`, on `d_bind`. Same distro/layer shares
   ports across targets; `d_run_new`, `d_screenshots`, and `d_test` check `_d_port_used`.
 - **Nested podman**: `/etc/subuid`/`/etc/subgid` fit inside 0..65535 (`subgid` adds
   `<user>:0:1` so nested root can write shared apt cache `partial/`); `newuidmap`/`newgidmap`

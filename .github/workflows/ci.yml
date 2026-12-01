@@ -16,6 +16,8 @@ jobs:
           shellcheck -s bash \
             env.rc \
             chrome/env.rc \
+            container/sshd/env.rc \
+            container/sshd/sshd-start.sh \
             container/start.sh \
             container/vnc-pkg \
             container/vncserver-wrapper \
@@ -33,6 +35,7 @@ jobs:
             tests/wayvnc_pointer.sh
           shellcheck -s sh container/opencode/setup-opencode.sh
           shellcheck -s sh container/codex/setup-chatgpt.sh
+          shellcheck -s sh container/sshd/sshd-setup container/sshd/session-env.sh
 
       - name: Unit test env.rc and chrome/env.rc (stubbed podman)
         run: bash tests/test_env.sh

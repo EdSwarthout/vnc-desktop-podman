@@ -45,6 +45,7 @@ RUN grep -q '^\[main\]' /etc/dnf/dnf.conf \
 # gcc, gcc-c++, make: Debian's build-essential; bind-utils: dig, nslookup; hostname,
 # util-linux (setpriv, mountpoint): start.sh; netcat: OpenBSD's, as in Debian;
 # shadow-utils: newuidmap/newgidmap (Debian's uidmap); python3 has venv built in.
+# dropbear + openssh-server: the user's SSH server (see below).
 # keep list sorted
 RUN dnf -y upgrade && dnf -y install \
     ShellCheck \
@@ -56,6 +57,7 @@ RUN dnf -y upgrade && dnf -y install \
     catatonit \
     curl \
     diffutils \
+    dropbear \
     emacs-nox \
     fd-find \
     file \
@@ -83,6 +85,7 @@ RUN dnf -y upgrade && dnf -y install \
     nodejs \
     nodejs-npm \
     openssh-clients \
+    openssh-server \
     passt \
     patch \
     podman \
@@ -107,6 +110,18 @@ RUN dnf -y upgrade && dnf -y install \
 
 # Fedora's FreeRDP 3 client is xfreerdp; the other distros' (and env.rc's d_rdp) xfreerdp3
 RUN test -x /usr/bin/xfreerdp && ln -s /usr/bin/xfreerdp /usr/local/bin/xfreerdp3
+
+# The user's SSH server (../sshd): Dropbear as the container user on port 2222, keys only
+# (-s -w -g: no password logins, no root), its host key made in the home on first boot
+# (sshd-start.sh, the CMD); d_run publishes it with d_ssh=1. Fedora's dropbear requires
+# systemd (~24 MB here; vnc pulls it in anyway) and makes no host keys at install (its
+# dropbear-keygen.service would, never run here); openssh-server only for sftp-server
+# (/usr/libexec/openssh/sftp-server, Dropbear's compiled-in path; its sshd isn't used and
+# its keys would come from sshd-keygen units, never run). Legacy `scp -O`: openssh-clients.
+# sshd-setup checks all that, installs session-env.sh's PATH fix (Fedora's Dropbear PATH is
+# /usr/bin:/bin) and starts dropbear once.
+COPY --chmod=755 container/sshd/sshd-setup container/sshd/session-env.sh /usr/local/share/vnc-sshd/
+RUN /usr/local/share/vnc-sshd/sshd-setup
 
 # Non-root user with a fixed UID/GID; a user the base image ships with that UID makes way
 # (Fedora's has none; kept in step with deb/Containerfile). No general root: sudoers
@@ -185,8 +200,9 @@ RUN printf '%s\n' '#!/bin/sh' \
     && chmod 755 /usr/local/bin/vnc-pkg
 
 # start.sh: first-boot home setup and nested-subids; then the VNC session if the stage
-# has one, otherwise it just waits (use `podman exec -it <name> bash`).
-COPY --chmod=755 container/start.sh /usr/local/bin/start.sh
+# has one, otherwise it just waits (use `podman exec -it <name> bash`, or SSH).
+# sshd-start.sh, the CMD of every stage: the user's SSH server, then start.sh.
+COPY --chmod=755 container/start.sh container/sshd/sshd-start.sh /usr/local/bin/
 
 # Files for the home: user_files/fedora/ at the repo root (gitignored, may be absent:
 # the [a] in its COPY path is a glob, so a missing one matches nothing) is packed into
@@ -204,7 +220,7 @@ RUN rm /tmp/user_files/LICENSE \
 
 USER ${USERID}
 WORKDIR /home/${USERID}
-CMD ["/usr/local/bin/start.sh"]
+CMD ["/usr/local/bin/sshd-start.sh"]
 
 # ---------------------------------------------------------------------------------------
 # Stage "vnc": TigerVNC server/viewer and noVNC, no desktop: the session is an xterm

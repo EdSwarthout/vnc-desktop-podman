@@ -240,6 +240,94 @@ if grep -Fq -- '-p 127.0.0.1:7454:3389' <<< "$out1" && ! grep -q ':3389' <<< "$o
 else
     fail "d_run d_rdp" "got: $out1 / $out2 / $out3"
 fi
+# 4b. SSH server (container/sshd, Dropbear, from stage base up): d_run publishes 2222 only
+# with d_ssh=1, on d_bind, on the VNC port + d_ssh_offset (agents, Debian, Fedora and base
+# too), once after env.rc is sourced twice; not for a distro left out of d_ssh_distros
+for h in u26-lxqt-oc-7154 d13-gnome-6954 f45-lxqt-7354 u26-base-6904; do
+    mkdir -p "$tmp/rdp/$h/.config/tigervnc"; echo x > "$tmp/rdp/$h/.config/tigervnc/passwd"
+done
+out1=$(rdp_run "d_ssh=1 d_bind=127.0.0.1 d_target=xfce")
+out2=$(rdp_run "d_ssh=1 d_target=lxqt-oc")$(rdp_run "d_ssh=1 d_distro=debian d_target=gnome")$(rdp_run "d_ssh=1 d_target=base")$(rdp_run "d_ssh=1 d_distro=fedora d_target=lxqt")
+out3=$(run_env "container=; source '$repo/env.rc'; source '$repo/env.rc'; d_dir='$tmp/rdp'; d_select 4 >/dev/null; d_ssh=1 d_target=xfce d_run" 2>/dev/null | grep -F '[podman run ' || true)
+out4=$(rdp_run "d_target=xfce")$(run_env "container=; source '$repo/env.rc'; d_ssh_distros=(ubuntu); d_dir='$tmp/rdp'; d_select 4 >/dev/null; d_ssh=1 d_distro=fedora d_target=lxqt d_run" 2>/dev/null | grep -F '[podman run ' || true)
+if grep -Fq -- '-p 127.0.0.1:7904:2222' <<< "$out1" && grep -Fq -- '-p 8154:2222' <<< "$out2" \
+   && grep -Fq -- '-p 7954:2222' <<< "$out2" && grep -Fq -- '-p 7904:2222 --replace --name u26-base-6904' <<< "$out2" \
+   && grep -Fq -- '-p 8354:2222' <<< "$out2" \
+   && [ "$(grep -o ':2222' <<< "$out3" | wc -l)" = 1 ] && ! grep -q ':2222' <<< "$out4" \
+   && [ "$(grep -o 'podman run' <<< "$out4" | wc -l)" = 2 ]; then
+    pass "d_run publishes SSH 2222 on VNC port + 1000 only with d_ssh=1 (Ubuntu, Debian, Fedora, base up), not for other distros"
+else
+    fail "d_run d_ssh" "got: $out1 / $out2 / $out3 / $out4"
+fi
+# 4c. d_ssh_enroll: pipes the default ~/.ssh/id_*.pub into d_exec -i, drops the instance's
+# [127.0.0.1]:<SSH port> and [<hostname>]:<SSH port> known_hosts entries only (real keys:
+# ssh-keygen -R keeps lines it can't parse; -f: its default is the passwd home, not the
+# test's HOME); refuses a non-key and a distro left out of d_ssh_distros; works on stage
+# base and Fedora
+ssh-keygen -q -t ed25519 -N '' -C tester@box -f "$tmp/enroll" && ekey=$(<"$tmp/enroll.pub")
+ssh-keygen -q -t ed25519 -N '' -f "$tmp/hostold" && hold=$(cut -d' ' -f1,2 "$tmp/hostold.pub")
+ssh-keygen -q -t ed25519 -N '' -f "$tmp/hostold2" && hold2=$(cut -d' ' -f1,2 "$tmp/hostold2.pub")
+ssh-keygen -q -t ed25519 -N '' -f "$tmp/hostkeep" && hkeep=$(cut -d' ' -f1,2 "$tmp/hostkeep.pub")
+hn=$(hostname)
+out=$(run_env "container=; source '$repo/env.rc'
+    mkdir -p ~/.ssh; echo '$ekey' > ~/.ssh/id_ed25519.pub
+    printf '%s\\n' '[127.0.0.1]:7903 $hold' '[$hn]:7903 $hold2' '[127.0.0.1]:7902 $hkeep' > ~/.ssh/known_hosts
+    podman() { echo \"[podman \$*]\"; [ \"\$1\" != exec ] || sed 's/^/stdin: /'; }
+    d_target=gnome; d_select 3 >/dev/null; d_ssh_enroll; echo known:; cat ~/.ssh/known_hosts
+    d_ssh_enroll 'not a key' && echo bad-accepted
+    d_target=base d_ssh_enroll '$ekey' >/dev/null && echo base-ok
+    d_distro=fedora d_target=lxqt d_ssh_enroll '$ekey' >/dev/null && echo fedora-ok
+    d_ssh_distros=(ubuntu); d_distro=fedora d_target=lxqt d_ssh_enroll '$ekey' && echo fedora-accepted; true" 2>&1)
+if grep -Fq '[podman exec -i u26-gnome-6903 setpriv --inh-caps=-all --ambient-caps=-all sh -c umask 077;' <<< "$out" \
+   && grep -Fxq "stdin: $ekey" <<< "$out" \
+   && grep -Fq "ssh-keygen -f $tmp/home/.ssh/known_hosts -R [127.0.0.1]:7903" <<< "$out" \
+   && grep -Fq "ssh-keygen -f $tmp/home/.ssh/known_hosts -R [$hn]:7903" <<< "$out" \
+   && grep -Fq "[127.0.0.1]:7902 $hkeep" <<< "$out" && ! grep -Fq "$hold" <<< "$out" \
+   && ! grep -Fq "$hold2" <<< "$out" \
+   && grep -Fq 'not one OpenSSH public key line' <<< "$out" \
+   && grep -Fq 'fedora lxqt has no SSH server' <<< "$out" && grep -Fxq 'base-ok' <<< "$out" \
+   && grep -Fxq 'fedora-ok' <<< "$out" \
+   && ! grep -q accepted <<< "$out"; then
+    pass "d_ssh_enroll authorizes the default key and drops the instance's known_hosts entry"
+else
+    fail "d_ssh_enroll" "got: $out"
+fi
+# 4d. d_ssh runs ssh only when the instance publishes 2222 on its SSH port (podman port);
+# started without d_ssh=1 (or on another port) it says to run d_ssh=1 d_run instead, and
+# d_ssh_enroll still enrolls but says so too
+out=$(run_env "container=; source '$repo/env.rc'
+    ssh() { echo \"[ssh \$*]\"; }
+    podman() { [ \"\$1\" != port ] || { [ -z \"\${STUB_PORT:-}\" ] || printf '0.0.0.0:%s\\n[::]:%s\\n' \"\$STUB_PORT\" \"\$STUB_PORT\"; return 0; }; cat >/dev/null; }
+    d_target=xfce; d_select 2 >/dev/null
+    echo A; STUB_PORT=7902 d_ssh -v
+    echo B; d_ssh -v || true
+    echo C; STUB_PORT=7999 d_ssh -v || true
+    echo D; d_ssh_enroll '$ekey' >/dev/null; true" 2>&1)
+a=$(sed -n '/^A$/,/^B$/p' <<< "$out"); b=$(sed -n '/^B$/,/^C$/p' <<< "$out")
+c=$(sed -n '/^C$/,/^D$/p' <<< "$out"); d=$(sed -n '/^D$/,$p' <<< "$out")
+if grep -Fq '[ssh -p 7902 tester@127.0.0.1 -v]' <<< "$a" \
+   && grep -Fq "u26-xfce-6902 doesn't publish SSH" <<< "$b" && grep -Fq 'd_ssh=1 d_run' <<< "$b" && ! grep -q '\[ssh ' <<< "$b" \
+   && grep -Fq 'publishes SSH on 0.0.0.0:7999, not port 7902' <<< "$c" && ! grep -q '\[ssh ' <<< "$c" \
+   && grep -Fq "d_ssh_enroll: u26-xfce-6902 doesn't publish SSH" <<< "$d"; then
+    pass "d_ssh refuses an instance that doesn't publish its SSH port, and says to d_ssh=1 d_run"
+else
+    fail "d_ssh unpublished" "got: $out"
+fi
+# 4e. d_ssh_enroll's default key is the one ssh would offer: a Host * IdentityFile (%d or ~)
+# with IdentitiesOnly in ~/.ssh/config wins over ~/.ssh/id_ed25519.pub (real ssh -G; the
+# test's HOME, through -F)
+ssh-keygen -q -t ed25519 -N '' -C shared@box -f "$tmp/shared" && skey=$(<"$tmp/shared.pub")
+out=$(run_env "container=; source '$repo/env.rc'
+    mkdir -p ~/.ssh; echo '$ekey' > ~/.ssh/id_ed25519.pub; echo '$skey' > ~/.ssh/id_shared.pub
+    printf 'Host *\n  IdentityFile %%d/.ssh/id_missing\n  IdentityFile ~/.ssh/id_shared\n  IdentitiesOnly yes\n' > ~/.ssh/config
+    podman() { [ \"\$1\" != exec ] || sed 's/^/stdin: /'; }
+    d_target=gnome; d_select 3 >/dev/null; d_ssh_enroll; true" 2>&1)
+if grep -Fxq "stdin: $skey" <<< "$out" && ! grep -Fq "stdin: $ekey" <<< "$out" \
+   && grep -Fq "d_ssh_enroll: $tmp/home/.ssh/id_shared.pub (the first key ssh offers port 7903)" <<< "$out"; then
+    pass "d_ssh_enroll enrolls the key ssh would offer (~/.ssh/config IdentityFile)"
+else
+    fail "d_ssh_enroll ssh config" "got: $out"
+fi
 mkdir -p "$tmp/rdp/u26-gnomewl-6904/.config/vnc-desktop"
 printf 'Rdp-S3cret' > "$tmp/rdp/u26-gnomewl-6904/.config/vnc-desktop/rdp-pass"
 out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/rdp'; d_target=gnomewl

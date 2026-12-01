@@ -1,0 +1,43 @@
+#!/bin/sh
+# Build time, as root, in every distro's base stage after its packages (dropbear, an
+# sftp-server, scp): fits the image to sshd-start.sh and checks it, the same for every
+# distro. Installed with session-env.sh in /usr/local/share/vnc-sshd/.
+# Usage: sshd-setup [SFTP-SERVER]
+#   SFTP-SERVER: the distro's sftp-server, linked at Dropbear's compiled-in path when
+#   nothing is there (Arch's openssh has it in /usr/lib/ssh/).
+set -eu
+
+dropbear=$(command -v dropbear) || { echo "sshd-setup: no dropbear" >&2; exit 1; }
+
+# sftp, and OpenSSH 9+'s scp (which uses it), run Dropbear's compiled-in sftp-server path
+# (SFTPSERVER_PATH, which differs per distro): read it from the binary.
+sftp=$(grep -aoE '/usr/[a-z0-9/]*sftp-server' "$dropbear" | head -n 1)
+[ -n "$sftp" ] || { echo "sshd-setup: no sftp-server path in $dropbear" >&2; exit 1; }
+if [ ! -x "$sftp" ] && [ -n "${1:-}" ]; then
+    mkdir -p "${sftp%/*}"
+    ln -s "$1" "$sftp"
+fi
+[ -x "$sftp" ] || { echo "sshd-setup: no sftp-server at $sftp" >&2; exit 1; }
+
+# Legacy `scp -O` runs `scp -t` on the server: OpenSSH's client scp.
+command -v scp >/dev/null || { echo "sshd-setup: no scp" >&2; exit 1; }
+
+# No host keys in the image (every instance makes its own in its home on first boot).
+for k in /etc/dropbear/*_host_key /etc/ssh/ssh_host_*_key; do
+    [ ! -e "$k" ] || { echo "sshd-setup: $k is in the image" >&2; exit 1; }
+done
+
+# Login shells of SSH sessions put back the container's PATH (see session-env.sh); first
+# in profile.d, so the others' additions build on it.
+ln -sf /usr/local/share/vnc-sshd/session-env.sh /etc/profile.d/00-vnc-sshd-path.sh
+
+# dropbear starts with sshd-start.sh's options on a throwaway key: timeout's 124 means it
+# stayed up.
+d=$(mktemp -d)
+dropbearkey -t ed25519 -f "$d/k" >/dev/null 2>&1
+rc=0
+timeout 2 "$dropbear" -F -E -s -w -g -e -K 15 -p 127.0.0.1:2222 -r "$d/k" || rc=$?
+rm -rf "$d"
+[ "$rc" = 124 ] || { echo "sshd-setup: dropbear exited ($rc)" >&2; exit 1; }
+
+echo "sshd-setup: $("$dropbear" -V 2>&1 | head -n 1), sftp-server $sftp"

@@ -20,6 +20,9 @@
 !container/nested-subids
 !container/opencode/setup-opencode.sh
 !container/codex/setup-chatgpt.sh
+!container/sshd/session-env.sh
+!container/sshd/sshd-setup
+!container/sshd/sshd-start.sh
 !container/start.sh
 !container/vnc-pkg
 !container/vnc-wayland
