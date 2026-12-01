@@ -34,13 +34,6 @@ Each desktop as it first comes up: a new home dir, nothing opened, 1440x900
 A foot terminal on a plain background; the menu (Terminal, Google Chrome, Exit) is a
 right-click on the background. Taken with `grim`.
 ![labwc stage](ubuntu/labwc.png)
-On Arch Linux the same, with Chromium in the menu:
-![Arch Linux labwc stage](archlinux/labwc.png)
-
-## `hyprland`: Hyprland (Wayland, nested in labwc, GPU render node; Arch)
-Two foot terminals tiled (Super+Return twice, through TigerVNC); `d_dri_render=auto`.
-Taken with `grim`.
-![Arch Linux hyprland stage](archlinux/hyprland.png)
 
 ## `gnomewl`: GNOME Shell 50 (Wayland, over RDP in VNC)
 It starts in the Activities overview, as GNOME does; the orange indicator top right is
@@ -82,6 +75,16 @@ window was moved next to the xterm with `xdotool` for the picture.
 ## `openbox`: Openbox
 One xterm; the menu (Terminal, Chromium, window list, Exit) is a right-click on the background.
 ![Arch Linux openbox stage](archlinux/openbox.png)
+
+## `labwc`: labwc (Wayland, over wayvnc)
+A foot terminal on a plain background; the menu (Terminal, Chromium, Exit) is a
+right-click on the background. Taken with `grim`.
+![Arch Linux labwc stage](archlinux/labwc.png)
+
+## `hyprland`: Hyprland (Wayland, nested in labwc, GPU render node)
+Two foot terminals tiled (Super+Return twice, through TigerVNC); `d_dri_render=auto`.
+Taken with `grim`.
+![Arch Linux hyprland stage](archlinux/hyprland.png)
 
 # Google Antigravity
 

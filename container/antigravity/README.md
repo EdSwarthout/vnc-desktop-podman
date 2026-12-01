@@ -21,16 +21,19 @@ d_distro=fedora d_target=lxqt-agy d_run    # Fedora's: f45-lxqt-agy-7201, same p
 ```
 
 On Ubuntu it also comes on GNOME Flashback: `d_target=gnome-antigravity` (or `gnome-agy`,
-built on `vnc-desktop-ubuntu:gnome-2604`, instances `u26-gnome-agy-<VNC port>`).
+built on `vnc-desktop-ubuntu:gnome-2604`, instances `u26-gnome-agy-<VNC port>`). A
+multi-arch prebuilt image of `gnome-antigravity` is published to GHCR
+(`d_target=gnome-antigravity d_pull`; see
+[Prebuilt images (GHCR)](../../docs/README.md#prebuilt-images-ghcr)).
 It has the same ports as `lxqt-antigravity`, so run the two on different numbers.
 
 Keep `d_target=lxqt-agy` (or `lxqt-antigravity` / `gnome-agy` / `gnome-antigravity`) on
 each line (or set it in your shell or `.env`): the instance's name, home and ports follow it.
 
-| Distro | Container name and home under `$d_dir` | VNC    | noVNC  |
-|--------|----------------------------------------|--------|--------|
-| ubuntu | `u26-lxqt-agy-<VNC port>` | 7200+N | 6380+N |
-| fedora | `f45-lxqt-agy-<VNC port>` | 7200+N | 6380+N |
+| Distro | Target | Container name and home under `$d_dir` | VNC | noVNC |
+|--------|--------|----------------------------------------|-----|-------|
+| ubuntu | `lxqt-antigravity`, `gnome-antigravity` | `u26-<desktop>-agy-<VNC port>` | 7200+N | 6380+N |
+| fedora | `lxqt-antigravity` | `f45-lxqt-agy-<VNC port>` | 7200+N | 6380+N |
 
 Nested (from inside an instance) it prefixes the parent's VNC port: `<parent port>-<that name>`.
 
@@ -42,8 +45,8 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
   - `--no-sandbox`: Chromium's sandbox needs user namespaces or a setuid helper, and
     neither works in a rootless container (the same as Chrome's wrapper).
   - `--password-store=basic`: secrets such as the Google sign-in are stored in a file
-    under `~/.config`, not a keyring. LXQt has no keyring daemon, and the user has no
-    password to unlock one.
+    under `~/.config`, not a keyring (LXQt has no keyring daemon, and the container user
+    has no password to unlock one on GNOME either).
 
   Sign-in opens Google Chrome in the instance.
 - **`install_agy`**: installs the Antigravity CLI with Google's installer
@@ -60,14 +63,15 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
   ```
   Examples are in the repository's `examples/`, and a skill for coding agents in
   `skills/google-antigravity-sdk` (not part of the wheel: copy it to
-  `~/.claude/skills` if you want it). The venv and `uv` (`/opt/uv/bin`) belong to
+  `~/.claude/skills` or `~/.agents/skills` if you want it). The venv and `uv` (`/opt/uv/bin`) belong to
   the user, so `uv pip install -U google-antigravity` or other packages need no root;
   they are lost when the instance is replaced (the venv is in the image, not the home).
 
 ## Updating
 
 - **App**: the image has the newest release at build time. Its own updater can't
-  write to `/opt`: rebuild with `d_target=lxqt-antigravity d_build_fresh`.
+  write to `/opt`: rebuild with `d_target=lxqt-antigravity d_build_fresh` (or
+  `gnome-antigravity`).
   To pin a version: `d_target=lxqt-antigravity d_build --build-arg
   ANTIGRAVITY_VERSION=2.34.0` (a version from
   `https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/releases`),
@@ -75,5 +79,13 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
 - **CLI**: updates itself in `~/.local/bin`.
 - **SDK**: `uv pip install -U google-antigravity` for this instance, or rebuild;
   `--build-arg ANTIGRAVITY_SDK_VERSION=…` pins it.
+
+## Starting it from a script
+
+Launch the desktop app with the session's D-Bus and display environment:
+
+```bash
+d_target=lxqt-agy d_exec -s -d antigravity
+```
 
 The Antigravity IDE (the standalone VS Code-based editor) is not included.

@@ -10,7 +10,7 @@ description: >-
 
 Inside an instance you are non-root (sudoers allows only `nested-subids ""` and
 `vnc-pkg`), and images ship without package lists. When `$container` is set, `env.rc`
-automatically targets nested podman (`~/Containers/<parent>_<name>`,
+automatically targets nested podman (`~/Containers/<parent_port>-<short_distro>-<short_target>-<port>`,
 `/var/cache/apt-<distro>` cache mounts, no `--hostname`, copies parent's VNC password when
 `$VNC_PASSWORD` is unset).
 
@@ -19,9 +19,11 @@ Always run these after editing shell scripts or `env.rc`:
 ```bash
 shellcheck -s bash env.rc chrome/env.rc container/start.sh container/vnc-pkg \
     container/vncserver-wrapper container/nested-subids container/cli-installers/* \
-    container/vnc-wayland container/chrome/install_chrome_devtools container/gnomewl/vnc-session container/hyprland/vnc-session \
-    tests/tests.sh tests/screenshot.sh tests/lock.sh tests/test_env.sh tests/wayvnc_pointer.sh
-shellcheck -s sh container/opencode/setup-opencode.sh
+    container/vnc-wayland container/archlinux/neatvnc-rebuild \
+    container/chrome/install_chrome_devtools container/gnomewl/vnc-session \
+    container/hyprland/vnc-session tests/tests.sh tests/screenshot.sh tests/lock.sh \
+    tests/test_env.sh tests/wayvnc_pointer.sh
+shellcheck -s sh container/opencode/setup-opencode.sh container/codex/setup-chatgpt.sh
 bash tests/test_env.sh
 ```
 
@@ -37,9 +39,11 @@ d_distro=ubuntu d_test_keep=1 d_test 1 lxqt # leaves container running afterward
   warnings.
 - `d_test` verifies: build, startup, `tests/tests.sh` (nested podman), no `VNC_PASSWORD`
   in `podman inspect` or `/proc/*/environ`, `sudo -n true` refused, shared apt caches
-  mounted, noVNC on `127.0.0.1` and `[::1]` and over HTTPS, headless Chrome/Chromium
-  render, screenshot, `tests/lock.sh`, session logout stopping the container, and
-  `podman start` recovery.
+  mounted, noVNC on `127.0.0.1` and `[::1]` and over HTTPS, VNC server RFB handshake
+  survival (including Apple DH), wayvnc pointer updates (`tests/wayvnc_pointer.sh`), GPU
+  render node open when `d_dri_render` is set, headless Chrome/Chromium render,
+  screenshot, `tests/lock.sh`, session logout stopping the container, and `podman start`
+  recovery.
 
 ## 3. Manual / interactive nested debugging
 ```bash

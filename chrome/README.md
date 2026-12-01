@@ -4,7 +4,7 @@ How to drive the Chrome of an instance from outside it: from the host, or from a
 parent instance for a nested one (`u26-lxqt-6908` →
 `6908-u26-lxqt-6901`). The helpers are in
 [`env.rc`](env.rc) here, which the top-level `env.rc` sources. They work with every
-image from `browser` on; the [image](#the-browser-image) built from the
+image from `browser` on; the [`devtools` image](#the-devtools-image) built from the
 [`container/chrome/Containerfile`](../container/chrome/Containerfile) adds Chrome Canary and the tools.
 
 ## Helpers
@@ -23,7 +23,7 @@ image from `browser` on; the [image](#the-browser-image) built from the
 - **`d_devtools COMMAND [ARGS...]`** is Chrome DevTools from the shell, on that
   browser: the `chrome-devtools` CLI of [Chrome DevTools for
   agents](https://developer.chrome.com/docs/devtools/agents/get-started), run in the
-  instance (browser image only). Its commands are the MCP server's tools. It starts
+  instance (`devtools` image only). Its commands are the MCP server's tools. It starts
   the CLI's daemon when needed; `d_devtools stop` ends it.
 - **`d_test`** (top-level `env.rc`) checks "Chrome renders a page (headless)" for
   every image from `browser` on.
@@ -34,7 +34,7 @@ d_chrome https://example.com
 d_exec curl -s http://127.0.0.1:9222/json/list      # the open pages, as JSON
 d_chrome_mcp                                        # prints: claude mcp add chrome-u26-lxqt-6901 -- podman exec -i u26-lxqt-6901 …
 
-# with the browser image (d_target=devtools):
+# with the devtools image (d_target=devtools):
 d_devtools list_pages
 d_devtools navigate_page 1 --url https://example.com
 d_devtools take_snapshot 1                          # the page as an accessibility tree, with element uids
@@ -55,7 +55,7 @@ write files; the default is only the temp directory). Add your own with
 `--userDataDir`), the default `--browserUrl` is omitted automatically so they do not
 conflict, e.g. `d_devtools_opts=(--autoConnect)` or `d_devtools_opts=(--channel=canary)`.
 
-## The browser image
+## The `devtools` image
 
 `d_target=devtools` selects [`container/chrome/Containerfile`](../container/chrome/Containerfile): Ubuntu's `gnome`
 stage (GNOME Flashback desktop, stable Chrome, TigerVNC/noVNC, nested podman, the CLI
@@ -171,15 +171,15 @@ Node.js (`playwright-core`), and `playwright-mcp` examples in the `devtools` con
 | Option | How it reaches Chrome | Needs | Verdict |
 |---|---|---|---|
 | **MCP server in the instance**: `podman exec -i <instance> chrome-devtools-mcp --browserUrl http://127.0.0.1:9222` (or `--autoConnect`, or `playwright-mcp --cdp-endpoint …`), registered with Claude Code | stdio through `podman exec`; no port | `d_chrome` (or `chrome://inspect/#remote-debugging` for `--autoConnect`); the `devtools` image, or an npm download into the instance's home at each start | Recommended for interactive use (navigate, click, read DOM, console and network, page screenshots, Lighthouse, performance traces). |
-| **Script in the instance**: `d_exec node script.js` with `puppeteer-core` or `playwright-core` attached to the port | same | `d_chrome`; the browser image, or `npm install` of one package in the instance's home (no root needed) | For repeatable checks that need interaction. |
+| **Script in the instance**: `d_exec node script.js` with `puppeteer-core` or `playwright-core` attached to the port | same | `d_chrome`; the `devtools` image, or `npm install` of one package in the instance's home (no root needed) | For repeatable checks that need interaction. |
 | **Headless one-shots**: `google-chrome --headless --dump-dom URL`, `--screenshot=FILE URL` | `d_exec` | nothing | In `d_test`. No dependencies, no interaction, not the visible browser. |
 | **Client outside, over a published port** | an extra `-p` in `d_run` plus a relay in the instance (Chrome won't listen on other addresses) | changing `d_run`, recreating instances | Skip: more moving parts, and browser control on a port. |
 | **`xdotool` + screenshots** (`tests/screenshot.sh`) | `d_exec` | nothing (stage `vnc` has `xdotool`) | For what's outside the page: dialogs, the browser's own UI, other apps. Blind: coordinates and timing, no DOM. |
 | **Claude in Chrome extension** in the instance | the extension's own channel | installing and signing in the extension in that profile | For a long-lived instance used as a personal browser; not for throwaway ones. |
 | **Selenium / chromedriver** | `d_exec` | a `chromedriver` matching Chrome's version | Skip: nothing the script option doesn't do with less setup. |
 
-The other images need no change for the first three: Chrome, Node 22 and npm are
-already there (`nodejs` and `npm` are in `base`); the browser image only saves the
+The other images need no change for the first three: Chrome, Node and npm are
+already there (`nodejs` and `npm` are in `base`); the `devtools` image only saves the
 downloads.
 
 ## What has been tried (2026-11-29, nested in an Ubuntu instance)

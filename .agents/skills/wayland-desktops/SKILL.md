@@ -12,19 +12,19 @@ description: >-
 
 # Wayland desktops
 
-Wayland compositors can't be a session on the TigerVNC X server, so the two Wayland
-desktops use two different patterns.
+Wayland compositors can't be a session on the TigerVNC X server, so the three Wayland
+desktops use two patterns (wlroots + wayvnc, or headless GNOME Shell + RDP-in-VNC bridge).
 
-| | `labwc` | `gnomewl` |
-|---|---|---|
-| Files | `container/labwc/Containerfile`, `container/vnc-wayland` | `container/gnomewl/{Containerfile,vnc-session,mock-logind.py,mock-session-manager.py,grd-set-credentials}` |
-| Compositor | labwc, `WLR_BACKENDS=headless`, `WLR_RENDERER=pixman` | `gnome-shell --headless --wayland --virtual-monitor $VNC_RESOLUTION` |
-| VNC server | **wayvnc** on 5901 (no Xvnc) | Xvnc `:1` as everywhere; a full-screen `xfreerdp3` on it shows the Shell via RDP |
-| Started by | `start.sh` runs `vnc-wayland` instead of `vncserver` when `/usr/local/bin/vnc-wayland` exists | `xstartup` → `dbus-launch` → `vnc-session`, like the X desktops |
-| Login | user name + password (RA2 / Apple DH) | VNC password as usual; RDP: user + `~/.config/vnc-desktop/rdp-pass` |
-| Screenshot | `grim` | `scrot` on `:1` |
-| `lock.sh` mode | Wayland (`foot` + `wtype`) | bridge (xterm on Xwayland, keys via xdotool on `VNC_DISPLAY`) |
-| Idle cost | small | ~1.3 GB RSS, ~370 threads |
+| | `labwc` | `hyprland` | `gnomewl` |
+|---|---|---|---|
+| Files | `container/labwc/Containerfile`, `container/vnc-wayland` | `container/hyprland/{Containerfile,vnc-session,hyprland.lua,labwc-rc.xml}`, `container/vnc-wayland` | `container/gnomewl/{Containerfile,vnc-session,mock-logind.py,mock-session-manager.py,grd-set-credentials}` |
+| Compositor | labwc, `WLR_BACKENDS=headless`, `WLR_RENDERER=pixman` (or `gles2` with GPU) | Hyprland nested in headless labwc (**GPU render node only**, `d_dri_render`) | `gnome-shell --headless --wayland --virtual-monitor $VNC_RESOLUTION` |
+| VNC server | **wayvnc** on 5901 (no Xvnc) | **wayvnc** on 5901 (`VNC_WAYLAND_SERVE=wayland-1:WAYLAND-1`) | Xvnc `:1` as everywhere; a full-screen `xfreerdp3` on it shows the Shell via RDP |
+| Started by | `start.sh` runs `vnc-wayland` instead of `vncserver` when `/usr/local/bin/vnc-wayland` exists | same (`vnc-wayland`) | `xstartup` → `dbus-launch` → `vnc-session`, like the X desktops |
+| Login | user name + password (RA2 / Apple DH) | user name + password (RA2 / Apple DH) | VNC password as usual; RDP: user + `~/.config/vnc-desktop/rdp-pass` |
+| Screenshot | `grim` | `grim` | `scrot` on `:1` |
+| `lock.sh` mode | Wayland (`foot` + `wtype`) | Wayland (`foot` + `wtype`) | bridge (xterm on Xwayland, keys via xdotool on `VNC_DISPLAY`) |
+| Idle cost | small | small (GPU) | ~1.3 GB RSS, ~370 threads |
 
 Both on Ubuntu 26.04, `labwc` also on Arch (amd64); `d_test` passes on amd64 (nested) and
 arm64 (DGX Spark, top-level; Ubuntu); `hyprland` (Arch) passes top-level on hwd23 with

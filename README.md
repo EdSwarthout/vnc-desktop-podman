@@ -64,7 +64,7 @@ themselves, so they are not tied to an image rebuild.
 
 ## Safe by default
 
-- **No root anywhere.** Podman is rootless, and the container user has no `sudo`.
+- **No general root.** Podman is rootless, and the container user has no general `sudo`.
   The only commands it may run as root are a boot-time sub-ID fixer and `vnc-pkg`.
 - **`vnc-pkg install|remove|upgrade`** works with apt, dnf and pacman. It accepts
   only strictly validated repository package names (no flags, files or URLs).
@@ -88,16 +88,31 @@ so rebuilds are fast and each package is downloaded only once on your network.
 
 Needs a Linux host (amd64 or arm64) with rootless podman.
 
+**Build locally** (Ubuntu 26.04 LXQt):
+
 ```bash
 printf 'export VNC_PASSWORD=yourpass\n' > .env && chmod 600 .env
-source env.rc          # load the d_* helpers
-d_0 && d_build         # pull Ubuntu 26.04, build the LXQt desktop
-d_select 1; d_run      # start instance u26-lxqt-6901
-d_novnc                # open it in your browser
+source env.rc                              # load the d_* helpers
+mkdir -p "$d_dir/apt-cache-ubuntu/archives"
+d_0 && d_build                             # pull Ubuntu 26.04, build the LXQt desktop
+d_select 1; d_run                          # start instance u26-lxqt-6901
+d_novnc                                    # open it in your browser
 ```
 
-See [One-time setup](docs/README.md#one-time-setup) for the data directory, shared
-package caches and other settings.
+**Or pull a prebuilt GNOME agent desktop from GHCR** (no local build):
+
+```bash
+printf 'export VNC_PASSWORD=yourpass\n' > .env && chmod 600 .env
+source env.rc
+d_target=gnome-opencode d_pull             # also: gnome-antigravity, gnome-claude, gnome-codex
+d_select 1; d_target=gnome-opencode d_run  # start instance u26-gnome-oc-7151
+d_target=gnome-opencode d_novnc            # open it in your browser
+```
+
+Prebuilt images use container user `ed` (`1001:1001`); see
+[Prebuilt images (GHCR)](docs/README.md#prebuilt-images-ghcr) if your host UID/GID
+differs, and [One-time setup](docs/README.md#one-time-setup) for the data directory,
+shared package caches and other settings.
 
 VNC traffic is unencrypted, so use it on a trusted LAN, or bind to localhost and use
 an SSH tunnel. For why the project exists, see

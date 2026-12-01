@@ -49,22 +49,26 @@ Agent desktops are Layer 3 images built on top of a distro's desktop stage
    - End the stage with `USER ${USERID}`.
 
 3. **Wire into `env.rc`:**
-   - Add `<agent>` to `d_agents`.
+   - Add `<agent>` to `d_agents`, and add its short abbreviation to `d_agent_abbrs` and
+     `d_agent_fulls` (used for instance names and short `d_target` forms).
    - Allocate a dedicated VNC / noVNC port base pair in `d_vnc_ports0` and `d_novnc_ports0`
      (unused 50-port block; avoid 7100/6280 used by `omarchy`). Ports belong to the agent
      layer (shared across desktops and distros for that agent).
    - Add `<desktop>-<agent>` entries to `d_targets_<distro>` and update the `d_target`
      comment.
    - Add `<agent>` description to `d_descs` (`_d_desc` combines `<agent>; <desktop>`).
+   - If publishing prebuilt multi-arch images to GHCR, wire the Ubuntu `gnome-<agent>`
+     target into `.github/workflows/release-images.yml`.
 
 4. **Update documentation:**
-   - Create/update `container/<agent>/README.md` covering build/run commands, ports table,
-     what's included, sandbox/keyring tradeoffs, updating (`d_build_fresh` / `--no-cache`),
-     and starting from scripts (`d_exec -s -d`).
+   - Create/update `container/<agent>/README.md` covering build/run commands, GHCR `d_pull`
+     (if published), targets/ports table, what's included, sandbox/keyring tradeoffs,
+     updating (`d_build_fresh` / `--no-cache`), and starting from scripts (`d_exec -s -d`).
    - Update the user guide `docs/README.md`: intro, file table, Images table, Agent desktops table,
-     `d_all` list, and Day-to-day section.
-   - Update the overview `README.md`: the "Agent desktops, ready to go" list.
-   - Update `AGENTS.md`: intro and `container/` summary.
+     Prebuilt images (if published), `d_all` list, and Day-to-day section.
+   - Update the overview `README.md` ("Agent desktops, ready to go" list) and
+     `docs/Advantages-article.md`.
+   - Update `AGENTS.md`: intro, `container/` summary, Architectures, and Port & instance scheme.
 
 ## Validation
 - `shellcheck` passes on all scripts and `bash tests/test_env.sh` passes.

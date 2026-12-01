@@ -21,11 +21,13 @@ browser profile and tools installed there survive rebuilds.
 
 Overview: [the project README](../README.md). Why use it: [A full Linux desktop for your AI agent, in a rootless container](Advantages-article.md).
 
+**Contents:** [Requirements](#requirements) · [One-time setup](#one-time-setup) · [Images](#images) ([Desktops](#desktops), [Wayland](#wayland-desktops), [Agent desktops](#agent-desktops), [Prebuilt images](#prebuilt-images-ghcr), [Distros](#distros), [CLI installers](#cli-installers)) · [Run an instance](#run-an-instance) · [Connect](#connect-to-the-desktop) ([mkcert](#trusted-novnc-certificate-mkcert)) · [Inside the container](#inside-the-container) · [Day-to-day](#day-to-day) · [Quick reference](#quick-reference)
+
 | File            | Purpose                                                       |
 |-----------------|---------------------------------------------------------------|
 | `container/`    | What the images are built from (you normally don't touch it): |
 | `container/deb/`, `fedora/`, `archlinux/` | `Containerfile` with the distro's stages `base` → `vnc` → `browser` (`deb/` is shared by Ubuntu and Debian; see [Images](#images)) |
-| `container/xfce/`, `lxqt/`, `gnome/`, `kde/`, `mate/`, `cinnamon/`, `openbox/`, `labwc/`, `gnomewl/`, `hyprland/` | Desktops: a `Containerfile` with one stage per distro that has the desktop, built on that distro's `browser` (`gnomewl/` and `hyprland/` also have their session scripts and configs) |
+| `container/xfce/`, `lxqt/`, `gnome/`, `kde/`, `mate/`, `cinnamon/`, `openbox/`, `labwc/`, `gnomewl/`, `hyprland/` | Desktops: a `Containerfile` with one stage per distro that has the desktop, built on that distro's `browser` (`labwc/`, `gnomewl/`, and `hyprland/` also have their session scripts, configs, or hooks) |
 | `container/opencode/`, `antigravity/`, `claude/`, `codex/` | [Agent desktops](#agent-desktops): a `Containerfile` with one stage per distro, built on a desktop, and a README |
 | `container/chrome/` | `devtools`: a `Containerfile` and `install_chrome_devtools`, Ubuntu's `gnome` + Chrome Canary and browser tools |
 | `container/cli-installers/` | `install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`, in every `browser` stage (see [CLI installers](#cli-installers)) |
@@ -35,10 +37,10 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `container/vnc-wayland` | `/usr/local/bin/vnc-wayland` in `labwc` and `hyprland`: runs the compositor and `wayvnc` in the foreground, in place of `vncserver` |
 | `container/nested-subids` | Fits nested podman's sub-IDs to the container at boot (all images) |
 | `user_files/<distro>/` | Your files for new homes (not in git; see [below](#run-an-instance)) |
-| `chrome/`       | Chrome automation: `env.rc` (`d_chrome`, `d_chrome_mcp`, `d_devtools`, sourced by the top-level `env.rc`), an example script and a [README](../chrome/README.md) of the options |
-| `tests/`        | `tests.sh` (nested podman checks), `screenshot.sh` (desktop screenshot), `lock.sh` (the screen can't be locked), `test_env.sh` (`env.rc` unit tests) |
+| `chrome/`       | Chrome automation: `env.rc` (`d_chrome`, `d_chrome_mcp`, `d_devtools`, sourced by the top-level `env.rc`), `search_screenshot.py`, [playwright.md](../chrome/playwright.md), and a [README](../chrome/README.md) of the options |
+| `tests/`        | `tests.sh` (nested podman checks), `screenshot.sh` (desktop screenshot), `lock.sh` (the screen can't be locked), `wayvnc_pointer.sh` / `rfb_pointer.py` (Wayland pointer updates), `test_env.sh` (`env.rc` unit tests) |
 | `docs/`         | This guide; [screenshots](Desktop-Screenshot-Examples.md) of each desktop; [article](Advantages-article.md) on the advantages |
-| `env.rc`        | Shell helpers (`d_pull`, `d_build`, `d_select`, `d_run`, `d_vnc`, `d_novnc`, `d_rdp`, `d_exec`, `d_all`, `d_screenshots`, `d_test`, `d_rm`, …)    |
+| `env.rc`        | Shell helpers (`d_0`, `d_pull`, `d_build`, `d_build_fresh`, `d_select`, `d_run_new`, `d_run`, `d_run_cmd`, `d_vnc`, `d_novnc`, `d_rdp`, `d_logs`, `d_exec`, `d_commit`, `d_commit_watch`, `d_uncommit`, `d_all`, `d_screenshots`, `d_test`, `d_rm`; see [Quick reference](#quick-reference)) |
 | `.containerignore` | Keeps `d_build`'s context (the repo root) to the files the Containerfiles copy |
 | `.env`          | Your VNC password and local settings (not in git)             |
 
@@ -224,7 +226,7 @@ until the image is rebuilt (`d_vnc` can). If wayvnc dies, `vnc-wayland` restarts
 clients reconnect, the desktop keeps running.
 
 `hyprland` (Arch) runs [Hyprland](https://hypr.land/), a tiling compositor, **on a GPU
-render node only** (`d_dri_render=auto` d_run; without one `d_run` refuses it): Hyprland
+render node only** (`d_dri_render=auto d_run`; without one `d_run` refuses it): Hyprland
 can't render headless by itself, so it runs nested in a headless labwc on the node, as
 that labwc's only, maximized window, and wayvnc shows Hyprland. Keys: **Super+Return**
 (or Super+Q) a terminal (foot), **Super+R** launcher (fuzzel), **Super+B** Chromium,
@@ -285,12 +287,12 @@ image (target `<desktop>-<agent>`). Each has its own instances and ports, so it 
 run beside the distro's plain desktops. Every image also has the
 [CLI installers](#cli-installers) for the agents' terminal tools.
 
-| Target | Adds | Desktop | Distros | VNC / noVNC (host) | README |
-|--------|------|---------|---------|--------------------|--------|
-| `lxqt-opencode`, `gnome-opencode` | OpenCode Desktop and the `opencode` terminal UI | LXQt (ubuntu, fedora), GNOME Flashback (ubuntu) | see Desktop | 7150+N / 6330+N | [container/opencode](../container/opencode/README.md) |
-| `lxqt-antigravity`, `gnome-antigravity` | Google Antigravity App and its Python SDK (`install_agy` for the `agy` CLI) | LXQt (ubuntu, fedora), GNOME Flashback (ubuntu) | see Desktop | 7200+N / 6380+N | [container/antigravity](../container/antigravity/README.md) |
-| `gnome-claude` | the Claude desktop app (`claude-desktop`, beta) | GNOME Flashback | ubuntu | 7400+N / 6580+N | [container/claude](../container/claude/README.md) |
-| `lxqt-codex`, `gnome-codex` | ChatGPT desktop app with Codex (preview) | LXQt (ubuntu, fedora), GNOME (ubuntu, debian) | see Desktop | 7500+N / 6630+N | [container/codex](../container/codex/README.md) |
+| Target | Adds | Desktop & distros | VNC / noVNC (host) | README |
+|--------|------|-------------------|--------------------|--------|
+| `lxqt-opencode`, `gnome-opencode` | OpenCode Desktop and the `opencode` terminal UI | LXQt (ubuntu, fedora), GNOME Flashback (ubuntu) | 7150+N / 6330+N | [container/opencode](../container/opencode/README.md) |
+| `lxqt-antigravity`, `gnome-antigravity` | Google Antigravity App and its Python SDK (`install_agy` for the `agy` CLI) | LXQt (ubuntu, fedora), GNOME Flashback (ubuntu) | 7200+N / 6380+N | [container/antigravity](../container/antigravity/README.md) |
+| `gnome-claude` | the Claude desktop app (`claude-desktop`, beta) | GNOME Flashback (ubuntu) | 7400+N / 6580+N | [container/claude](../container/claude/README.md) |
+| `lxqt-codex`, `gnome-codex` | ChatGPT desktop app with Codex (preview) | LXQt (ubuntu, fedora), GNOME (ubuntu, debian) | 7500+N / 6630+N | [container/codex](../container/codex/README.md) |
 
 ```bash
 d_target=lxqt-opencode d_build                  # builds vnc-desktop-ubuntu:lxqt-2604 first (lxqt-oc also works)
@@ -303,7 +305,10 @@ d_target=lxqt-cx d_run                          # ChatGPT desktop with Codex
 `d_target` accepts either the full agent name (`opencode`, `antigravity`, `claude`, `codex`) or
 its short form (`oc`, `agy`, `cl`, `cx`), e.g. `gnome-agy` or `gnome-cl`. Image tags always use
 the full name (`vnc-desktop-ubuntu:gnome-antigravity-2604`), while instance names use the
-short form (`u26-gnome-agy-7201`).
+short form (`u26-gnome-agy-7201`). Any `<desktop>-<agent>` pair whose desktop exists for
+`$d_distro` and whose agent `Containerfile` has a `<distro>` stage using `FROM ${BASE}`
+also works (for example `xfce-opencode` or `kde-antigravity` on Ubuntu), even if it isn't
+in the curated defaults above.
 
 The ports belong to the agent, not the desktop: `lxqt-opencode` and `gnome-opencode`
 on the same N want the same ports, so run them on different numbers.
@@ -314,9 +319,9 @@ packages for amd64 and arm64; its compatibility page currently lists Fedora 43/4
 this repository uses Fedora 45. Arch's installer performs a full system upgrade, so
 there is no Arch agent stage.
 
-They build on amd64 and arm64. `gnome-claude` is Ubuntu only, as the app is still in
-beta; it gives a new home a passwordless keyring for the app's secrets (not
-encrypted), see its README.
+All four agent desktops build on amd64 and arm64. `gnome-claude` is Ubuntu only, as the
+app is still in beta; it gives a new home a passwordless keyring for the app's secrets
+(not encrypted), see its README.
 
 #### Prebuilt images (GHCR)
 
@@ -342,9 +347,17 @@ d_target=gnome-opencode d_pull
 ```
 
 Prebuilt images use the Containerfile default user `ed` (`1001:1001`). On a host whose
-user has a different UID/GID, either pass `--userns=keep-id:uid=1001,gid=1001` (Podman
-4.3+, and set `d_user=ed` in `.env` so the home mounts at `/home/ed`) or build locally
-with `d_build`. Override `d_registry` in `.env` to pull from a fork.
+user has a different UID/GID, either map your user to `1001:1001` via `d_run_opts`
+(Podman 4.3+, since `env.rc` sets `PODMAN_USERNS=keep-id` after sourcing `.env`) and set
+`d_user=ed` in `.env` so the home mounts at `/home/ed`:
+
+```bash
+d_user=ed
+d_run_opts=("-d" "--cap-add=NET_RAW" "--userns=keep-id:uid=1001,gid=1001")
+```
+
+or build locally with `d_build` for your own UID/GID. Override `d_registry` in `.env` to
+pull from a fork.
 
 ### Distros
 
@@ -488,12 +501,13 @@ which one exited.
 
 ## Connect to the desktop
 
-- **Browser (noVNC):** `d_novnc` opens the selected instance's page in your
-  default browser (`xdg-open`); from another machine it's
+- **Browser (noVNC):** `d_novnc` opens the selected instance's local page
+  (`http://127.0.0.1:<port>/vnc.html`, which browsers treat as a secure context) in your
+  default browser (`xdg-open`), and prints the remote URL for other machines:
   `https://<host>:6081/vnc.html` for Ubuntu instance 1 (see the table above). Then
   enter the VNC password. The port serves both HTTP and HTTPS. Use HTTPS from other
-  machines: browsers give noVNC the Web Crypto API only over HTTPS or on `localhost`,
-  and `labwc`'s login needs it ("Cannot read properties of undefined (reading
+  machines: browsers give noVNC the Web Crypto API only over HTTPS or on `localhost`/`127.0.0.1`,
+  and `labwc`'s and `hyprland`'s login needs it ("Cannot read properties of undefined (reading
   'importKey')" over plain HTTP). Each instance makes a **self-signed certificate** on
   first boot (`~/.config/vnc-desktop/novnc-self.{crt,key}`), so the browser warns once
   per instance, and Chrome probably won't offer to save the password on a page with a
@@ -502,8 +516,9 @@ which one exited.
 - **VNC client:** `d_vnc` runs `vncviewer` against the selected instance using
   its stored password file. From another machine, point a VNC client at
   `<host>:6901` (Ubuntu instance 1).
-- `labwc` and `hyprland` ask for a user name too (the container user; on Arch only
-  `d_vnc`/TigerVNC can log in, not noVNC), and `gnomewl` can also be reached over RDP (`d_rdp=1 d_run`, then `d_rdp`): see [Wayland desktops](#wayland-desktops).
+- `labwc` and `hyprland` ask for a user name too (the container user), and `gnomewl` can
+  also be reached over RDP (`d_rdp=1 d_run`, then `d_rdp`): see
+  [Wayland desktops](#wayland-desktops).
 
 > The ports are published on all interfaces and VNC traffic (and noVNC over plain
 > HTTP) is unencrypted. Use this only on a trusted LAN behind a firewall, or set
@@ -656,16 +671,18 @@ In a new shell, `source env.rc` and `d_select N` before using `d_run`/`d_vnc`/`d
 (they refuse to run with no instance selected).
 
 ```bash
-podman ps                  # running instances
-podman logs u26-lxqt-6901          # entrypoint / VNC / websockify output
+podman ps                          # running instances
+d_logs                             # follow selected instance logs (or: podman logs u26-lxqt-6901)
 podman stop u26-lxqt-6901          # stop
 podman start u26-lxqt-6901         # start again (same container)
 podman exec -it u26-lxqt-6901 bash # shell without the desktop
 ```
 
 **Change the VNC password:** delete `<home>/.config/tigervnc/passwd` on
-the host, update `.env`, `source env.rc`, then `d_run` again — or run
-`vncpasswd` inside the container and restart it.
+the host (plus `<home>/.config/tigervnc/passwd.plain` on `labwc`/`hyprland` and
+`<home>/.config/vnc-desktop/rdp-pass` on `gnomewl`), update `.env`, `source env.rc`,
+then `d_run` again. On X11 desktops only, you can also run `vncpasswd` inside the
+container and restart it (that does not update `passwd.plain` or `rdp-pass`).
 
 **Try every target at once:** `d_all N` builds each target of `$d_distro` (Ubuntu: `base vnc browser
 xfce lxqt gnome kde mate cinnamon labwc gnomewl devtools lxqt-opencode lxqt-antigravity
@@ -691,10 +708,13 @@ removed again afterwards) and saves `docs/<distro>/<target>.png`.
 removed again afterwards, unless `d_test_keep=1`) and prints `ok`/`FAIL` per check:
 the instance comes up, nested podman works (`tests/tests.sh`), no `VNC_PASSWORD` in
 `podman inspect` or any process, no `sudo`, the apt cache mounts, noVNC answers on
-IPv4 and IPv6 and over HTTPS, Chrome (on Arch: Chromium) renders a page, a screenshot, the screen can't be locked (`tests/lock.sh`: it sends
-every lock request it knows, then checks that typing still reaches a window),
-ending the session stops the container and `podman start` brings it back. Build
-logs, check output and screenshots go to `$d_test_dir` (default `/tmp/d_test`).
+IPv4 and IPv6 and over HTTPS, the VNC server survives an RFB client handshake (including
+Apple DH where offered), pointer moves reach wayvnc clients (`tests/wayvnc_pointer.sh` on
+`labwc`/`hyprland`), the compositor opens the GPU render node when `d_dri_render` is set,
+Chrome (on Arch: Chromium) renders a page, a screenshot, the screen can't be locked
+(`tests/lock.sh`: it sends every lock request it knows, then checks that typing still
+reaches a window), ending the session stops the container and `podman start` brings it
+back. Build logs, check output and screenshots go to `$d_test_dir` (default `/tmp/d_test`).
 ```bash
 d_test 20 gnome                    # Ubuntu's gnome on throwaway instance 20
 d_distro=debian d_test 20          # every Debian target
@@ -743,3 +763,58 @@ per package step that ran, how much was downloaded of what it needed (`0 B/105 M
 all of it came from the shared cache; apt, dnf and pacman each report it their own way). Each image gets a short
 `org.opencontainers.image.description` label (`podman image inspect`), from
 `d_descs` in `env.rc`; `d_description="…" d_build` sets your own.
+
+## Quick reference
+
+### Helper commands (`env.rc` and `chrome/env.rc`)
+
+| Command | What it does |
+|---------|--------------|
+| `d_0` | Pull the base distro image for `$d_distro` |
+| `d_pull [OPTS...]` | Pull prebuilt `$d_distro`/`$d_target` from `$d_registry` and tag it locally |
+| `d_build [OPTS...]` | Build `$d_target` (and any parent layers it depends on) for `$d_distro` |
+| `d_build_fresh [OPTS...]` | `d_build --pull=newer --no-cache` (refresh base image, packages, and Chrome) |
+| `d_select N` | Select instance number `N` (`1..49`) |
+| `d_run_new` | Select the next unused instance number for `$d_distro`/`$d_target` |
+| `d_run` | Create/replace and start the selected instance (`--replace`, keeps home) |
+| `d_run_cmd [CMD...]` | Run `CMD` (default `bash`) interactively in a throwaway container on the selected home |
+| `d_vnc` | Open TigerVNC `vncviewer` against the selected instance |
+| `d_novnc` | Open noVNC in the local browser and print the remote HTTPS URL |
+| `d_rdp` | Connect `xfreerdp3` to `gnomewl`'s RDP port (`d_rdp=1 d_run`) |
+| `d_logs` | Follow `podman logs -f` for the selected instance |
+| `d_exec [-s] [-d\|-i\|-t\|-it] CMD...` | Run `CMD` in the selected instance without ambient caps (`-s` loads session env) |
+| `d_commit [IMAGE[:TAG]]` | Commit the selected container (default: `$d_commit_image`, preferred by `d_run`) |
+| `d_commit_watch [IMAGE[:TAG]]` | Auto-commit whenever `vnc-pkg` writes `commit-requested` |
+| `d_uncommit` | Untag `$d_commit_image` so the next `d_run` uses the built image |
+| `d_chrome [URL...]` | Start Chrome/Canary/Chromium on the desktop with loopback DevTools port |
+| `d_chrome_mcp` | Print the `claude mcp add` command for the selected instance's Chrome |
+| `d_devtools CMD [ARGS...]` | Run `chrome-devtools` CLI commands inside a `devtools` instance |
+| `d_all N [TARGET...]` | Build and run all (or listed) targets starting at instance `N` |
+| `d_screenshots N [TARGET...]` | Retake `docs/<distro>/<target>.png` using throwaway instance `N` |
+| `d_test N [TARGET...]` | Build, run, and verify all (or listed) targets on throwaway instance `N` |
+| `d_rm [-f] [N]` | Remove container, committed image, **and home directory** (`-f` skips prompt) |
+
+### Common variables (`.env` or per-command)
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `VNC_PASSWORD` | *(required)* | First-boot VNC password (set in `.env`, never passed into container env) |
+| `d_distro` | `ubuntu` | Distro: `ubuntu`, `debian`, `fedora`, `archlinux` (amd64 only) |
+| `d_target` | `lxqt` | Stage, desktop, `devtools`, or `<desktop>-<agent>` (long or `oc`/`agy`/`cl`/`cx`) |
+| `d_dir` | `${XDG_DATA_HOME:-$HOME/.local/share}/vnc-desktop` | Host root for instance homes and `apt-cache-<distro>/archives` |
+| `d_user` | `${USER:-ed}` | Container username (baked at `d_build` time) |
+| `d_bind` | *(all interfaces)* | Bind address for published ports (`127.0.0.1` for localhost-only) |
+| `d_registry` | `ghcr.io/edswarthout` | Registry prefix used by `d_pull` |
+| `d_aptcaches[<distro>]` | `$d_dir/apt-cache-<distro>/archives` | Override a distro's package cache path |
+| `d_homes0[<distro>]` | `$d_dir` | Override the parent directory for a distro's instance homes |
+| `d_run_opts` | `("-d" "--cap-add=NET_RAW")` | Extra `podman run` flags (also used for `--userns=keep-id:...` or pasta debug) |
+| `d_pids_limit` | `16384` | Process/thread limit per instance (shared with nested instances) |
+| `d_dri_render` | *(empty: CPU)* | GPU render node for Wayland desktops: `auto` (Intel/AMD) or `/dev/dri/renderDNNN` |
+| `d_rdp` | `0` | Set `1` to publish `gnomewl`'s RDP port (`7450+N`) |
+| `d_novnc_cert` / `d_novnc_key` | *(self-signed)* | Host PEM certificate/key copied into instances for trusted noVNC HTTPS |
+| `d_all_cmd` | `d_vnc` | Command `d_all` runs once each desktop is ready (empty for none) |
+| `d_shot_wait` | `30` | Extra settle seconds before screenshots in `d_screenshots` / `d_test` |
+| `d_test_dir` / `d_test_keep` | `/tmp/d_test` / *(unset)* | `d_test` log directory; set `d_test_keep=1` to keep test instances |
+| `d_description` | *(from `d_descs`)* | Override `org.opencontainers.image.description` label on `d_build` |
+| `d_chrome_bin` / `d_chrome_port` | `google-chrome` / `9222` | Browser binary (`google-chrome-canary`, `chromium`) and loopback DevTools port |
+| `d_devtools_opts` | *(empty)* | Extra flags for `d_chrome_mcp` and `d_devtools` (e.g. `(--autoConnect)`) |

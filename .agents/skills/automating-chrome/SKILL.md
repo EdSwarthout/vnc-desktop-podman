@@ -42,7 +42,7 @@ requires `chrome-devtools` from `d_target=devtools`).
 
 ```bash
 source env.rc
-d_target=devtools d_select 1       # set d_target before d_select so d_name/d_home match
+d_target=devtools; d_select 1      # set d_target in the shell so d_run/d_chrome use it too
 d_run                              # u26-devtools-7001 (VNC 7001, noVNC 6181)
 
 d_chrome https://example.com       # starts Chrome on the desktop with port 9222
@@ -104,7 +104,7 @@ Relevant files:
 - `container/chrome/Containerfile` and `container/chrome/install_chrome_devtools`
 - `.containerignore` (`!container/chrome/install_chrome_devtools`)
 - `env.rc` (`d_dirs[devtools]=chrome`, `d_descs[devtools]`, `_d_distro`, `d_vnc_ports0`/`d_novnc_ports0`)
-- `chrome/env.rc`, `chrome/README.md`, `chrome/search_screenshot.py`
+- `chrome/env.rc`, `chrome/README.md`, `chrome/playwright.md`, `chrome/search_screenshot.py`
 - `tests/test_env.sh`, `.github/workflows/ci.yml`, `.agents/skills/nested-testing/SKILL.md`
 
 Validation checklist:

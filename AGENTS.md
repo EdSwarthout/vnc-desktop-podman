@@ -31,7 +31,8 @@ directly if using an agent that doesn't auto-load them):
 - `.agents/skills/add-desktop/SKILL.md` — checklist for adding a distro desktop or a new
   distro stage to an existing desktop.
 - `.agents/skills/wayland-desktops/SKILL.md` — the Wayland desktops (`labwc` over wayvnc,
-  `gnomewl` over the RDP-in-VNC bridge): how they work, traps, testing, open work.
+  `hyprland` nested in labwc on a GPU render node, `gnomewl` over the RDP-in-VNC bridge):
+  how they work, traps, testing, open work.
 - `.agents/skills/add-agent-desktop/SKILL.md` — checklist for adding an agent desktop
   (`<desktop>-<agent>`).
 - `.agents/skills/automating-chrome/SKILL.md` — driving Chrome/Canary/Chromium in instances
@@ -67,9 +68,9 @@ Under `container/` (build context is always the repo root):
   - `claude`: `ubuntu` on `gnome` only (beta); Anthropic apt repo + `gnome-keyring` +
     wrapper seeding a passwordless plaintext keyring when `~/.local/share/keyrings/default`
     is absent.
-- `codex/` — `ubuntu`/`debian` `.deb` and `fedora` `.rpm` stages for OpenAI's ChatGPT
-  desktop app with Codex (preview); wraps Electron for rootless use. `install_codex` in
-  `cli-installers/` installs the standalone Codex CLI.
+  - `codex`: `ubuntu`/`debian` `.deb` and `fedora` `.rpm` stages for OpenAI's ChatGPT
+    desktop app with Codex (preview); wraps Electron for rootless use. `install_codex` in
+    `cli-installers/` installs the standalone Codex CLI.
 - `chrome/Containerfile` — `d_target=devtools` (`ubuntu` on `gnome`): Chrome Canary
   wrapper, `ffmpeg`, `socat`, global npm tools
   (`chrome-devtools-mcp`, `@playwright/mcp`, `puppeteer-core`, `playwright-core`,
@@ -228,9 +229,9 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
   hard-code `renderD128` (NVIDIA on the DGX Spark), never pass `card*` or all of
   `/dev/dri`. `vnc-wayland` picks gles2 on an openable non-NVIDIA node, else pixman;
   mutter finds the node itself. Default stays CPU; `hyprland` needs it.
-- **Architectures**: Ubuntu, Debian, Fedora, Chrome, OpenCode, Antigravity, and Claude
-  Desktop build on amd64 and arm64 (`dpkg --print-architecture` / `uname -m`). Keep changes
-  architecture-neutral; Arch is amd64-only.
+- **Architectures**: Ubuntu, Debian, Fedora, Chrome, OpenCode, Antigravity, Claude
+  Desktop, and Codex build on amd64 and arm64 (`dpkg --print-architecture` / `uname -m`).
+  Keep changes architecture-neutral; Arch is amd64-only.
 - **Networking & ports**: Published on all interfaces by default (trusted LAN);
   `d_bind=127.0.0.1` in `.env` restricts `d_run` to localhost. Default `d_run_opts` is
   `("-d" "--cap-add=NET_RAW")`; debug `pasta` host-gateway flags are opt-in in `.env`.
@@ -240,10 +241,10 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
   `novnc-self.{crt,key}` made on first boot (`openssl` in every `vnc` stage). HTTPS is
   needed from other hosts for noVNC's Web Crypto (secure context), e.g. wayvnc's login.
 - **Port & instance scheme** (N = 1..49): `<short_distro>-<short_target>-<VNC port>`
-  (`u26`, `d13`, `f45`, `arch`; agents abbreviated `agy`/`oc`/`cl`, e.g. `u26-lxqt-6901`,
+  (`u26`, `d13`, `f45`, `arch`; agents abbreviated `agy`/`oc`/`cl`/`cx`, e.g. `u26-lxqt-6901`,
   `u26-gnome-agy-7201`; nested prefixes the parent port chain: `7201-u26-gnome-cl-7401`).
   `d_target` accepts both long (`gnome-antigravity`) and abbreviated (`gnome-agy`,
-  `lxqt-oc`, `gnome-cl`) forms; image tags keep the full name (`vnc-desktop-ubuntu:gnome-antigravity-2604`).
+  `lxqt-oc`, `gnome-cl`, `lxqt-cx`) forms; image tags keep the full name (`vnc-desktop-ubuntu:gnome-antigravity-2604`).
   VNC / noVNC bases: ubuntu 6900/6080, debian 6950/6130, devtools
   7000/6180, archlinux 7050/6230, opencode 7150/6330, antigravity 7200/6380, fedora
   7350/6530, claude 7400/6580, codex 7500/6630 (7100/6280 reserved for omarchy). RDP: `d_rdp_ports0`

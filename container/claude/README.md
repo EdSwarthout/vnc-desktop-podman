@@ -5,7 +5,9 @@ Flashback (with Google Chrome, TigerVNC/noVNC, nested podman and the CLI install
 Stage `ubuntu` of the [`Containerfile`](Containerfile) here, built on
 `vnc-desktop-ubuntu:gnome-2604` and tagged `vnc-desktop-ubuntu:gnome-claude-2604`.
 Because the app is in beta, it is built on Ubuntu's GNOME only, not on the other
-desktops or distros. Anthropic's apt repository has amd64 and arm64 packages.
+desktops or distros. Anthropic's apt repository has amd64 and arm64 packages. A
+multi-arch prebuilt image is published to GHCR (`d_target=gnome-claude d_pull`; see
+[Prebuilt images (GHCR)](../../docs/README.md#prebuilt-images-ghcr)).
 
 ```bash
 source ./env.rc
@@ -18,9 +20,9 @@ d_target=gnome-cl d_novnc              # or noVNC on 6581, in a browser
 Keep `d_target=gnome-cl` (or `gnome-claude`) on each line (or set it in your shell or
 `.env`): the instance's name, home and ports follow it.
 
-| Distro | Container name and home under `$d_dir` | VNC    | noVNC  |
-|--------|----------------------------------------|--------|--------|
-| ubuntu | `u26-gnome-cl-<VNC port>` | 7400+N | 6580+N |
+| Distro | Target | Container name and home under `$d_dir` | VNC | noVNC |
+|--------|--------|----------------------------------------|-----|-------|
+| ubuntu | `gnome-claude` | `u26-gnome-cl-<VNC port>` | 7400+N | 6580+N |
 
 Nested (from inside an instance) it prefixes the parent's VNC port: `<parent port>-<that name>`.
 
@@ -49,9 +51,10 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
 
 ## Updating
 
-The app comes from the apt repository at build time, and the user has no root in the
-instance, so rebuild without cache to update: `d_target=gnome-claude d_build_fresh`
-(or `d_build --no-cache`), then `d_run`. The home is kept.
+The app comes from Anthropic's apt repository. Rebuild without cache to update the image
+(`d_target=gnome-claude d_build_fresh` or `d_build --no-cache`, then `d_run`; the home is
+kept), or update it in place inside a running instance with `vnc-pkg upgrade` followed by
+`d_commit` on the host.
 
 ## Starting it from a script
 
