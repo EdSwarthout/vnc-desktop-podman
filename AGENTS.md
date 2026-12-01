@@ -264,6 +264,27 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
   functions needing an instance call `_d_need_instance`; keep `shellcheck` clean (0 warnings)
   and `tests/test_env.sh` passing.
 - `start.sh` runs under `set -e`: keep first-boot blocks idempotent.
+- **New stage/layer directories are self-contained**: a layer that needs runtime setup
+  or `env.rc` changes keeps them in `container/<name>/`, not in the shared
+  `container/start.sh` or the top-level `env.rc` functions:
+  - `container/<name>/<name>-start.sh`, copied to `/usr/local/bin/` and set as the
+    image's `CMD`: first strips ambient caps as `start.sh` does (re-exec through
+    `setpriv --inh-caps=-all --ambient-caps=-all` when `CapAmb` isn't zero), then does
+    the layer's idempotent per-boot setup in the home (never creating `~/.bashrc`, so
+    `start.sh`'s first-boot `/etc/skel` seeding still runs), starts any extra daemons as
+    background jobs (with their own restart loop: `start.sh` doesn't wait for them), and
+    ends with `exec /usr/local/bin/start.sh "$@"`.
+  - `container/<name>/env.rc`, sourced by one line at the end of the top-level `env.rc`
+    (after `.env`, so give table entries `${…:-default}` values): extends the tables
+    (`d_agents+=`, `d_agent_abbrs`/`d_agent_fulls`, `d_vnc_ports0[<name>]=`,
+    `d_novnc_ports0[<name>]=`, `d_targets_<distro>+=`, `d_descs[<name>]=`) and adds
+    its own helpers. To change a shared function, keep the original under another name
+    and redefine it through `eval`, so shellcheck (which reads both files) sees only one
+    definition and re-sourcing `env.rc` doesn't wrap twice:
+    `if ! declare -f d_run | grep -q _d_run_<name>; then eval "$(declare -f d_run | sed '1s/^d_run /_d_run_<name>_orig /')"; eval 'd_run() { _d_run_<name>; }'; fi`.
+    Use `local` copies of arrays such as `d_run_opts` in the wrapper, so the original sees
+    them through bash's dynamic scope. Add the file (and the start script) to
+    `.github/workflows/ci.yml`'s shellcheck list, and its `COPY` sources to `.containerignore`.
 - Update `docs/README.md` (the guide; `README.md` too when the overview changes, and
   `AGENTS.md` / skills) for user-visible or structural changes.
 - Commit only when asked, directly on `main` (no feature branches), and include a
