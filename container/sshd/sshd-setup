@@ -31,12 +31,13 @@ done
 # in profile.d, so the others' additions build on it.
 ln -sf /usr/local/share/vnc-sshd/session-env.sh /etc/profile.d/00-vnc-sshd-path.sh
 
-# dropbear starts with sshd-start.sh's options on a throwaway key: timeout's 124 means it
-# stayed up.
+# dropbear starts with sshd-start.sh's options on a throwaway key and an ephemeral port
+# (port 0: rootless podman build shares the caller's network namespace, where a parent
+# instance's dropbear is already listening on 2222): timeout's 124 means it stayed up.
 d=$(mktemp -d)
 dropbearkey -t ed25519 -f "$d/k" >/dev/null 2>&1
 rc=0
-timeout 2 "$dropbear" -F -E -s -w -g -e -K 15 -p 127.0.0.1:2222 -r "$d/k" || rc=$?
+timeout 2 "$dropbear" -F -E -s -w -g -e -K 15 -p 127.0.0.1:0 -r "$d/k" || rc=$?
 rm -rf "$d"
 [ "$rc" = 124 ] || { echo "sshd-setup: dropbear exited ($rc)" >&2; exit 1; }
 
