@@ -37,4 +37,30 @@ sh_scripts=(
 
 shellcheck -s bash "${bash_scripts[@]}"
 shellcheck -s sh "${sh_scripts[@]}"
+
+# Guard against new shell scripts that weren't added to bash_scripts or sh_scripts.
+declare -A registered=()
+for s in "${bash_scripts[@]}" "${sh_scripts[@]}"; do
+    registered[$s]=1
+done
+unregistered=0
+while IFS= read -r f; do
+    f=${f#./}
+    [ -z "${registered[$f]:-}" ] || continue
+    case $f in
+        *.sh|*.rc) is_sh=1 ;;
+        *)
+            is_sh=0
+            if head -n 1 "$f" 2>/dev/null | grep -qE '^#!.*(/| )(ba)?sh([[:space:]]|$)'; then
+                is_sh=1
+            fi
+            ;;
+    esac
+    if [ "$is_sh" -eq 1 ]; then
+        echo "shellcheck.sh: unregistered shell script: $f (add to bash_scripts or sh_scripts)" >&2
+        unregistered=$((unregistered + 1))
+    fi
+done < <(find env.rc chrome container tests -type f | sort)
+[ "$unregistered" -eq 0 ]
+
 echo "shellcheck: ${#bash_scripts[@]} bash + ${#sh_scripts[@]} sh scripts clean"

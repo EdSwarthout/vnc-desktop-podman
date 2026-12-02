@@ -109,7 +109,8 @@ Relevant files:
 
 Validation checklist:
 1. Run `bash tests/shellcheck.sh` (it covers `chrome/env.rc` and
-   `container/chrome/install_chrome_devtools`) and `bash tests/test_env.sh` (`0 failed`).
+   `container/chrome/install_chrome_devtools`), `bash tests/test_env.sh` (`0 failed`), and
+   `bash tests/doc_paths.sh`.
 2. Run nested `d_test` on an unused instance number:
    ```bash
    source ./env.rc

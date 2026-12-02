@@ -17,5 +17,5 @@ jobs:
       - name: Agent docs name only existing paths
         run: bash tests/doc_paths.sh
 
-      - name: Unit test env.rc and chrome/env.rc (stubbed podman)
+      - name: Unit test env.rc and extensions (stubbed podman)
         run: bash tests/test_env.sh

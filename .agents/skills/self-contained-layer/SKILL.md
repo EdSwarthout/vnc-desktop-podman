@@ -71,8 +71,10 @@ Inside `container/<name>/env.rc`:
 
 ## 4. Build context, CI, and tests
 - Add every `COPY` source under `container/<name>/` as a `!` allow-list line in `.containerignore`.
-- Add `container/<name>/env.rc` (and `<name>-start.sh` if present) to the `bash_scripts`
-  list in `tests/shellcheck.sh` (CI runs it).
+- Add `container/<name>/env.rc` and any shell scripts under `container/<name>/` to
+  `bash_scripts` or `sh_scripts` in `tests/shellcheck.sh` (CI runs it and fails on
+  unregistered shell scripts).
 - Add stubbed-podman unit tests in `tests/test_env.sh` covering naming/ports, `d_build` / `d_run`,
   and **re-sourcing `env.rc` twice** (`source env.rc; source env.rc`) to prove no double-wrapping
   or duplicate table entries.
+- Run `bash tests/shellcheck.sh`, `bash tests/test_env.sh`, and `bash tests/doc_paths.sh`.

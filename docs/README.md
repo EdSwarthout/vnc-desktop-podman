@@ -32,13 +32,14 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `container/chrome/` | `devtools`: a `Containerfile` and `install_chrome_devtools`, Ubuntu's `gnome` + Chrome Canary and browser tools |
 | `container/cli-installers/` | `install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`, in every `browser` stage (see [CLI installers](#cli-installers)) |
 | `container/start.sh` | Container entrypoint (all images): first-boot setup, starts the VNC session if the stage has one |
+| `container/sshd/` | User SSH server (Dropbear on port 2222, keys only, in every `base` stage): `sshd-start.sh`, `sshd-setup`, `session-env.sh`, and `env.rc` (`d_ssh`, `d_ssh_enroll`) |
 | `container/vnc-pkg` | `/usr/local/sbin/vnc-pkg` (sudo-allowed) + `/usr/local/bin/vnc-pkg` wrapper: upgrade, install, or remove repo packages inside an instance |
 | `container/vncserver-wrapper` | `/usr/local/bin/vncserver` in every `vnc` stage: runs the VNC X server and the session in the foreground |
 | `container/vnc-wayland` | `/usr/local/bin/vnc-wayland` in `labwc` and `hyprland`: runs the compositor and `wayvnc` in the foreground, in place of `vncserver` |
 | `container/nested-subids` | Fits nested podman's sub-IDs to the container at boot (all images) |
 | `user_files/<distro>/` | Your files for new homes (not in git; see [below](#run-an-instance)) |
 | `chrome/`       | Chrome automation: `env.rc` (`d_chrome`, `d_chrome_mcp`, `d_devtools`, sourced by the top-level `env.rc`), `search_screenshot.py`, [playwright.md](../chrome/playwright.md), and a [README](../chrome/README.md) of the options |
-| `tests/`        | `tests.sh` (nested podman checks), `screenshot.sh` (desktop screenshot), `lock.sh` (the screen can't be locked), `wayvnc_pointer.sh` / `rfb_pointer.py` (Wayland pointer updates), `test_env.sh` (`env.rc` unit tests) |
+| `tests/`        | `tests.sh` (nested podman checks), `screenshot.sh` (desktop screenshot), `lock.sh` (the screen can't be locked), `wayvnc_pointer.sh` / `rfb_pointer.py` (Wayland pointer updates), `shellcheck.sh` (ShellCheck lint), `doc_paths.sh` (doc path/link check), `test_env.sh` (`env.rc` unit tests) |
 | `docs/`         | This guide; [screenshots](Desktop-Screenshot-Examples.md) of each desktop; [article](Advantages-article.md) on the advantages |
 | `env.rc`        | Shell helpers (`d_0`, `d_pull`, `d_build`, `d_build_fresh`, `d_select`, `d_run_new`, `d_run`, `d_run_cmd`, `d_vnc`, `d_novnc`, `d_rdp`, `d_ssh`, `d_ssh_enroll`, `d_logs`, `d_exec`, `d_commit`, `d_commit_watch`, `d_uncommit`, `d_all`, `d_screenshots`, `d_test`, `d_rm`; see [Quick reference](#quick-reference)) |
 | `.containerignore` | Keeps `d_build`'s context (the repo root) to the files the Containerfiles copy |

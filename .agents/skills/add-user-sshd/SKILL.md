@@ -175,13 +175,14 @@ crypto-policies `Include` in `/etc/ssh/sshd_config`; a config of our own doesn't
 
 ## Testing
 
-Unit tests (`tests/test_env.sh`, stubbed podman): see test 4b (port published only with
-`d_ssh=1`, on `d_bind`, once after `env.rc` is sourced twice, for Ubuntu, Debian, Fedora
-and `base`, not for a distro left out of `d_ssh_distros`; Arch isn't selectable on an
-arm64 host, so it has no unit case) and 4c (`d_ssh_enroll`: stdin of `d_exec -i`,
-known_hosts entries dropped with generated keys, works on `base` and Fedora, bad key and a
-left-out distro refused), 4d (`d_ssh` refuses an unpublished or moved port; stub
-`podman port`) and 4e (default key from a `~/.ssh/config` `IdentityFile`, real `ssh -G`).
+Unit tests (`tests/test_env.sh`, stubbed podman) cover:
+- `d_ssh=1` port publishing (only with `d_ssh=1`, on `d_bind`, once after `env.rc` is
+  sourced twice, for Ubuntu, Debian, Fedora and `base`, not for a distro left out of
+  `d_ssh_distros`; Arch isn't selectable on an arm64 host, so it has no unit case),
+- `d_ssh_enroll` (stdin of `d_exec -i`, `known_hosts` entries dropped with generated keys,
+  works on `base` and Fedora, bad key and a left-out distro refused),
+- `d_ssh` (refuses an unpublished or moved port; stub `podman port`), and
+- default key selection from a `~/.ssh/config` `IdentityFile` (real `ssh -G`).
 An expected failure inside `run_env` needs `|| true` (it runs under `set -e`). Set
 `d_target=…; d_select N` as statements; a `d_target=x d_select N` prefix lasts only for
 that call. Joined `$(…)$(…)` outputs are one line: count with `grep -o … | wc -l`, not

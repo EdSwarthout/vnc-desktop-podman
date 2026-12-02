@@ -51,9 +51,9 @@ Layer 1 builds `base` → `vnc` → `browser` for each distro:
   sentinel and unpacked on first boot over `/etc/skel`.
 
 ## 3. Architecture neutrality
-- Ubuntu, Debian, Fedora, Chrome, OpenCode, Antigravity, Claude Desktop, and Codex all build
-  on `amd64` and `arm64` (`dpkg --print-architecture` / `uname -m`). Keep changes
-  architecture-neutral; only Arch is `amd64`-only.
+- Ubuntu, Debian, Fedora, and Google Chrome all build on `amd64` and `arm64`
+  (`dpkg --print-architecture` / `uname -m`). Keep changes architecture-neutral; only Arch
+  is `amd64`-only.
 
 ## 4. Distro-specific quirks
 - **Fedora 45**:

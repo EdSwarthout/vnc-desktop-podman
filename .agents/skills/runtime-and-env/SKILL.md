@@ -11,17 +11,19 @@ description: >-
 # Runtime Scripts and `env.rc` Reference
 
 ## 1. Top-level `env.rc` conventions
-- Helpers: `d_0`, `d_pull`, `d_build`, `d_build_fresh`, `d_select`, `d_run_new`, `d_run`,
-  `d_run_cmd`, `d_vnc`, `d_novnc`, `d_logs`, `d_commit`, `d_commit_watch`, `d_uncommit`,
-  `d_exec`, `d_rdp`, `d_ssh`, `d_ssh_enroll`, `d_all`, `d_screenshots`, `d_test`, `d_rm`.
+- Top-level helpers: `d_0`, `d_pull`, `d_build`, `d_build_fresh`, `d_select`, `d_run_new`,
+  `d_run`, `d_run_cmd`, `d_vnc`, `d_novnc`, `d_logs`, `d_commit`, `d_commit_watch`,
+  `d_uncommit`, `d_exec`, `d_rdp`, `d_all`, `d_screenshots`, `d_test`, `d_rm`.
 - Build podman commands as bash arrays, `echo` then run; quote expansions; functions needing
   an instance call `_d_need_instance`.
 - `d_dirs` maps `ubuntu`/`debian` → `deb/` and `devtools` → `chrome/`.
 - Every built image is labeled `org.opencontainers.image.description` from `d_desc_distros`
   and `d_descs` (add new distros/targets there, or in `container/<name>/env.rc`).
-- Sourced extensions at the end of `env.rc` (in order): `chrome/env.rc`,
-  `container/sshd/env.rc`.
-- Keep `bash tests/shellcheck.sh` (0 warnings) and `bash tests/test_env.sh` passing.
+- Sourced extensions at the end of `env.rc` (in order): `chrome/env.rc` (`d_chrome`,
+  `d_chrome_mcp`, `d_devtools`), `container/sshd/env.rc` (`d_ssh`, `d_ssh_enroll`, plus
+  `d_run` wrapper).
+- Keep `bash tests/shellcheck.sh` (0 warnings), `bash tests/test_env.sh`, and
+  `bash tests/doc_paths.sh` passing.
 
 ## 2. Port & instance naming scheme (N = 1..49)
 - Instance name: `<short_distro>-<short_target>-<VNC port>`
@@ -53,7 +55,10 @@ description: >-
 - Same distro/layer shares ports across targets; `d_run_new`, `d_screenshots`, and `d_test`
   check `_d_port_used`.
 
-## 3. Boot sequence (`container/start.sh`, `vncserver-wrapper`, `nested-subids`)
+## 3. Boot sequence (`container/sshd/sshd-start.sh`, `container/start.sh`, `vncserver-wrapper`, `nested-subids`)
+- Every distro's `base` stage sets `CMD ["/usr/local/bin/sshd-start.sh"]`, which strips
+  ambient caps, starts the background Dropbear restart loop, and `exec`s
+  `/usr/local/bin/start.sh` (see `add-user-sshd` skill).
 - `start.sh` runs under `--init` and `set -e` (keep every first-boot block idempotent):
   1. Strips ambient caps (`setpriv --inh-caps=-all --ambient-caps=-all`).
   2. Exports `$SHELL` from `/etc/passwd` (`podman` doesn't set it).
@@ -102,7 +107,7 @@ description: >-
 - `d_pull` pulls `$d_registry/<image>:<tag>` and tags it `localhost/<image>:<tag>` for
   `d_run`; it fails with "a local d_build is required" when `d_registry` is empty or the
   tag isn't published, and warns when the image user (default `ed`, `1001:1001`) differs
-  from `d_user`. Unit test 11 in `tests/test_env.sh`.
+  from `d_user`. Covered by the `d_pull` unit tests in `tests/test_env.sh`.
 
 ## 6. Networking, TLS, and nested podman
 - Published on all interfaces by default (trusted LAN); `d_bind=127.0.0.1` in `.env`
