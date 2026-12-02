@@ -1,7 +1,7 @@
 # vnc-desktop-podman: Agent and Distro Desktops - No Root
 
 **vnc-desktop-podman** runs complete Linux desktops in rootless podman containers that
-you can reach from a VNC client or a browser tab. Each one comes with Google Chrome,
+you can reach from a VNC client, a browser tab or SSH. Each one comes with Google Chrome,
 a full developer toolbox, nested podman and installers for coding-agent CLIs, so it
 works as a sandbox where an AI agent (or you) can browse, build, run containers and
 use GUI apps without access to the host.
@@ -76,6 +76,10 @@ themselves, so they are not tied to an image rebuild.
   unlock it. `tests/lock.sh` checks this on every desktop.
 - **noVNC serves HTTPS** with a self-signed or mkcert certificate, and `d_bind=127.0.0.1`
   keeps all ports on localhost.
+- **SSH, keys only.** Every image runs a Dropbear SSH server as the container user.
+  `d_ssh=1 d_run` publishes it on the VNC port + 1000, `d_ssh_enroll` authorizes your
+  key and `d_ssh` logs in; passwords and root are refused, and SFTP and `scp` work.
+  See [Run an instance](docs/README.md#run-an-instance).
 
 ## Your home survives rebuilds
 

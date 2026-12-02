@@ -3,7 +3,7 @@
 I wanted a place where a coding agent can do anything it needs — browse, build, run
 containers, click around a GUI — without being able to touch my real machine. So I
 built vnc-desktop-podman: Linux desktops (Ubuntu 26.04, Debian 13, Fedora 45, and Arch
-Linux) in rootless podman containers, reachable over VNC or a browser tab.
+Linux) in rootless podman containers, reachable over VNC, a browser tab or SSH.
 
 Here is what I like about it.
 
@@ -47,7 +47,8 @@ debugged.
 
 ## 6. Easy to reach, easy to run many
 
-Open it in a browser tab through noVNC, or use any VNC client. Instances are
+Open it in a browser tab through noVNC, use any VNC client, or log in over SSH
+(`d_ssh=1`, keys only) for a shell, SFTP or `scp`. Instances are
 numbered, each with its own ports and home, so running several side by side is one
 command each.
 
