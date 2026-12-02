@@ -1,0 +1,70 @@
+---
+name: distro-packaging
+description: >-
+  Reference for Layer 1 distro Containerfiles (container/deb/Containerfile for Ubuntu 26.04
+  and Debian 13, container/fedora/Containerfile for Fedora 45, container/archlinux/Containerfile
+  for Arch Linux), stages base -> vnc -> browser, shared per-distro package caches,
+  user_files.tar, CLI installers, and distro-specific packaging quirks. Use when editing
+  base/vnc/browser stages, package lists, shared caches, or adding a new distro.
+---
+
+# Distro Base Stages & Packaging
+
+Layer 1 builds `base` → `vnc` → `browser` for each distro:
+- `container/deb/Containerfile` — shared by Ubuntu 26.04 (`2604`) and Debian 13 trixie (`13`)
+  via `ARG DISTRO` and `ARG USER_FILES_GLOB`. Package lists are **sorted**.
+- `container/fedora/Containerfile` — Fedora 45 (`45`, `registry.fedoraproject.org/fedora:45`, dnf5).
+- `container/archlinux/Containerfile` — Arch Linux (rolling, no version suffix, **amd64 only**,
+  unset on `aarch64` in `env.rc`; pacman, Chromium in `browser`).
+
+## 1. Shared per-distro package caches
+- NFS-shareable bind mounts (not buildah cache mounts): host `$d_dir/apt-cache-<distro>/archives`
+  (or `d_aptcaches[<distro>]`) mounted at `/var/cache/apt-<distro>` (apt `.deb`s, dnf
+  rpms+metadata, pacman packages).
+- `d_run` mounts every distro cache that exists so nested builds reuse them.
+- Every package-install `RUN` MUST end with its distro's cleanup tail:
+  - **Ubuntu / Debian**:
+    `&& { mountpoint -q /var/cache/apt-${DISTRO} || apt-get clean; } && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin`
+  - **Fedora**:
+    `&& { mountpoint -q /var/cache/apt-fedora || dnf clean all; }`
+  - **Arch**:
+    `&& { mountpoint -q /var/cache/apt-archlinux || rm -rf /var/cache/apt-archlinux/*; } && rm -rf /var/lib/pacman/sync/*`
+
+## 2. Shared tools, `user_files.tar`, and CLI installers
+- **User/UID/GID**: passed as build args `USERID`, `USER_UID`, `USER_GID` so
+  `PODMAN_USERNS=keep-id` lines up for any host user. Scripts use `$USERID` / `$SUDO_USER`,
+  never a literal `ed`.
+- **No general root**: no `sudo` group or blanket rule; sudoers allows only
+  `/usr/local/sbin/nested-subids ""` (no args) and `/usr/local/sbin/vnc-pkg`.
+- **Shared CLI tools in `base`**: `fd`/`fd-find`, `fzf`, `zstd`, `inotify-tools` (for
+  `d_commit_watch`), `btrfs-progs` (for Omarchy's btrfs rootfs), FreeRDP 3 `xfreerdp3` (for
+  `d_rdp`; Fedora's `xfreerdp` gets an `xfreerdp3` symlink), Dropbear + `sftp-server` (SSH,
+  see `add-user-sshd` skill).
+- **VNC stage**: `openssl` (self-signed noVNC TLS cert on first boot), `vncserver-wrapper`
+  at `/usr/local/bin/vncserver`, `xdotool`.
+- **Agent CLI installers (`container/cli-installers/`)**: `install_claude`, `install_agy`,
+  `install_opencode`, `install_codex`, `install_grok`, `install_t3code` are copied to
+  `/usr/local/bin` in every `browser` stage; run by user into the home volume (self-updating,
+  never baked into images). Grok and T3 Code are CLI installers only (no agent desktops).
+- **`user_files/<distro>/`** (gitignored, user's private files — never edit or print):
+  packed into `/usr/local/share/user_files.tar` via bracket-glob `COPY` with `LICENSE`
+  sentinel and unpacked on first boot over `/etc/skel`.
+
+## 3. Architecture neutrality
+- Ubuntu, Debian, Fedora, Chrome, OpenCode, Antigravity, Claude Desktop, and Codex all build
+  on `amd64` and `arm64` (`dpkg --print-architecture` / `uname -m`). Keep changes
+  architecture-neutral; only Arch is `amd64`-only.
+
+## 4. Distro-specific quirks
+- **Fedora 45**:
+  - Named packages (not `@*-desktop` groups), `install_weak_deps=False`.
+  - `TMPDIR=/tmp` in `nested.conf`.
+  - `pasta` hard-linked if symlinked.
+  - `xfreerdp` symlinked to `xfreerdp3`.
+- **Arch Linux**:
+  - Always `pacman -Syu` (never partial upgrades).
+  - `DownloadUser` commented out in `/etc/pacman.conf`.
+  - `vnc-session` runs `eval "$(dbus-launch --sh-syntax)"` (Arch's `dbus-launch` lacks X11 support).
+  - noVNC installed from tarball + `websockify` in a venv.
+  - `pasta` hard-linked (Ubuntu host AppArmor profile path matching); `TMPDIR=/tmp` in `nested.conf`.
+  - Chromium in `browser` configured via `/etc/chromium-flags.conf`.

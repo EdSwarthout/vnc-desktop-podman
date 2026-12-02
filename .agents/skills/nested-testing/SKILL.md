@@ -17,13 +17,16 @@ automatically targets nested podman (`~/Containers/<parent_port>-<short_distro>-
 ## 1. Fast checks (no container build)
 Always run these after editing shell scripts or `env.rc`:
 ```bash
-shellcheck -s bash env.rc chrome/env.rc container/start.sh container/vnc-pkg \
-    container/vncserver-wrapper container/nested-subids container/cli-installers/* \
-    container/vnc-wayland container/archlinux/neatvnc-rebuild \
-    container/chrome/install_chrome_devtools container/gnomewl/vnc-session \
-    container/hyprland/vnc-session tests/tests.sh tests/screenshot.sh tests/lock.sh \
-    tests/test_env.sh tests/wayvnc_pointer.sh
-shellcheck -s sh container/opencode/setup-opencode.sh container/codex/setup-chatgpt.sh
+shellcheck -s bash env.rc chrome/env.rc container/sshd/env.rc \
+    container/antigravity_IDE/env.rc container/sshd/sshd-start.sh \
+    container/start.sh container/vnc-pkg container/vncserver-wrapper \
+    container/nested-subids container/cli-installers/* container/vnc-wayland \
+    container/archlinux/neatvnc-rebuild container/chrome/install_chrome_devtools \
+    container/gnomewl/vnc-session container/hyprland/vnc-session \
+    tests/tests.sh tests/screenshot.sh tests/lock.sh tests/test_env.sh \
+    tests/wayvnc_pointer.sh
+shellcheck -s sh container/opencode/setup-opencode.sh container/codex/setup-chatgpt.sh \
+    container/sshd/sshd-setup container/sshd/session-env.sh
 bash tests/test_env.sh
 ```
 

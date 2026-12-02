@@ -11,6 +11,8 @@ description: >-
 
 Agent desktops are Layer 3 images built on top of a distro's desktop stage
 (`BASE=localhost/vnc-desktop-<distro>:<desktop>[-<version>]`), named `<desktop>-<agent>`.
+For packaging notes on existing agents (`opencode`, `antigravity`, `antigravity_IDE`,
+`claude`, `codex`), read `references/existing-agents.md`.
 
 ## Procedure
 
@@ -48,15 +50,14 @@ Agent desktops are Layer 3 images built on top of a distro's desktop stage
      and `VIRTUAL_ENV=/opt/venv`.
    - End the stage with `USER ${USERID}`.
 
-3. **Wire into `env.rc`:**
-   - Add `<agent>` to `d_agents`, and add its short abbreviation to `d_agent_abbrs` and
-     `d_agent_fulls` (used for instance names and short `d_target` forms).
-   - Allocate a dedicated VNC / noVNC port base pair in `d_vnc_ports0` and `d_novnc_ports0`
-     (unused 50-port block; avoid 7100/6280 used by `omarchy`). Ports belong to the agent
-     layer (shared across desktops and distros for that agent).
-   - Add `<desktop>-<agent>` entries to `d_targets_<distro>` and update the `d_target`
-     comment.
-   - Add `<agent>` description to `d_descs` (`_d_desc` combines `<agent>; <desktop>`).
+3. **Wire into `env.rc` (prefer self-contained `container/<agent>/env.rc`):**
+   - For new agent layers, follow the `self-contained-layer` skill: put the table extensions
+     (`d_agents`, `d_agent_abbrs`/`d_agent_fulls`, `d_vnc_ports0`/`d_novnc_ports0`,
+     `d_targets_<distro>`, `d_descs`) and any function wrappers in `container/<agent>/env.rc`,
+     sourced by one line at the end of top-level `env.rc`, and add it to `.github/workflows/ci.yml`.
+   - Allocate a dedicated VNC / noVNC port base pair (unused 50-port block; avoid 7100/6280
+     used by `omarchy`; see `runtime-and-env` skill for allocated bases). Ports belong to
+     the agent layer (shared across desktops and distros for that agent).
    - If publishing prebuilt multi-arch images to GHCR, wire the Ubuntu `gnome-<agent>`
      target into `.github/workflows/release-images.yml`.
 

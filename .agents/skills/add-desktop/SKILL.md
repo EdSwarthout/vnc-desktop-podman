@@ -11,6 +11,8 @@ description: >-
 
 Desktops are Layer 2 images built on a distro's `browser` stage
 (`BASE=localhost/vnc-desktop-<distro>:browser[-<version>]`).
+For per-desktop quirks of existing X11 desktops (Ubuntu `lxqt`/`gnome`/`kde`/`mate`/`cinnamon`,
+Debian `gnome`, Fedora, Arch `openbox`), read `references/desktop-specifics.md`.
 
 ## Procedure
 

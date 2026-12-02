@@ -1,0 +1,111 @@
+---
+name: runtime-and-env
+description: >-
+  Reference for vnc-desktop-podman runtime scripts (container/start.sh, vncserver-wrapper,
+  nested-subids, vnc-pkg) and top-level env.rc (helpers, port and instance naming scheme,
+  d_commit/d_commit_watch, VNC/noVNC TLS and password flow, nested podman, networking,
+  d_bind, and pasta). Use when modifying env.rc, start.sh, vnc-pkg, nested-subids,
+  vncserver-wrapper, ports, TLS/passwords, or tests/test_env.sh.
+---
+
+# Runtime Scripts and `env.rc` Reference
+
+## 1. Top-level `env.rc` conventions
+- Helpers: `d_0`, `d_pull`, `d_build`, `d_build_fresh`, `d_select`, `d_run_new`, `d_run`,
+  `d_run_cmd`, `d_vnc`, `d_novnc`, `d_logs`, `d_commit`, `d_commit_watch`, `d_uncommit`,
+  `d_exec`, `d_rdp`, `d_ssh`, `d_ssh_enroll`, `d_all`, `d_screenshots`, `d_test`, `d_rm`.
+- Build podman commands as bash arrays, `echo` then run; quote expansions; functions needing
+  an instance call `_d_need_instance`.
+- `d_dirs` maps `ubuntu`/`debian` → `deb/` and `devtools` → `chrome/`.
+- Every built image is labeled `org.opencontainers.image.description` from `d_desc_distros`
+  and `d_descs` (add new distros/targets there, or in `container/<name>/env.rc`).
+- Sourced extensions at the end of `env.rc` (in order): `chrome/env.rc`,
+  `container/sshd/env.rc`, `container/antigravity_IDE/env.rc`.
+- Keep `shellcheck` at 0 warnings and `bash tests/test_env.sh` passing.
+
+## 2. Port & instance naming scheme (N = 1..49)
+- Instance name: `<short_distro>-<short_target>-<VNC port>`
+  (`u26`, `d13`, `f45`, `arch`; agents abbreviated `agy`/`agyide`/`oc`/`cl`/`cx`, e.g.
+  `u26-lxqt-6901`, `u26-gnome-agy-7201`).
+- Nested (`$container` set): prefixes the parent port chain from `$D_NAME` (e.g.
+  `7201-u26-gnome-cl-7401`), switches `d_dir=/home/$d_user/Containers`, mounts
+  `/var/cache/apt-<distro>`, omits `--hostname`.
+- `d_target` accepts both long (`gnome-antigravity`) and abbreviated (`gnome-agy`,
+  `gnome-agyide`, `lxqt-oc`, `gnome-cl`, `lxqt-cx`) forms; image tags always keep the full
+  name (`vnc-desktop-ubuntu:gnome-antigravity-2604`).
+- **VNC / noVNC port bases** (`<base>+N`):
+  | Distro / layer | VNC | noVNC |
+  |----------------|-----|-------|
+  | `ubuntu` | 6900 | 6080 |
+  | `debian` | 6950 | 6130 |
+  | `devtools` | 7000 | 6180 |
+  | `archlinux` | 7050 | 6230 |
+  | *(reserved: omarchy)* | *7100* | *6280* |
+  | `opencode` | 7150 | 6330 |
+  | `antigravity` | 7200 | 6380 |
+  | `antigravity_IDE` | 7250 | 6430 |
+  | `fedora` | 7350 | 6530 |
+  | `claude` | 7400 | 6580 |
+  | `codex` | 7500 | 6630 |
+- **RDP** (`d_rdp_ports0`): `gnomewl` 7450+N → 3389, published by `d_run` only with `d_rdp=1`,
+  on `d_bind`.
+- **SSH** (every distro and stage): `<VNC port> + d_ssh_offset` (1000, so 7900–8549) → 2222,
+  published only with `d_ssh=1`, on `d_bind`.
+- Same distro/layer shares ports across targets; `d_run_new`, `d_screenshots`, and `d_test`
+  check `_d_port_used`.
+
+## 3. Boot sequence (`container/start.sh`, `vncserver-wrapper`, `nested-subids`)
+- `start.sh` runs under `--init` and `set -e` (keep every first-boot block idempotent):
+  1. Strips ambient caps (`setpriv --inh-caps=-all --ambient-caps=-all`).
+  2. Exports `$SHELL` from `/etc/passwd` (`podman` doesn't set it).
+  3. First-boot home seeding: copies `/etc/skel`, adds guarded `~/.local/bin` to `PATH`,
+     unpacks `/usr/local/share/user_files.tar`, adds `D_NAME` prompt.
+  4. Runs `sudo /usr/local/sbin/nested-subids` (no args) to fit `/etc/subuid`/`/etc/subgid`
+     and `newuidmap`/`newgidmap` file caps to the container.
+  5. Converts and deletes `passwd.init`; starts `vncserver -fg` (or `vnc-wayland` when
+     present) + `websockify` (HTTP + HTTPS; or `sleep infinity` for `base`).
+- **VNC password flow**: never in container env. `d_run` writes mode-600 `passwd.init` (or
+  nested copies parent's `passwd`); `start.sh` runs `vncpasswd -f`, deletes `passwd.init`,
+  and unsets `VNC_PASSWORD`. On that first boot it also writes mode-600 plaintext copies
+  where needed: `~/.config/tigervnc/passwd.plain` (`vnc-wayland` images: wayvnc login;
+  TigerVNC's `passwd` keeps only 8 chars) and `~/.config/vnc-desktop/rdp-pass`
+  (`gnome-remote-desktop` images; else `gnomewl`'s session makes a random one). Passwords go
+  to helpers on stdin, never on a command line.
+- **Session indirection**: `~/.config/tigervnc/xstartup` only runs `/usr/local/bin/vnc-session`
+  under `dbus-launch`, so homes work across images. Shared `container/vncserver-wrapper`
+  (`/usr/local/bin/vncserver` in every `vnc` stage) runs foreground `Xtigervnc`/`Xvnc` +
+  `xstartup`, sets `XDG_SESSION_TYPE=x11`, and exits when either ends. `_d_session_sh` finds
+  the session as its non-X-server child.
+
+## 4. `vnc-pkg` and `d_commit` / `d_commit_watch`
+- `/usr/local/sbin/vnc-pkg` (sudo-allowed) + `/usr/local/bin/vnc-pkg` wrapper (handles
+  `podman exec` putting `/usr/local/sbin` before `/usr/local/bin` via self-elevation):
+  `vnc-pkg {upgrade|install PKG...|remove PKG...}` across apt/dnf/pacman with strict
+  package-name validation, cleans cache/lists, drops root via `setpriv` to write
+  `~/.config/vnc-desktop/{pkg.log,commit-requested}`.
+- `d_commit` writes the instance's own tag `<image>:<tag>-<VNC port>` (`$d_commit_image`),
+  never the built `<image>:<tag>` (uses `--pause=false` for cgroup-less nested podman; OCI
+  format rejects `-m`):
+  - `d_run`/`d_run_cmd` prefer `$d_commit_image` when it exists (warning if the built image
+    is newer).
+  - `d_uncommit` and `d_rm` remove it; `d_test` and `d_screenshots` ignore it (`d_use_commit=0`).
+  - Desktops and agents always build on the built images only.
+
+## 5. Networking, TLS, and nested podman
+- Published on all interfaces by default (trusted LAN); `d_bind=127.0.0.1` in `.env`
+  restricts `d_run` to localhost.
+- Default `d_run_opts=("-d" "--cap-add=NET_RAW")`; mounts use `label=disable` (not `:z`).
+- **noVNC HTTP + HTTPS**: `websockify` runs with `--cert`/`--key` (no `--ssl-only`).
+  `start.sh` uses `~/.config/vnc-desktop/novnc.{crt,key}` (copied by `d_run` from
+  `d_novnc_cert`/`d_novnc_key`) or generates self-signed `novnc-self.{crt,key}` on first
+  boot (`openssl` in every `vnc` stage). HTTPS is required from other hosts for noVNC's Web
+  Crypto secure context (e.g. wayvnc login).
+- **Nested podman**: `/etc/subuid`/`/etc/subgid` fit inside 0..65535 (`subgid` adds
+  `<user>:0:1` so nested root can write shared apt cache `partial/`); `newuidmap`/`newgidmap`
+  use file caps (not setuid); `nested.conf` sets `cgroups = "disabled"`, `utsns = "host"`,
+  `events_logger = "file"`; `d_run` passes `/dev/fuse`, `/dev/net/tun`, `unmask=/proc/*`,
+  `--pids-limit $d_pids_limit` (16384). No seccomp relaxation without asking.
+- **Open (pasta debug)**: optional `d_run_opts` `--network=pasta:-T,5201,--map-gw` (put `-T`
+  before `--map-gw` on podman 4.9; `-T 5201` forwards container `127.0.0.1:5201` → host
+  `127.0.0.1:5201`, `--map-gw` routes to host gateway) — `iperf3` to parent 5201 wasn't
+  working when tested; see `TODO.md`.
