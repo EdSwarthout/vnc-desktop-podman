@@ -124,11 +124,11 @@ shared tools in `base`'s package list, below layers that change often (Chrome in
    the same way.
 4. **`env.rc`**: add the distro to `d_ssh_distros` in `container/sshd/env.rc`. Ports need
    nothing more (VNC port + `d_ssh_offset`; check that the new range collides with
-   nothing in AGENTS.md "Port & instance scheme"). Don't define a second `d_ssh` or
+   nothing in the `runtime-and-env` skill's port table). Don't define a second `d_ssh` or
    `d_run` wrapper: `_d_ssh_port` decides which targets have the server (now: every
    target of a `d_ssh_distros` distro).
 5. **Docs**: `docs/README.md` (the SSH paragraph, quick reference, variables), AGENTS.md
-   (layout entry, ports), and `d_descs`/`d_desc_distros`.
+   (intro), the `runtime-and-env` skill (ports), and `d_descs`/`d_desc_distros`.
 
 ## OpenSSH instead (notes from an earlier version)
 

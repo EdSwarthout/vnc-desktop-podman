@@ -11,15 +11,17 @@ and nested rootless podman, in three layers:
   `labwc`, `hyprland` (GPU only).
 - **agent desktops** `<desktop>-<agent>`: `container/<agent>/Containerfile`:
   `lxqt-opencode`, `lxqt-antigravity` (Ubuntu, Fedora), `gnome-opencode`,
-  `gnome-antigravity`, `gnome-antigravity_IDE` (legacy 1.x), `gnome-claude` (Ubuntu),
+  `gnome-antigravity`, `gnome-claude` (Ubuntu),
   `lxqt-codex` (Ubuntu, Fedora), `gnome-codex` (Ubuntu, Debian); plus `devtools`
   (`container/chrome/` on Ubuntu's `gnome`).
 
 Images are tagged `vnc-desktop-<distro>:<target>[-<version>]` (`2604`, `13`, `45`, or none
 for Arch). Build sources live under `container/` (build context is always the repo root,
 allow-listed in `.containerignore`); top-level has `env.rc`, `.env` (gitignored),
-`README.md` (short overview), `docs/README.md` (full guide), `tests/`, `user_files/`,
-`chrome/`.
+`README.md` (short overview), `docs/README.md` (full guide; also
+`docs/Desktop-Screenshot-Examples.md`, `docs/Advantages-article.md`), `TODO.md` (open
+issues), `tests/`, `user_files/`, `chrome/`, and `.github/workflows/` (`ci.yml`;
+`release-images.yml` publishes the Ubuntu `gnome-<agent>` images to GHCR).
 
 ## On-demand skills (`.agents/skills/`)
 Detailed runbooks and subsystem references live in `.agents/skills/` (auto-discovered by
@@ -68,10 +70,12 @@ other UIDs, and host `pids.max` are not testable nested — say so instead of gu
 - **No legacy compatibility needed**: prefer the clean scheme.
 - **Docs, CI, and git**:
   - Any new `COPY` source needs a `!` line in `.containerignore`; new shell scripts go in
-    `.github/workflows/ci.yml`'s `shellcheck` list. Keep `shellcheck` (0 warnings) and
-    `bash tests/test_env.sh` passing.
+    a list in `tests/shellcheck.sh` (CI runs it). Keep `bash tests/shellcheck.sh`
+    (0 warnings), `bash tests/test_env.sh` and `bash tests/doc_paths.sh` passing.
   - Update `docs/README.md` (and `README.md`, `AGENTS.md`, or relevant skills) for
-    user-visible or structural changes.
+    user-visible or structural changes. AGENTS.md stays a short index: details go in the
+    skill that owns them (port table: `runtime-and-env`; per-desktop and per-agent notes:
+    the `references/` of `add-desktop` and `add-agent-desktop`).
   - Commit only when asked, directly on `main` (no feature branches; `research/*` are
     historical snapshots), include a `Co-Authored-By` trailer (see
     `.agents/rules/git-commits.md`), and **never push**.

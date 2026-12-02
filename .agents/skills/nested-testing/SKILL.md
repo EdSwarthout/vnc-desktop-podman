@@ -17,18 +17,11 @@ automatically targets nested podman (`~/Containers/<parent_port>-<short_distro>-
 ## 1. Fast checks (no container build)
 Always run these after editing shell scripts or `env.rc`:
 ```bash
-shellcheck -s bash env.rc chrome/env.rc container/sshd/env.rc \
-    container/antigravity_IDE/env.rc container/sshd/sshd-start.sh \
-    container/start.sh container/vnc-pkg container/vncserver-wrapper \
-    container/nested-subids container/cli-installers/* container/vnc-wayland \
-    container/archlinux/neatvnc-rebuild container/chrome/install_chrome_devtools \
-    container/gnomewl/vnc-session container/hyprland/vnc-session \
-    tests/tests.sh tests/screenshot.sh tests/lock.sh tests/test_env.sh \
-    tests/wayvnc_pointer.sh
-shellcheck -s sh container/opencode/setup-opencode.sh container/codex/setup-chatgpt.sh \
-    container/sshd/sshd-setup container/sshd/session-env.sh
-bash tests/test_env.sh
+bash tests/shellcheck.sh      # every shell script; CI runs the same file
+bash tests/test_env.sh        # stubbed-podman unit tests of env.rc and its extensions
+bash tests/doc_paths.sh       # after editing AGENTS.md or .agents/: named paths exist
 ```
+A new shell script goes in one of the two lists in `tests/shellcheck.sh`.
 
 ## 2. Full automated target test (`d_test`)
 Pick an unused instance number `N` (check `podman ps -a` and `ls ~/Containers`):

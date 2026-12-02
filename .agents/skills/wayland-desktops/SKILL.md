@@ -72,13 +72,6 @@ d_exec -s gdbus call --session --dest org.gnome.SessionManager \
   bracket (`'[g]nome-shell'`) or a separate exec.
 - Resources: `ps -eo nlwp=` / `rss=` sums; nested instances share the parent's `pids.max`.
 
-## Not done yet
-- Does the FUSE clipboard work in a top-level instance? A top-level amd64 run.
-- Real RDP client with `d_rdp=1`; Super+Space and other chords through noVNC in a real
-  browser; Antigravity over Xwayland; keyboard layouts through RDP.
-- `labwc` stages for Debian 13 (labwc 0.8.3) and Fedora 45 (labwc 0.20.2) — check `getcap`
-  on their `labwc` binaries as on Arch. Arch: no sway (file cap).
-- GPU: NVIDIA CDI on the DGX Spark (`--device nvidia.com/gpu=all`) is untried; AMD
-  render nodes are untested (top-level Intel: `hyprland` on hwd23 passed).
-- Arch `labwc`/`hyprland`: drop `neatvnc-rebuild` once Arch's neatvnc has `8057ec4`; Omarchy as a target.
-- Dropped: KMS on vkms (host modprobe, root fakes, 1024x768, CPU anyway).
+## Open work
+Untested paths and next steps (real RDP clients, more `labwc` distros, NVIDIA/AMD GPUs,
+dropping `neatvnc-rebuild`) are tracked in `TODO.md` ("Wayland desktops: not done yet").

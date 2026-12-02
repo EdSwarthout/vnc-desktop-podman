@@ -12,8 +12,8 @@ description: >-
 
 A layer that needs runtime setup or `env.rc` changes keeps them in `container/<name>/`,
 not in the shared `container/start.sh` or the top-level `env.rc` functions.
-Reference examples in the repo: `container/sshd/` (daemon + `d_run` wrapper + helpers) and
-`container/antigravity_IDE/` (layered agent + `_d_distro` wrapper).
+Reference example in the repo: `container/sshd/` (daemon + start wrapper + `d_run` wrapper +
+helpers). `chrome/env.rc` is an older helper-only extension (no layer directory of its own).
 
 ## 1. Directory layout (`container/<name>/`)
 - `Containerfile` — `ARG BASE=...`, `FROM ${BASE} AS <distro>`, `ARG USERID`, `ARG USER_UID`,
@@ -71,8 +71,8 @@ Inside `container/<name>/env.rc`:
 
 ## 4. Build context, CI, and tests
 - Add every `COPY` source under `container/<name>/` as a `!` allow-list line in `.containerignore`.
-- Add `container/<name>/env.rc` (and `<name>-start.sh` if present) to `.github/workflows/ci.yml`'s
-  `shellcheck` list.
+- Add `container/<name>/env.rc` (and `<name>-start.sh` if present) to the `bash_scripts`
+  list in `tests/shellcheck.sh` (CI runs it).
 - Add stubbed-podman unit tests in `tests/test_env.sh` covering naming/ports, `d_build` / `d_run`,
   and **re-sourcing `env.rc` twice** (`source env.rc; source env.rc`) to prove no double-wrapping
   or duplicate table entries.

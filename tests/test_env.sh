@@ -346,7 +346,7 @@ else
     pass "d_rdp refuses a desktop without RDP"
 fi
 
-# 4a'. d_run copies d_novnc_cert/d_novnc_key into the home, mode 600; a missing one is
+# 4f. d_run copies d_novnc_cert/d_novnc_key into the home, mode 600; a missing one is
 # only warned about
 mkdir -p "$tmp/cert/u26-xfce-6905/.config/tigervnc" && echo x > "$tmp/cert/u26-xfce-6905/.config/tigervnc/passwd"
 printf 'CERT\n' > "$tmp/own.crt"; printf 'KEY\n' > "$tmp/own.key"
@@ -367,7 +367,7 @@ else
     fail "d_run missing d_novnc_cert" "got: $out"
 fi
 
-# 4a'''. d_dri_render: none by default; auto passes the first Intel/AMD render node (not
+# 4g. d_dri_render: none by default; auto passes the first Intel/AMD render node (not
 # NVIDIA) with keep-groups; anything but auto or /dev/dri/renderDNNN is refused
 fake=$tmp/dri
 mkdir -p "$fake/dev/dri" "$fake/sys/class/drm/renderD128/device" "$fake/sys/class/drm/renderD129/device"
@@ -404,7 +404,7 @@ if [ "$(uname -m)" = x86_64 ]; then
     fi
 fi
 
-# 4a''. d_vnc and d_novnc print the address for another machine on the host only
+# 4h. d_vnc and d_novnc print the address for another machine on the host only
 out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/vnc'; d_target=xfce; d_select 7 >/dev/null
     hostname() { echo hosty; }; vncviewer() { :; }; xdg-open() { :; }; d_vnc; d_novnc" 2>&1)
 nout=$(run_env "container=podman D_NAME=7401-u26-gnome-cl-7401; source '$repo/env.rc'; d_target=xfce; d_select 7 >/dev/null
@@ -417,7 +417,7 @@ else
     fail "remote address" "host: $out / nested: $nout"
 fi
 
-# 4b. d_vnc on a Wayland desktop: user name + password via the viewer's environment,
+# 4i. d_vnc on a Wayland desktop: user name + password via the viewer's environment,
 # the password never printed; an X desktop still uses -passwd
 h=$tmp/vnc/u26-labwc-6907/.config/tigervnc
 mkdir -p "$h" && printf 'S3cret-long-pass' > "$h/passwd.plain"

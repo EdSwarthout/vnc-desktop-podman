@@ -20,18 +20,18 @@ description: >-
 - Every built image is labeled `org.opencontainers.image.description` from `d_desc_distros`
   and `d_descs` (add new distros/targets there, or in `container/<name>/env.rc`).
 - Sourced extensions at the end of `env.rc` (in order): `chrome/env.rc`,
-  `container/sshd/env.rc`, `container/antigravity_IDE/env.rc`.
-- Keep `shellcheck` at 0 warnings and `bash tests/test_env.sh` passing.
+  `container/sshd/env.rc`.
+- Keep `bash tests/shellcheck.sh` (0 warnings) and `bash tests/test_env.sh` passing.
 
 ## 2. Port & instance naming scheme (N = 1..49)
 - Instance name: `<short_distro>-<short_target>-<VNC port>`
-  (`u26`, `d13`, `f45`, `arch`; agents abbreviated `agy`/`agyide`/`oc`/`cl`/`cx`, e.g.
+  (`u26`, `d13`, `f45`, `arch`; agents abbreviated `agy`/`oc`/`cl`/`cx`, e.g.
   `u26-lxqt-6901`, `u26-gnome-agy-7201`).
 - Nested (`$container` set): prefixes the parent port chain from `$D_NAME` (e.g.
   `7201-u26-gnome-cl-7401`), switches `d_dir=/home/$d_user/Containers`, mounts
   `/var/cache/apt-<distro>`, omits `--hostname`.
 - `d_target` accepts both long (`gnome-antigravity`) and abbreviated (`gnome-agy`,
-  `gnome-agyide`, `lxqt-oc`, `gnome-cl`, `lxqt-cx`) forms; image tags always keep the full
+  `lxqt-oc`, `gnome-cl`, `lxqt-cx`) forms; image tags always keep the full
   name (`vnc-desktop-ubuntu:gnome-antigravity-2604`).
 - **VNC / noVNC port bases** (`<base>+N`):
   | Distro / layer | VNC | noVNC |
@@ -43,7 +43,6 @@ description: >-
   | *(reserved: omarchy)* | *7100* | *6280* |
   | `opencode` | 7150 | 6330 |
   | `antigravity` | 7200 | 6380 |
-  | `antigravity_IDE` | 7250 | 6430 |
   | `fedora` | 7350 | 6530 |
   | `claude` | 7400 | 6580 |
   | `codex` | 7500 | 6630 |
@@ -91,7 +90,21 @@ description: >-
   - `d_uncommit` and `d_rm` remove it; `d_test` and `d_screenshots` ignore it (`d_use_commit=0`).
   - Desktops and agents always build on the built images only.
 
-## 5. Networking, TLS, and nested podman
+## 5. Prebuilt images (`d_pull`, `release-images.yml`)
+- `.github/workflows/release-images.yml` (on a published release, or `workflow_dispatch`
+  with `userid`/`user_uid`/`user_gid`, optional `antigravity_version`, and `push` off for
+  a dry run) builds the Ubuntu `gnome-<agent>` targets natively on `amd64` and `arm64`
+  runners, smoke-tests them, and pushes multi-arch manifests to
+  `ghcr.io/<repo owner>/vnc-desktop-ubuntu` (`d_registry` in `env.rc` must match). Image
+  descriptions come from `env.rc` (`_d_desc`); a new published target needs its own
+  `desc_*`/`TAG_*` lines in the workflow and a line in `docs/README.md` "Prebuilt images
+  (GHCR)".
+- `d_pull` pulls `$d_registry/<image>:<tag>` and tags it `localhost/<image>:<tag>` for
+  `d_run`; it fails with "a local d_build is required" when `d_registry` is empty or the
+  tag isn't published, and warns when the image user (default `ed`, `1001:1001`) differs
+  from `d_user`. Unit test 11 in `tests/test_env.sh`.
+
+## 6. Networking, TLS, and nested podman
 - Published on all interfaces by default (trusted LAN); `d_bind=127.0.0.1` in `.env`
   restricts `d_run` to localhost.
 - Default `d_run_opts=("-d" "--cap-add=NET_RAW")`; mounts use `label=disable` (not `:z`).

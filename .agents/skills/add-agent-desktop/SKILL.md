@@ -11,8 +11,8 @@ description: >-
 
 Agent desktops are Layer 3 images built on top of a distro's desktop stage
 (`BASE=localhost/vnc-desktop-<distro>:<desktop>[-<version>]`), named `<desktop>-<agent>`.
-For packaging notes on existing agents (`opencode`, `antigravity`, `antigravity_IDE`,
-`claude`, `codex`), read `references/existing-agents.md`.
+For packaging notes on existing agents (`opencode`, `antigravity`, `claude`,
+`codex`), read `references/existing-agents.md`.
 
 ## Procedure
 
@@ -54,7 +54,7 @@ For packaging notes on existing agents (`opencode`, `antigravity`, `antigravity_
    - For new agent layers, follow the `self-contained-layer` skill: put the table extensions
      (`d_agents`, `d_agent_abbrs`/`d_agent_fulls`, `d_vnc_ports0`/`d_novnc_ports0`,
      `d_targets_<distro>`, `d_descs`) and any function wrappers in `container/<agent>/env.rc`,
-     sourced by one line at the end of top-level `env.rc`, and add it to `.github/workflows/ci.yml`.
+     sourced by one line at the end of top-level `env.rc`, and add it to `tests/shellcheck.sh`.
    - Allocate a dedicated VNC / noVNC port base pair (unused 50-port block; avoid 7100/6280
      used by `omarchy`; see `runtime-and-env` skill for allocated bases). Ports belong to
      the agent layer (shared across desktops and distros for that agent).
@@ -69,10 +69,11 @@ For packaging notes on existing agents (`opencode`, `antigravity`, `antigravity_
      Prebuilt images (if published), `d_all` list, and Day-to-day section.
    - Update the overview `README.md` ("Agent desktops, ready to go" list) and
      `docs/Advantages-article.md`.
-   - Update `AGENTS.md`: intro, `container/` summary, Architectures, and Port & instance scheme.
+   - Update `AGENTS.md`'s intro list of agent desktops (target and distros), the port
+     table in the `runtime-and-env` skill, and `references/existing-agents.md`.
 
 ## Validation
-- `shellcheck` passes on all scripts and `bash tests/test_env.sh` passes.
+- `bash tests/shellcheck.sh`, `bash tests/test_env.sh` and `bash tests/doc_paths.sh` pass.
 - `[d_distro=<distro>] d_test N <desktop>-<agent>` passes (`0 failed`), with zero
   unconsumed build-arg warnings.
 - Verify the app actually launches on the desktop via `d_exec -s -d <app>` (with

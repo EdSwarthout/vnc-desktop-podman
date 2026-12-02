@@ -21,10 +21,9 @@ Debian `gnome`, Fedora, Arch `openbox`), read `references/desktop-specifics.md`.
      and a header comment listing stages (follow `container/xfce/Containerfile`).
    - Add stage `FROM ${BASE} AS <distro>`, `USER root`, and declare unused
      `ARG USERID`, `ARG USER_UID`, `ARG USER_GID` (prevents unconsumed build-arg warnings).
-   - Add one **sorted** package install `RUN` with that distro's cache cleanup tail:
-     - Ubuntu/Debian: `apt-get update && apt-get install -y --no-install-recommends ... && { mountpoint -q /var/cache/apt-<distro> || apt-get clean; } && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin`
-     - Fedora: `dnf -y install ... && { mountpoint -q /var/cache/apt-fedora || dnf clean all; }`
-     - Arch: `pacman -Syu --noconfirm --needed ... && { mountpoint -q /var/cache/apt-archlinux || rm -rf /var/cache/apt-archlinux/*; } && rm -rf /var/lib/pacman/sync/*`
+   - Add one **sorted** package install `RUN` (`apt-get install -y --no-install-recommends`,
+     `dnf -y install`, or `pacman -Syu --noconfirm --needed`) ending with that distro's
+     cache cleanup tail, exactly as in the `distro-packaging` skill (section 1).
    - Write `/usr/local/bin/vnc-session` (replaces `vnc`'s xterm session; inherits `+x`).
    - End with `USER ${USERID}`.
 
@@ -72,13 +71,15 @@ Debian `gnome`, Fedora, Arch `openbox`), read `references/desktop-specifics.md`.
 8. **Update documentation and gallery:**
    - `docs/README.md` (user guide): intro table, file table, Images table, Desktops section, `d_all` list.
    - `README.md` (overview): the distro/desktop table.
-   - `AGENTS.md`: intro, Repository layout, Design decisions (Desktop specifics).
+   - `AGENTS.md`: the intro list of desktops per distro; desktop quirks go in
+     `references/desktop-specifics.md` (Wayland: the `wayland-desktops` skill's references).
    - Capture fresh-home screenshot: `[d_distro=<distro>] d_screenshots N <desktop>` and add
      a section in `docs/Desktop-Screenshot-Examples.md`.
 
 ## Wayland desktops
 Wayland compositors can't be a session on the VNC X server; two patterns exist (Ubuntu
-`labwc`, `gnomewl`; details, traps and tests in the wayland-desktops skill):
+`labwc` and `gnomewl`, Arch `labwc` and `hyprland`; details, traps and tests in the
+wayland-desktops skill):
 - **Compositor + wayvnc** (wlroots, `container/labwc/`): install `container/vnc-wayland`
   as `/usr/local/bin/vnc-wayland` (its presence makes `start.sh` run it instead of
   `vncserver`), and make `vnc-session` exec the compositor on wlroots' headless backend
@@ -101,6 +102,6 @@ Wayland compositors can't be a session on the VNC X server; two patterns exist (
   arguments.
 
 ## Validation
-- `shellcheck` passes on all scripts and `bash tests/test_env.sh` passes.
+- `bash tests/shellcheck.sh`, `bash tests/test_env.sh` and `bash tests/doc_paths.sh` pass.
 - `[d_distro=<distro>] d_test N <desktop>` passes all checks (`0 failed`), and the
   captured PNG in `/tmp/d_test/` looks clean.

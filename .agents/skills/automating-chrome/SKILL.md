@@ -105,11 +105,11 @@ Relevant files:
 - `.containerignore` (`!container/chrome/install_chrome_devtools`)
 - `env.rc` (`d_dirs[devtools]=chrome`, `d_descs[devtools]`, `_d_distro`, `d_vnc_ports0`/`d_novnc_ports0`)
 - `chrome/env.rc`, `chrome/README.md`, `chrome/playwright.md`, `chrome/search_screenshot.py`
-- `tests/test_env.sh`, `.github/workflows/ci.yml`, `.agents/skills/nested-testing/SKILL.md`
+- `tests/test_env.sh`, `tests/shellcheck.sh`, `.agents/skills/nested-testing/SKILL.md`
 
 Validation checklist:
-1. Run `shellcheck` (including `chrome/env.rc` and `container/chrome/install_chrome_devtools`)
-   and `bash tests/test_env.sh` (`0 failed`).
+1. Run `bash tests/shellcheck.sh` (it covers `chrome/env.rc` and
+   `container/chrome/install_chrome_devtools`) and `bash tests/test_env.sh` (`0 failed`).
 2. Run nested `d_test` on an unused instance number:
    ```bash
    source ./env.rc
@@ -131,8 +131,8 @@ Validation checklist:
 - **Order of `d_target` and `d_select`:** `d_target=devtools d_select 20` only sets
   `d_target` for `d_select`. In multi-line scripts, set `d_target=devtools` in the shell
   before running `d_select`, `d_chrome`, `d_devtools`, and `d_rm`.
-- **Launching GUI Chrome manually:** Always use `d_exec -s` (session bus + stripped ambient
-  caps), never plain `podman exec -d` (retains ambient `NET_RAW`, breaking `bwrap`/GTK).
+- **Launching GUI Chrome manually:** use `d_exec -s` (session bus + stripped ambient caps;
+  see the `NET_RAW` gotcha in AGENTS.md).
 - **Page IDs and slow URLs:** `list_pages` may assign page ID `2` (or omit `## Pages` if a
   remote URL is still pending); parse the page ID from `d_devtools list_pages` and use
   `data:text/html,<title>...</title>...` URLs for deterministic offline tests.

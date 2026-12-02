@@ -13,12 +13,6 @@ Packaging notes for existing agent desktops under `container/<agent>/`:
   `ANTIGRAVITY_VERSION`/`ANTIGRAVITY_TGZ` override, `linux-x64`/`linux-arm`, `ldd` check,
   wrapper + `antigravity.desktop`, Python SDK `google-antigravity` in user-owned `/opt/venv`
   with `uv` in `/opt/uv`); `ubuntu` and `fedora` are `FROM app`.
-- **`antigravity_IDE`** (`gnome-antigravity_IDE` / `gnome-agyide`; Ubuntu):
-  Self-contained layer (`container/antigravity_IDE/{Containerfile,env.rc,README.md}`).
-  Wraps `_d_distro` to build `ubuntu` on top of `<desktop>-antigravity`, adding legacy
-  Antigravity IDE from Google's `antigravity-debian` apt repo wrapped as
-  `/usr/local/bin/antigravity-ide` + `antigravity-ide.desktop` while preserving the App's
-  `antigravity` and `.desktop`. Historical reference only (APT/RPM repos are legacy 1.x).
 - **`claude`** (`gnome-claude`; Ubuntu on `gnome` only, beta):
   Anthropic apt repo + `gnome-keyring` + wrapper seeding a passwordless plaintext keyring
   when `~/.local/share/keyrings/default` is absent.
