@@ -144,7 +144,8 @@ lxqt_line=$(grep -F '[podman build ' <<< "$out" | grep -F -- '-t vnc-desktop-ubu
 opencode_line=$(grep -F '[podman build ' <<< "$out" | grep -F -- '-t vnc-desktop-ubuntu:lxqt-opencode-2604' || true)
 if grep -Fq -- '--pull=newer --no-cache' <<< "$browser_line" \
    && grep -Fq -- 'container/deb/Containerfile' <<< "$browser_line" \
-   && grep -Fq -- '--build-arg DISTRO=ubuntu --build-arg USER_FILES_GLOB=ubunt[u]' <<< "$browser_line" \
+   && grep -Fq -- '--build-arg DISTRO=ubuntu' <<< "$browser_line" \
+   && ! grep -Fq -- 'USER_FILES_GLOB' <<< "$browser_line" \
    && grep -Fq -- '--build-arg USER_GID=' <<< "$browser_line" \
    && grep -Fq -- '--no-cache' <<< "$lxqt_line" \
    && ! grep -Fq -- '--pull' <<< "$lxqt_line" \
@@ -157,7 +158,8 @@ else
 fi
 
 out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/cache'; d_distro=debian d_target=gnome d_build")
-if grep -Fq -- '--build-arg DISTRO=debian --build-arg USER_FILES_GLOB=debia[n]' <<< "$out" \
+if grep -Fq -- '--build-arg DISTRO=debian' <<< "$out" \
+   && ! grep -Fq -- 'USER_FILES_GLOB' <<< "$out" \
    && grep -Fq -- '-t vnc-desktop-debian:gnome-13' <<< "$out"; then
     pass "d_build debian uses deb/Containerfile with DISTRO=debian"
 else
@@ -608,6 +610,102 @@ if run_env "container=; source '$repo/env.rc'; d_distro=debian d_target=kde d_pu
     fail "d_pull invalid target" "expected debian+kde to fail"
 else
     pass "d_pull rejects invalid distro+target"
+fi
+
+# 12. container/user-files: d_build_user_files, d_user_files=1|PATH, d_user_files_dirs
+mkdir -p "$tmp/uf/tree/common/.config/app" "$tmp/uf/tree/ubuntu" "$tmp/uf/flat"
+printf 'common-rc\n' > "$tmp/uf/tree/common/.bashrc"
+printf 'common-only\n' > "$tmp/uf/tree/common/.config/app/conf"
+printf 'ubuntu-rc\n' > "$tmp/uf/tree/ubuntu/.bashrc"
+printf 'ubuntu-alias\n' > "$tmp/uf/tree/ubuntu/.bash_aliases"
+printf 'flat-rc\n' > "$tmp/uf/flat/.myrc"
+tar -C "$tmp/uf/flat" -czf "$tmp/uf/seed.tar.gz" .myrc
+printf 'not a tar\n' > "$tmp/uf/bad.txt"
+
+# Layered common/ + <distro>/ packing, determinism, and preserving GHCR image user (ed)
+uf_ref=localhost/vnc-desktop-ubuntu:gnome-antigravity-2604
+out=$(run_env "STUB_INSPECT=ed STUB_IMAGES='$uf_ref' container=; source '$repo/env.rc'
+    podman() {
+        if [ \"\${1:-}\" = image ] && [ \"\${2:-}\" = inspect ]; then echo ed; return 0; fi
+        if [ \"\${1:-}\" = image ] && [ \"\${2:-}\" = exists ]; then [ \"\${3:-}\" = '$uf_ref' ]; return; fi
+        if [ \"\${1:-}\" = build ]; then
+            local ctx=\${*: -1}
+            cp \"\$ctx/user_files.tar\" '$tmp/uf/out1.tar'
+        fi
+        echo \"[podman \$*]\"
+    }
+    d_target=gnome-agy d_build_user_files '$tmp/uf/tree'" 2>&1)
+out2=$(run_env "STUB_INSPECT=ed STUB_IMAGES='$uf_ref' container=; source '$repo/env.rc'
+    podman() {
+        if [ \"\${1:-}\" = image ] && [ \"\${2:-}\" = inspect ]; then echo ed; return 0; fi
+        if [ \"\${1:-}\" = image ] && [ \"\${2:-}\" = exists ]; then [ \"\${3:-}\" = '$uf_ref' ]; return; fi
+        if [ \"\${1:-}\" = build ]; then
+            local ctx=\${*: -1}
+            cp \"\$ctx/user_files.tar\" '$tmp/uf/out2.tar'
+        fi
+        echo \"[podman \$*]\"
+    }
+    d_target=gnome-agy d_build_user_files '$tmp/uf/tree'" 2>&1)
+mkdir -p "$tmp/uf/extracted"
+tar -C "$tmp/uf/extracted" -xf "$tmp/uf/out1.tar"
+if grep -Fq -- "container/user-files/Containerfile --target user-files --build-arg BASE=$uf_ref --build-arg USERID=ed" <<< "$out" \
+   && [ "$(cat "$tmp/uf/extracted/.bashrc")" = "ubuntu-rc" ] \
+   && [ "$(cat "$tmp/uf/extracted/.config/app/conf")" = "common-only" ] \
+   && [ "$(cat "$tmp/uf/extracted/.bash_aliases")" = "ubuntu-alias" ] \
+   && cmp -s "$tmp/uf/out1.tar" "$tmp/uf/out2.tar"; then
+    pass "d_build_user_files layers common/ + <distro>/ deterministically and preserves image USER (ed)"
+else
+    fail "d_build_user_files layered" "out=$out | out2=$out2"
+fi
+
+# Flat external dir, tar.gz archive, and per-distro d_user_files_dirs override
+uf_deb=localhost/vnc-desktop-debian:gnome-13
+out_flat=$(run_env "STUB_INSPECT=tester STUB_IMAGES='$uf_ref' container=; source '$repo/env.rc'; d_target=gnome-agy d_build_user_files '$tmp/uf/flat'" 2>&1)
+out_tar=$(run_env "STUB_INSPECT=tester STUB_IMAGES='$uf_ref' container=; source '$repo/env.rc'; d_target=gnome-agy d_build_user_files '$tmp/uf/seed.tar.gz'" 2>&1)
+out_map=$(run_env "STUB_INSPECT=tester STUB_IMAGES='$uf_deb' container=; source '$repo/env.rc'; d_user_files_dirs[debian]='$tmp/uf/flat'; d_distro=debian d_target=gnome d_build_user_files" 2>&1)
+if grep -Fq -- "packed $tmp/uf/flat" <<< "$out_flat" \
+   && grep -Fq -- "source archive $tmp/uf/seed.tar.gz" <<< "$out_tar" \
+   && grep -Fq -- "BASE=$uf_deb --build-arg USERID=tester" <<< "$out_map" \
+   && grep -Fq -- "packed $tmp/uf/flat" <<< "$out_map"; then
+    pass "d_build_user_files supports flat dir, tar.gz archive, and d_user_files_dirs[<distro>]"
+else
+    fail "d_build_user_files sources" "flat=$out_flat | tar=$out_tar | map=$out_map"
+fi
+
+# Error cases: missing image, missing explicit source, unreadable non-tar file
+out_noimg=$(run_env "container=; source '$repo/env.rc'; d_target=gnome-agy d_build_user_files '$tmp/uf/flat'" 2>&1 || true)
+out_nosrc=$(run_env "STUB_IMAGES='$uf_ref' container=; source '$repo/env.rc'; d_target=gnome-agy d_build_user_files '$tmp/uf/nope'" 2>&1 || true)
+out_badtar=$(run_env "STUB_IMAGES='$uf_ref' container=; source '$repo/env.rc'; d_target=gnome-agy d_build_user_files '$tmp/uf/bad.txt'" 2>&1 || true)
+if grep -Fq 'not found (run d_pull or d_build first)' <<< "$out_noimg" \
+   && grep -Fq 'source not found' <<< "$out_nosrc" \
+   && grep -Fq 'not a readable tar archive' <<< "$out_badtar"; then
+    pass "d_build_user_files rejects missing image, missing explicit source, and invalid archive"
+else
+    fail "d_build_user_files errors" "noimg=$out_noimg | nosrc=$out_nosrc | badtar=$out_badtar"
+fi
+
+# Auto-hook on d_pull when d_user_files is set (off by default; no double-wrap on re-source)
+out_pull_off=$(run_env "STUB_INSPECT=ed STUB_IMAGES='$uf_ref' container=; source '$repo/env.rc'; d_target=gnome-agy d_pull" 2>&1)
+out_pull_on=$(run_env "STUB_INSPECT=ed STUB_IMAGES='$uf_ref' container=; source '$repo/env.rc'; source '$repo/env.rc'; d_user_files='$tmp/uf/tree' d_target=gnome-agy d_pull" 2>&1)
+uf_pull_lines=$(grep -F '[podman build ' <<< "$out_pull_on" | grep -F 'container/user-files/Containerfile' || true)
+if ! grep -Fq 'container/user-files/Containerfile' <<< "$out_pull_off" \
+   && [ "$(grep -cF 'container/user-files/Containerfile' <<< "$uf_pull_lines")" -eq 1 ] \
+   && grep -Fq -- "BASE=$uf_ref --build-arg USERID=ed" <<< "$uf_pull_lines"; then
+    pass "d_pull runs d_build_user_files once when d_user_files is enabled (and not when 0)"
+else
+    fail "d_pull user_files hook" "off=$out_pull_off | on=$out_pull_on"
+fi
+
+# Auto-hook on d_build runs ONLY on the top-level target (not recursive browser/lxqt parents)
+uf_oc=localhost/vnc-desktop-ubuntu:lxqt-opencode-2604
+out_bld=$(run_env "STUB_INSPECT=tester STUB_IMAGES='$uf_oc' container=; source '$repo/env.rc'; source '$repo/env.rc'; d_dir='$tmp/cache'; d_user_files='$tmp/uf/tree' d_target=lxqt-oc d_build" 2>&1)
+uf_bld_lines=$(grep -F '[podman build ' <<< "$out_bld" | grep -F 'container/user-files/Containerfile' || true)
+if [ "$(grep -cF 'container/user-files/Containerfile' <<< "$uf_bld_lines")" -eq 1 ] \
+   && grep -Fq -- "-t $uf_oc" <<< "$uf_bld_lines" \
+   && grep -Fq -- "BASE=$uf_oc" <<< "$uf_bld_lines"; then
+    pass "d_build with d_user_files runs user-files layer once on top-level target only (safe on re-source)"
+else
+    fail "d_build user_files hook" "lines=$uf_bld_lines | all=$out_bld"
 fi
 
 echo "$fails failed"

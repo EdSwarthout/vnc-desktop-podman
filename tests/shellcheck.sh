@@ -10,6 +10,7 @@ bash_scripts=(
     chrome/env.rc
     container/sshd/env.rc
     container/sshd/sshd-start.sh
+    container/user-files/env.rc
     container/start.sh
     container/vnc-pkg
     container/vncserver-wrapper

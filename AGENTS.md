@@ -32,7 +32,7 @@ your task):
 |---|---|
 | `self-contained-layer` | Adding a self-contained `container/<name>/` layer (`<name>-start.sh`, `env.rc` table extensions & `eval` function wrapping, `.containerignore`, CI) |
 | `runtime-and-env` | `env.rc`, port & instance naming, `start.sh`, `vncserver-wrapper`, `vnc-pkg`/`d_commit`, `nested-subids`, TLS/passwords, `d_bind`/networking |
-| `distro-packaging` | Layer 1 `deb`/`fedora`/`archlinux` Containerfiles (`base`/`vnc`/`browser`), shared package caches, `user_files.tar`, CLI installers, distro quirks |
+| `distro-packaging` | Layer 1 `deb`/`fedora`/`archlinux` Containerfiles (`base`/`vnc`/`browser`), shared package caches, CLI installers, distro quirks |
 | `add-desktop` | Adding/modifying X11 desktops, sessions, panel defaults, screen-lock prevention, gallery screenshots (`references/desktop-specifics.md`) |
 | `wayland-desktops` | `labwc`, `hyprland`, `gnomewl`, `vnc-wayland`, `d_rdp`, `d_dri_render` GPU passthrough (`references/{labwc-hyprland,gnomewl,gpu-render-node}.md`) |
 | `add-agent-desktop` | Adding/modifying `<desktop>-<agent>` images, Electron wrappers, SDK venvs, keyrings (`references/existing-agents.md`) |

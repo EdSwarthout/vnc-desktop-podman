@@ -144,7 +144,6 @@ jobs:
             -f container/deb/Containerfile --target browser \
             --build-arg BASE=docker.io/library/ubuntu:26.04 \
             --build-arg DISTRO=ubuntu \
-            --build-arg 'USER_FILES_GLOB=ubunt[u]' \
             --build-arg "USERID=${USERID}" \
             --build-arg "USER_UID=${USER_UID}" \
             --build-arg "USER_GID=${USER_GID}" \

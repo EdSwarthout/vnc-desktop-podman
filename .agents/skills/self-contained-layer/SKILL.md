@@ -12,8 +12,10 @@ description: >-
 
 A layer that needs runtime setup or `env.rc` changes keeps them in `container/<name>/`,
 not in the shared `container/start.sh` or the top-level `env.rc` functions.
-Reference example in the repo: `container/sshd/` (daemon + start wrapper + `d_run` wrapper +
-helpers). `chrome/env.rc` is an older helper-only extension (no layer directory of its own).
+Reference examples in the repo: `container/sshd/` (daemon + start wrapper + `d_run` wrapper +
+helpers) and `container/user-files/` (generic overlay `Containerfile` + `d_pull`/`d_build`
+wrappers + `d_build_user_files`). `chrome/env.rc` is an older helper-only extension (no layer
+directory of its own).
 
 ## 1. Directory layout (`container/<name>/`)
 - `Containerfile` — `ARG BASE=...`, `FROM ${BASE} AS <distro>`, `ARG USERID`, `ARG USER_UID`,

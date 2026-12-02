@@ -46,9 +46,10 @@ Layer 1 builds `base` → `vnc` → `browser` for each distro:
   `install_opencode`, `install_codex`, `install_grok`, `install_t3code` are copied to
   `/usr/local/bin` in every `browser` stage; run by user into the home volume (self-updating,
   never baked into images). Grok and T3 Code are CLI installers only (no agent desktops).
-- **`user_files/<distro>/`** (gitignored, user's private files — never edit or print):
-  packed into `/usr/local/share/user_files.tar` via bracket-glob `COPY` with `LICENSE`
-  sentinel and unpacked on first boot over `/etc/skel`.
+- **`user_files.tar`** is no longer baked into Layer 1 (`base`); it is applied as a
+  generic top-level overlay by `container/user-files/` (`d_build_user_files`, or
+  automatically after `d_pull`/`d_build` when `d_user_files=1` or a dir/tar path). Never
+  edit or print the user's `user_files/` directory.
 
 ## 3. Architecture neutrality
 - Ubuntu, Debian, Fedora, and Google Chrome all build on `amd64` and `arm64`

@@ -21,8 +21,8 @@ export SHELL=${SHELL:-/bin/bash}
 
 # New home: seed dotfiles from /etc/skel (the volume mount hides what useradd copied)
 # and put ~/.local/bin (native Claude install) on PATH for non-login shells too. Last,
-# the image's user_files/<distro> (see the Containerfiles' base stage), only here, on
-# first boot: they replace what's there (e.g. a .bashrc of your own), but the home
+# any user_files.tar overlaid by d_build_user_files (container/user-files/), only here,
+# on first boot: it replaces what's there (e.g. a .bashrc of your own), while the home
 # dir's own mode is kept.
 if [ ! -f ~/.bashrc ]; then
     cp -r --update=none /etc/skel/. ~/

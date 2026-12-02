@@ -2,7 +2,6 @@
 # this it would send omarchy's multi-GB rootfs, logs, and .env with the VNC password).
 # A new COPY source must be added here (the build fails with "no such file").
 *
-!LICENSE
 !container/archlinux/neatvnc-rebuild
 !container/chrome/install_chrome_devtools
 !container/cli-installers
@@ -27,4 +26,3 @@
 !container/vnc-pkg
 !container/vnc-wayland
 !container/vncserver-wrapper
-!user_files

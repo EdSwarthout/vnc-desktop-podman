@@ -33,11 +33,12 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `container/cli-installers/` | `install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`, in every `browser` stage (see [CLI installers](#cli-installers)) |
 | `container/start.sh` | Container entrypoint (all images): first-boot setup, starts the VNC session if the stage has one |
 | `container/sshd/` | User SSH server (Dropbear on port 2222, keys only, in every `base` stage): `sshd-start.sh`, `sshd-setup`, `session-env.sh`, and `env.rc` (`d_ssh`, `d_ssh_enroll`) |
+| `container/user-files/` | Generic `user_files.tar` overlay stage (`Containerfile` and `env.rc`: `d_build_user_files`, `d_user_files=1\|PATH`) for customizing pulled or built images without rebuilding |
 | `container/vnc-pkg` | `/usr/local/sbin/vnc-pkg` (sudo-allowed) + `/usr/local/bin/vnc-pkg` wrapper: upgrade, install, or remove repo packages inside an instance |
 | `container/vncserver-wrapper` | `/usr/local/bin/vncserver` in every `vnc` stage: runs the VNC X server and the session in the foreground |
 | `container/vnc-wayland` | `/usr/local/bin/vnc-wayland` in `labwc` and `hyprland`: runs the compositor and `wayvnc` in the foreground, in place of `vncserver` |
 | `container/nested-subids` | Fits nested podman's sub-IDs to the container at boot (all images) |
-| `user_files/<distro>/` | Your files for new homes (not in git; see [below](#run-an-instance)) |
+| `user_files/` | Your files for new homes (`common/` + `<distro>/`, not in git; overlaid by `d_build_user_files`, see [below](#run-an-instance)) |
 | `chrome/`       | Chrome automation: `env.rc` (`d_chrome`, `d_chrome_mcp`, `d_devtools`, sourced by the top-level `env.rc`), `search_screenshot.py`, [playwright.md](../chrome/playwright.md), and a [README](../chrome/README.md) of the options |
 | `tests/`        | `tests.sh` (nested podman checks), `screenshot.sh` (desktop screenshot), `lock.sh` (the screen can't be locked), `wayvnc_pointer.sh` / `rfb_pointer.py` (Wayland pointer updates), `shellcheck.sh` (ShellCheck lint), `doc_paths.sh` (doc path/link check), `test_env.sh` (`env.rc` unit tests) |
 | `docs/`         | This guide; [screenshots](Desktop-Screenshot-Examples.md) of each desktop; [article](Advantages-article.md) on the advantages |
@@ -358,7 +359,9 @@ d_run_opts=("-d" "--cap-add=NET_RAW" "--userns=keep-id:uid=1001,gid=1001")
 ```
 
 or build locally with `d_build` for your own UID/GID. Override `d_registry` in `.env` to
-pull from a fork.
+pull from a fork. To seed new homes from a pulled image with your own dotfiles, set
+`d_user_files=1` (or a path) before `d_pull`, or run `d_build_user_files` afterwards
+(see [Run an instance](#run-an-instance)).
 
 ### Distros
 
@@ -505,14 +508,26 @@ image's session, unless the home has one (a customised one is kept).
 `d_run` uses `--replace`, so running it again restarts the instance from the
 current image; the home dir is kept.
 
-**Your own files in new homes:** put them in `user_files/<distro>/` at the top of
-the repo (`user_files/ubuntu/`, `user_files/debian/`, …; gitignored; the desktops and
-agent desktops use their distro's; before the `container/` move they were in
-`<distro>/user_files/`: move them), laid out as in the home, e.g. `.bashrc`,
-`.bash_aliases`, `Downloads/…`, and `d_build`. The build packs them into the
-image (`/usr/local/share/user_files.tar`; changing them rebuilds every stage),
-and on a new home's first boot `start.sh` unpacks them, over the `/etc/skel`
-defaults. Existing homes are not touched, and later edits in the home are kept.
+**Your own files in new homes (`d_build_user_files`):** put dotfiles or assets in
+`user_files/common/` (shared across distros) and/or `user_files/<distro>/` (`ubuntu/`,
+`debian/`, `fedora/`, `archlinux/`; gitignored; distro files override `common/`), laid
+out as in the home (e.g. `.bashrc`, `.bash_aliases`, `Downloads/…`). Run
+`d_build_user_files` on any built or `d_pull`'d GHCR image to overlay
+`/usr/local/share/user_files.tar` in a ~1-second generic stage without rebuilding `base`
+or any desktop layer (preserving the image's user, e.g. `ed` on GHCR images). On a new
+home's first boot, `start.sh` unpacks `/usr/local/share/user_files.tar` over `/etc/skel`.
+Existing homes are not touched, and later edits in the home are kept.
+
+- Set `d_user_files=1` (in `.env` or per command) to run `d_build_user_files`
+  automatically after `d_pull` and after top-level `d_build` (intermediate parent stages
+  stay clean and cacheable).
+- Alternative sources (directory or `.tar`/`.tar.gz`/`.tar.xz`/`.tar.zst` archive):
+  - `d_user_files=/path/to/dir-or-archive` (e.g. a shared NFS directory or `~/dotfiles`;
+    if a directory contains `common/` or `<distro>/`, those are layered; otherwise the
+    directory is packed directly)
+  - `d_user_files_dirs[<distro>]=/path/to/dir-or-archive` for per-distro overrides
+  - `d_build_user_files /path/to/dir-or-archive` for a one-off source
+
 They are in the image, so leave out secrets if you share it. A `.bashrc` of your
 own should keep `start.sh`'s additions (the `~/.local/bin` PATH lines, and the
 `D_NAME` prompt lines for nested instances): copy them from a home it set up.
@@ -799,6 +814,7 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_pull [OPTS...]` | Pull prebuilt `$d_distro`/`$d_target` from `$d_registry` and tag it locally |
 | `d_build [OPTS...]` | Build `$d_target` (and any parent layers it depends on) for `$d_distro` |
 | `d_build_fresh [OPTS...]` | `d_build --pull=newer --no-cache` (refresh base image, packages, and Chrome) |
+| `d_build_user_files [SOURCE] [OPTS...]` | Overlay `/usr/local/share/user_files.tar` onto the current built or pulled image |
 | `d_select N` | Select instance number `N` (`1..49`) |
 | `d_run_new` | Select the next unused instance number for `$d_distro`/`$d_target` |
 | `d_run` | Create/replace and start the selected instance (`--replace`, keeps home) |
@@ -839,6 +855,7 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_dri_render` | *(empty: CPU)* | GPU render node for Wayland desktops: `auto` (Intel/AMD) or `/dev/dri/renderDNNN` |
 | `d_rdp` | `0` | Set `1` to publish `gnomewl`'s RDP port (`7450+N`) |
 | `d_ssh` / `d_ssh_offset` | `0` / `1000` | Set `d_ssh=1` to publish an instance's SSH port (VNC port + `d_ssh_offset`) |
+| `d_user_files` / `d_user_files_dirs[<distro>]` | `0` / *(empty)* | Set `1` (repo `user_files/`) or a dir/tar path to auto-overlay `user_files.tar` after `d_pull`/`d_build` |
 | `d_novnc_cert` / `d_novnc_key` | *(self-signed)* | Host PEM certificate/key copied into instances for trusted noVNC HTTPS |
 | `d_all_cmd` | `d_vnc` | Command `d_all` runs once each desktop is ready (empty for none) |
 | `d_shot_wait` | `30` | Extra settle seconds before screenshots in `d_screenshots` / `d_test` |

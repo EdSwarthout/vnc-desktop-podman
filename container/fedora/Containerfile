@@ -204,20 +204,6 @@ RUN printf '%s\n' '#!/bin/sh' \
 # sshd-start.sh, the CMD of every stage: the user's SSH server, then start.sh.
 COPY --chmod=755 container/start.sh container/sshd/sshd-start.sh /usr/local/bin/
 
-# Files for the home: user_files/fedora/ at the repo root (gitignored, may be absent:
-# the [a] in its COPY path is a glob, so a missing one matches nothing) is packed into
-# /usr/local/share/user_files.tar, which start.sh unpacks into a new home on its first
-# boot, over /etc/skel's copies. Changing them rebuilds every later stage. LICENSE
-# is only there because COPY fails when no source exists (a user_files/fedora/LICENSE
-# would be dropped). The files are in the image: no secrets, if the image is shared.
-COPY LICENSE user_files/fedor[a] /tmp/user_files/
-RUN rm /tmp/user_files/LICENSE \
-    && if [ -n "$(ls -A /tmp/user_files)" ]; then \
-           find /tmp/user_files -mindepth 1 -maxdepth 1 -printf '%P\0' \
-           | tar -C /tmp/user_files --null -T - --owner=0 --group=0 -cf /usr/local/share/user_files.tar; \
-       fi \
-    && rm -rf /tmp/user_files
-
 USER ${USERID}
 WORKDIR /home/${USERID}
 CMD ["/usr/local/bin/sshd-start.sh"]

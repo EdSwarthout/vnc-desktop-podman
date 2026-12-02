@@ -21,7 +21,8 @@ description: >-
   and `d_descs` (add new distros/targets there, or in `container/<name>/env.rc`).
 - Sourced extensions at the end of `env.rc` (in order): `chrome/env.rc` (`d_chrome`,
   `d_chrome_mcp`, `d_devtools`), `container/sshd/env.rc` (`d_ssh`, `d_ssh_enroll`, plus
-  `d_run` wrapper).
+  `d_run` wrapper), `container/user-files/env.rc` (`d_build_user_files`, `d_user_files=1|PATH`,
+  plus `d_pull` and top-level `d_build` wrappers).
 - Keep `bash tests/shellcheck.sh` (0 warnings), `bash tests/test_env.sh`, and
   `bash tests/doc_paths.sh` passing.
 

@@ -1,0 +1,11 @@
+ARG BASE=localhost/vnc-desktop-ubuntu:lxqt-2604
+
+# Generic layer that writes /usr/local/share/user_files.tar onto any built or pulled
+# image (all distros, desktops, and agent desktops, amd64 and arm64). Built by
+# d_build_user_files (container/user-files/env.rc) with a temporary build context
+# containing user_files.tar; preserves CMD, WORKDIR, ENV, EXPOSE, and OCI labels.
+FROM ${BASE} AS user-files
+ARG USERID=ed
+USER root
+COPY --chmod=644 user_files.tar /usr/local/share/user_files.tar
+USER ${USERID}
