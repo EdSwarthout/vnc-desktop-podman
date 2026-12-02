@@ -17,6 +17,7 @@ jobs:
             env.rc \
             chrome/env.rc \
             container/sshd/env.rc \
+            container/antigravity_IDE/env.rc \
             container/sshd/sshd-start.sh \
             container/start.sh \
             container/vnc-pkg \

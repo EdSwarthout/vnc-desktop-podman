@@ -42,7 +42,7 @@ headless labwc.
 Ready-made images add an AI agent's desktop app to a desktop:
 
 - **OpenCode** Desktop and its terminal UI
-- **Google Antigravity** App and Python SDK
+- **Google Antigravity** App, IDE (`gnome-antigravity_IDE`) and Python SDK
 - **ChatGPT desktop with Codex** (preview)
 - **Claude desktop app** (beta)
 

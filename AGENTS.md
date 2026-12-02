@@ -11,7 +11,7 @@ coding-agent CLI installers, `vnc-pkg`, and nested rootless podman, in three lay
   Debian `gnome` (Shell); Fedora `xfce`, `lxqt`; Arch `openbox`, Wayland `labwc`, `hyprland` (GPU only);
 - **agent desktops** `<desktop>-<agent>` on a desktop: `container/<agent>/Containerfile`:
   `lxqt-opencode`, `lxqt-antigravity` (Ubuntu, Fedora), `gnome-opencode`,
-  `gnome-antigravity`, `gnome-claude` (Ubuntu); `lxqt-codex` (Ubuntu, Fedora),
+  `gnome-antigravity`, `gnome-antigravity_IDE`, `gnome-claude` (Ubuntu); `lxqt-codex` (Ubuntu, Fedora),
   `gnome-codex` (Ubuntu, Debian); an agent's `ubuntu` stage works on any
   Ubuntu desktop (`BASE` is the desktop image);
 plus `devtools` (`container/chrome/`, Chrome automation on Ubuntu's `gnome`).
@@ -58,7 +58,7 @@ Under `container/` (build context is always the repo root):
   `hyprland/` holds `vnc-session` (labwc headless on the render node, Hyprland nested in
   it), `hyprland.lua` and `labwc-rc.xml` (the parent's config). `labwc/` holds its
   `rc.xml`, `menu.xml`, `autostart` and `labwc-no-file-caps.hook` (Arch).
-- `opencode/`, `antigravity/`, `claude/`, `codex/` — agent desktop `Containerfile`s + `README.md`
+- `opencode/`, `antigravity/`, `antigravity_IDE/`, `claude/`, `codex/` — agent desktop `Containerfile`s + `README.md`
   (keep `docs/README.md`'s Agent desktops table in sync).
   - `opencode`: Electron `.deb`/`.rpm` from opencode.ai's "latest" URL (not GitHub);
     shared `setup-opencode.sh` installs `/usr/local/bin/ai.opencode` (`--no-sandbox
@@ -69,6 +69,12 @@ Under `container/` (build context is always the repo root):
     `ANTIGRAVITY_VERSION`/`ANTIGRAVITY_TGZ` override, `linux-x64`/`linux-arm`, `ldd` check,
     wrapper + `antigravity.desktop`, Python SDK `google-antigravity` in user-owned
     `/opt/venv` with `uv` in `/opt/uv`); `ubuntu` and `fedora` are `FROM app`.
+  - `antigravity_IDE`: self-contained layer (`Containerfile`, `env.rc` sourced at the end
+    of top-level `env.rc`, `README.md`) for `d_target=gnome-antigravity_IDE` /
+    `gnome-agyide`; wraps `_d_distro` to build `ubuntu` on top of `<desktop>-antigravity`,
+    adding Antigravity IDE from Google's `antigravity-debian` apt repo wrapped as
+    `/usr/local/bin/antigravity-ide` + `antigravity-ide.desktop` while preserving the
+    App's `antigravity` and `.desktop`.
   - `claude`: `ubuntu` on `gnome` only (beta); Anthropic apt repo + `gnome-keyring` +
     wrapper seeding a passwordless plaintext keyring when `~/.local/share/keyrings/default`
     is absent.
@@ -267,12 +273,12 @@ See `.agents/skills/nested-testing/SKILL.md` for full testing commands.
   `novnc-self.{crt,key}` made on first boot (`openssl` in every `vnc` stage). HTTPS is
   needed from other hosts for noVNC's Web Crypto (secure context), e.g. wayvnc's login.
 - **Port & instance scheme** (N = 1..49): `<short_distro>-<short_target>-<VNC port>`
-  (`u26`, `d13`, `f45`, `arch`; agents abbreviated `agy`/`oc`/`cl`/`cx`, e.g. `u26-lxqt-6901`,
+  (`u26`, `d13`, `f45`, `arch`; agents abbreviated `agy`/`agyide`/`oc`/`cl`/`cx`, e.g. `u26-lxqt-6901`,
   `u26-gnome-agy-7201`; nested prefixes the parent port chain: `7201-u26-gnome-cl-7401`).
   `d_target` accepts both long (`gnome-antigravity`) and abbreviated (`gnome-agy`,
-  `lxqt-oc`, `gnome-cl`, `lxqt-cx`) forms; image tags keep the full name (`vnc-desktop-ubuntu:gnome-antigravity-2604`).
+  `gnome-agyide`, `lxqt-oc`, `gnome-cl`, `lxqt-cx`) forms; image tags keep the full name (`vnc-desktop-ubuntu:gnome-antigravity-2604`).
   VNC / noVNC bases: ubuntu 6900/6080, debian 6950/6130, devtools
-  7000/6180, archlinux 7050/6230, opencode 7150/6330, antigravity 7200/6380, fedora
+  7000/6180, archlinux 7050/6230, opencode 7150/6330, antigravity 7200/6380, antigravity_IDE 7250/6430, fedora
   7350/6530, claude 7400/6580, codex 7500/6630 (7100/6280 reserved for omarchy). RDP: `d_rdp_ports0`
   (`gnomewl` 7450+N → 3389), published by `d_run` only with `d_rdp=1`, on `d_bind`. SSH (every distro and stage): VNC
   port + `d_ssh_offset` (1000, so 7900–8549) → 2222, only with `d_ssh=1`, on `d_bind`. Same distro/layer shares

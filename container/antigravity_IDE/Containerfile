@@ -1,0 +1,50 @@
+# Google Antigravity IDE layer on top of an Antigravity agent desktop image.
+# Built by env.rc (d_target=gnome-antigravity_IDE / gnome-agyide) as
+# vnc-desktop-<distro>:<desktop>-antigravity_IDE[-<version>]. The build context is the repo root.
+#   ubuntu - adds Antigravity IDE (VS Code-based editor, from Google's apt repo) on top of
+#            the distro's <desktop>-antigravity image (Antigravity App + Python SDK).
+# See README.md here.
+
+ARG BASE=localhost/vnc-desktop-ubuntu:gnome-antigravity-2604
+
+# ---------------------------------------------------------------------------------------
+# Stage "ubuntu": adds Google Antigravity IDE (VS Code-based editor) from Google's
+# apt repository on top of <desktop>-antigravity (Antigravity App + Python SDK). Both
+# amd64 and arm64 are published in antigravity-debian.
+# The package installs /usr/share/antigravity/{antigravity,bin/antigravity}, symlinks
+# /usr/bin/antigravity, and writes /usr/share/applications/antigravity.desktop (which
+# would overwrite the App's .desktop file). We preserve the App's /usr/local/bin/antigravity
+# and antigravity.desktop, expose the IDE as /usr/local/bin/antigravity-ide (with
+# --no-sandbox --password-store=basic for rootless containers) and antigravity-ide.desktop,
+# and point antigravity-url-handler.desktop at the wrapper so OAuth callbacks work.
+FROM ${BASE} AS ubuntu
+USER root
+ARG USERID
+ARG USER_UID
+ARG USER_GID
+RUN cp -a /usr/share/applications/antigravity.desktop /tmp/antigravity-app.desktop \
+    && curl -fsSLo /usr/share/keyrings/antigravity-repo-key.asc \
+        https://us-central1-apt.pkg.dev/doc/repo-signing-key.gpg \
+    && echo 'deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/antigravity-repo-key.asc] https://us-central1-apt.pkg.dev/projects/antigravity-auto-updater-dev/ antigravity-debian main' \
+        > /etc/apt/sources.list.d/antigravity.list \
+    && apt-get update && apt-get install -y antigravity \
+    && { mountpoint -q /var/cache/apt-ubuntu || apt-get clean; } \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin \
+    && printf '#!/bin/sh\nexec /usr/share/antigravity/antigravity --no-sandbox --password-store=basic "$@"\n' \
+        > /usr/local/bin/antigravity-ide \
+    && chmod +x /usr/local/bin/antigravity-ide \
+    && test -x /usr/share/antigravity/antigravity \
+    && mv /usr/share/applications/antigravity.desktop /usr/share/applications/antigravity-ide.desktop \
+    && mv /tmp/antigravity-app.desktop /usr/share/applications/antigravity.desktop \
+    && sed -i \
+        -e 's|^Name=Antigravity$|Name=Antigravity IDE|' \
+        -e 's|^Exec=/usr/share/antigravity/antigravity|Exec=/usr/local/bin/antigravity-ide|' \
+        /usr/share/applications/antigravity-ide.desktop \
+    && sed -i \
+        -e 's|^Exec=/usr/share/antigravity/antigravity|Exec=/usr/local/bin/antigravity-ide|' \
+        /usr/share/applications/antigravity-url-handler.desktop \
+    && grep -q '^Exec=/usr/local/bin/antigravity-ide ' /usr/share/applications/antigravity-ide.desktop \
+    && ! grep '^Exec=' /usr/share/applications/antigravity-ide.desktop | grep -qv '^Exec=/usr/local/bin/antigravity-ide ' \
+    && grep -q '^Exec=/usr/local/bin/antigravity-ide ' /usr/share/applications/antigravity-url-handler.desktop \
+    && grep -q '^Exec=/usr/local/bin/antigravity ' /usr/share/applications/antigravity.desktop
+USER ${USERID}

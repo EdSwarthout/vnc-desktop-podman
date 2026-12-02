@@ -88,4 +88,5 @@ Launch the desktop app with the session's D-Bus and display environment:
 d_target=lxqt-agy d_exec -s -d antigravity
 ```
 
-The Antigravity IDE (the standalone VS Code-based editor) is not included.
+The standalone VS Code-based Antigravity IDE is in the separate
+[`antigravity_IDE`](../antigravity_IDE/README.md) layer (`d_target=gnome-antigravity_IDE`).

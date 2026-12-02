@@ -610,5 +610,29 @@ else
     pass "d_pull rejects invalid distro+target"
 fi
 
+# 12. gnome-antigravity_IDE / gnome-agyide: self-contained container/antigravity_IDE/ layer
+out_long=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/h'; d_target=gnome-antigravity_IDE d_select 2")
+out_short=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/h'; d_target=gnome-agyide d_select 2")
+if [[ $out_long == "u26-gnome-agyide-7252 $tmp/h/u26-gnome-agyide-7252 ports 7252 6432" ]] && [[ $out_short == "$out_long" ]]; then
+    pass "d_select gnome-antigravity_IDE and gnome-agyide share naming and 7250/6430 ports"
+else
+    fail "d_select gnome-antigravity_IDE" "long=$out_long | short=$out_short"
+fi
+
+out=$(run_env "container=; source '$repo/env.rc'; source '$repo/env.rc'; d_dir='$tmp/b'; mkdir -p '$tmp/b/apt-cache-ubuntu/archives'; d_target=gnome-agyide d_build")
+if grep -Fq -- "-t vnc-desktop-ubuntu:gnome-antigravity-2604 -f $repo/container/antigravity/Containerfile --target ubuntu --build-arg BASE=localhost/vnc-desktop-ubuntu:gnome-2604" <<< "$out" \
+   && grep -Fq -- "-t vnc-desktop-ubuntu:gnome-antigravity_IDE-2604 -f $repo/container/antigravity_IDE/Containerfile --target ubuntu --build-arg BASE=localhost/vnc-desktop-ubuntu:gnome-antigravity-2604" <<< "$out" \
+   && grep -Fq "Google Antigravity IDE, Antigravity App and Python SDK" <<< "$out"; then
+    pass "d_build gnome-antigravity_IDE builds gnome-antigravity then container/antigravity_IDE/Containerfile stage ubuntu (re-source safe)"
+else
+    fail "d_build gnome-antigravity_IDE" "got: $out"
+fi
+
+if run_env "container=; source '$repo/env.rc'; d_distro=fedora d_target=lxqt-antigravity_IDE d_build" >/dev/null 2>&1; then
+    fail "d_build fedora antigravity_IDE" "expected fedora without fedora stage to fail"
+else
+    pass "d_build rejects fedora lxqt-antigravity_IDE (no fedora stage)"
+fi
+
 echo "$fails failed"
 [ "$fails" -eq 0 ]

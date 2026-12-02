@@ -122,7 +122,7 @@ There are three layers, each built on the one before:
 2. **A desktop**, in `container/<desktop>/Containerfile`, built on the distro's `browser`.
 3. **An agent desktop** `<desktop>-<agent>`, in `container/<agent>/Containerfile`, built on
    that desktop: `lxqt-opencode`, `lxqt-antigravity`, `gnome-opencode`,
-   `gnome-antigravity`, `gnome-claude`, `lxqt-codex`, `gnome-codex`.
+   `gnome-antigravity`, `gnome-antigravity_IDE`, `gnome-claude`, `lxqt-codex`, `gnome-codex`.
 
 `d_target` names any of them; `d_build` builds what it's built on first. A desktop's
 or agent's `Containerfile` has one stage per distro that has it, named after the
@@ -152,6 +152,7 @@ one is runnable with `d_run`. The versions are `d_versions` in `env.rc`.
 | `lxqt-antigravity` | [Google Antigravity](../container/antigravity/README.md) App and Python SDK | LXQt | ubuntu, fedora |
 | `gnome-opencode` | the same as `lxqt-opencode` | GNOME Flashback | ubuntu |
 | `gnome-antigravity` | the same as `lxqt-antigravity` | GNOME Flashback | ubuntu |
+| `gnome-antigravity_IDE` | [Google Antigravity IDE](../container/antigravity_IDE/README.md) (`antigravity-ide`), plus Antigravity App and Python SDK | GNOME Flashback | ubuntu |
 | `gnome-claude` | the [Claude desktop app](../container/claude/README.md) (`claude-desktop`, beta) | GNOME Flashback | ubuntu |
 | `lxqt-codex` | [ChatGPT desktop app with Codex](../container/codex/README.md) | LXQt | ubuntu, fedora |
 | `gnome-codex` | the same as `lxqt-codex` | GNOME | ubuntu, debian |
@@ -291,6 +292,7 @@ run beside the distro's plain desktops. Every image also has the
 |--------|------|-------------------|--------------------|--------|
 | `lxqt-opencode`, `gnome-opencode` | OpenCode Desktop and the `opencode` terminal UI | LXQt (ubuntu, fedora), GNOME Flashback (ubuntu) | 7150+N / 6330+N | [container/opencode](../container/opencode/README.md) |
 | `lxqt-antigravity`, `gnome-antigravity` | Google Antigravity App and its Python SDK (`install_agy` for the `agy` CLI) | LXQt (ubuntu, fedora), GNOME Flashback (ubuntu) | 7200+N / 6380+N | [container/antigravity](../container/antigravity/README.md) |
+| `gnome-antigravity_IDE` | Google Antigravity IDE (`antigravity-ide`), plus Antigravity App and Python SDK | GNOME Flashback (ubuntu) | 7250+N / 6430+N | [container/antigravity_IDE](../container/antigravity_IDE/README.md) |
 | `gnome-claude` | the Claude desktop app (`claude-desktop`, beta) | GNOME Flashback (ubuntu) | 7400+N / 6580+N | [container/claude](../container/claude/README.md) |
 | `lxqt-codex`, `gnome-codex` | ChatGPT desktop app with Codex (preview) | LXQt (ubuntu, fedora), GNOME (ubuntu, debian) | 7500+N / 6630+N | [container/codex](../container/codex/README.md) |
 
@@ -302,8 +304,8 @@ d_target=gnome-oc d_run                         # on Ubuntu's GNOME Flashback in
 d_target=lxqt-cx d_run                          # ChatGPT desktop with Codex
 ```
 
-`d_target` accepts either the full agent name (`opencode`, `antigravity`, `claude`, `codex`) or
-its short form (`oc`, `agy`, `cl`, `cx`), e.g. `gnome-agy` or `gnome-cl`. Image tags always use
+`d_target` accepts either the full agent name (`opencode`, `antigravity`, `antigravity_IDE`, `claude`, `codex`) or
+its short form (`oc`, `agy`, `agyide`, `cl`, `cx`), e.g. `gnome-agy`, `gnome-agyide` or `gnome-cl`. Image tags always use
 the full name (`vnc-desktop-ubuntu:gnome-antigravity-2604`), while instance names use the
 short form (`u26-gnome-agy-7201`). Any `<desktop>-<agent>` pair whose desktop exists for
 `$d_distro` and whose agent `Containerfile` has a `<distro>` stage using `FROM ${BASE}`
@@ -710,7 +712,7 @@ container and restart it (that does not update `passwd.plain` or `rdp-pass`).
 
 **Try every target at once:** `d_all N` builds each target of `$d_distro` (Ubuntu: `base vnc browser
 xfce lxqt gnome kde mate cinnamon labwc gnomewl devtools lxqt-opencode lxqt-antigravity
-gnome-opencode gnome-antigravity gnome-claude lxqt-codex gnome-codex`) and runs it
+gnome-opencode gnome-antigravity gnome-claude lxqt-codex gnome-codex gnome-antigravity_IDE`) and runs it
 on instance N, N+1, …, opening a `d_vnc` viewer in the background for each one with a desktop (log
 in `/tmp/d_all-<name>.log`). `d_all 11 xfce lxqt` limits it to those targets. N is required, because
 `d_run` replaces whatever instance has that number.
@@ -766,7 +768,7 @@ for all of it and the other options.
 **Agent desktops:** `d_target=lxqt-opencode d_build`, then `d_select N;
 d_target=lxqt-opencode d_run` gives LXQt with OpenCode Desktop in the menu
 (Development) and `opencode` (the terminal UI) on the PATH. The others are
-`lxqt-antigravity`, `gnome-opencode`, `gnome-antigravity`, `gnome-claude`, `lxqt-codex`
+`lxqt-antigravity`, `gnome-opencode`, `gnome-antigravity`, `gnome-antigravity_IDE`, `gnome-claude`, `lxqt-codex`
 and `gnome-codex`; see
 [Agent desktops](#agent-desktops).
 
