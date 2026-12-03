@@ -61,7 +61,11 @@ RUN set -e; \
 # keyring: the user has no password to unlock a keyring with, and LXQt has no keyring
 # daemon.
 # The tarball has no .desktop file (nor an icon file): the menu entry is ours.
-RUN printf '#!/bin/sh\nexec /opt/Antigravity/antigravity --no-sandbox --password-store=basic "$@"\n' \
+# --disable-gpu to prevent:
+# Xlib:  extension "XFree86-VidModeExtension" missing on display ":1".
+# ERROR:ui/gl/egl_util.cc:92] EGL Driver message (Error) eglGetMscRateANGLE: glXGetMscRateOML failed.
+# ERROR:ui/gl/sync_control_vsync_provider.cc:140] Calculated bogus refresh interval...
+RUN printf '#!/bin/sh\nexec /opt/Antigravity/antigravity --no-sandbox --password-store=basic --disable-gpu "$@"\n' \
         > /usr/local/bin/antigravity \
     && chmod +x /usr/local/bin/antigravity \
     && printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Antigravity' \
