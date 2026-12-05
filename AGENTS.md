@@ -5,6 +5,10 @@ Google Chrome (Chromium on Arch), coding-agent CLI installers, Dropbear SSH, `vn
 and nested rootless podman, in three layers:
 - **distros** (`base` → `vnc` → `browser`): `ubuntu` (26.04), `debian` (13 trixie),
   `fedora` (45), `archlinux` (rolling, amd64 only) under `container/{deb,fedora,archlinux}/`.
+- **NVIDIA NGC distros** (`container/nvidia/`, its `env.rc` sourced by the top-level one):
+  `nvpt` (PyTorch; `nvjax`, `nvcdl` planned), one target, `lxqt`, built on the NGC image
+  (Ubuntu 24.04) as stages `nvidia` + `<distro>`, with the GPU (`d_gpu`) and nested podman;
+  instance `nvpt2611-lxqt-N`; no SSH, no GHCR images.
 - **desktops** on `browser`: `container/<desktop>/Containerfile` (one stage per `<distro>`):
   Ubuntu `xfce`, `lxqt`, `gnome` (Flashback), `kde`, `mate`, `cinnamon`, Wayland `labwc`
   and `gnomewl`; Debian `gnome` (Shell); Fedora `xfce`, `lxqt`; Arch `openbox`, Wayland
@@ -38,6 +42,7 @@ your task):
 | `add-agent-desktop` | Adding/modifying `<desktop>-<agent>` images, Electron wrappers, SDK venvs, keyrings (`references/existing-agents.md`) |
 | `add-user-sshd` | Dropbear user SSH server (`container/sshd/`), `d_ssh`/`d_ssh_enroll`, SFTP/SCP, SSH session PATH/env |
 | `automating-chrome` | `d_chrome`/`d_devtools`/`d_chrome_mcp`, `devtools` image (`container/chrome/`), Playwright/Puppeteer/Lighthouse |
+| `nvidia-ngc` | NVIDIA NGC distros (`container/nvidia/`: `nvpt`, planned `nvjax`/`nvcdl`), NGC Python pins, GPU via CDI (`d_gpu`) and its host setup, Ubuntu 24.04 limits |
 | `nested-testing` | Building, running, screenshotting, `shellcheck`, `tests/test_env.sh`, and `d_test` inside nested podman |
 
 ## Where you are probably running

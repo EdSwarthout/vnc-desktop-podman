@@ -49,9 +49,12 @@ description: >-
   | `fedora` | 7350 | 6530 |
   | `claude` | 7400 | 6580 |
   | `codex` | 7500 | 6630 |
+  | `nvpt` | 7600 | 6780 |
+  | *(reserved: nvjax)* | *7650* | *6830* |
+  | *(reserved: nvcdl)* | *7700* | *6730* |
 - **RDP** (`d_rdp_ports0`): `gnomewl` 7450+N → 3389, published by `d_run` only with `d_rdp=1`,
   on `d_bind`.
-- **SSH** (every distro and stage): `<VNC port> + d_ssh_offset` (1000, so 7900–8549) → 2222,
+- **SSH** (every distro and stage but the NVIDIA ones'): `<VNC port> + d_ssh_offset` (1000, so 7900–8549) → 2222,
   published only with `d_ssh=1`, on `d_bind`.
 - Same distro/layer shares ports across targets; `d_run_new`, `d_screenshots`, and `d_test`
   check `_d_port_used`.

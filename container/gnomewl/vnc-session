@@ -111,8 +111,9 @@ env -u DISPLAY gnome-shell --headless --wayland --virtual-monitor "${VNC_RESOLUT
     >>"$logs/shell.log" 2>&1 &
 shell=$!
 for _ in $(seq 150); do [ -S "$XDG_RUNTIME_DIR/wayland-0" ] && break; sleep 0.2; done
-kill -0 "$shell" 2>/dev/null && [ -S "$XDG_RUNTIME_DIR/wayland-0" ] \
-    || { echo "gnome-shell didn't start (see $logs/shell.log)" >&2; stop_all; exit 1; }
+if ! kill -0 "$shell" 2>/dev/null || [ ! -S "$XDG_RUNTIME_DIR/wayland-0" ]; then
+    echo "gnome-shell didn't start (see $logs/shell.log)" >&2; stop_all; exit 1
+fi
 export WAYLAND_DISPLAY=wayland-0
 # Xwayland's display and mutter's cookie for it (X clients fail without the cookie)
 xauth='' xw=''

@@ -11,6 +11,7 @@ bash_scripts=(
     container/sshd/env.rc
     container/sshd/sshd-start.sh
     container/user-files/env.rc
+    container/nvidia/env.rc
     container/start.sh
     container/vnc-pkg
     container/vncserver-wrapper

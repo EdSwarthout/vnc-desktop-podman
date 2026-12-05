@@ -21,7 +21,10 @@ Layer 1 builds `base` → `vnc` → `browser` for each distro:
 - NFS-shareable bind mounts (not buildah cache mounts): host `$d_dir/apt-cache-<distro>/archives`
   (or `d_aptcaches[<distro>]`) mounted at `/var/cache/apt-<distro>` (apt `.deb`s, dnf
   rpms+metadata, pacman packages).
-- `d_run` mounts every distro cache that exists so nested builds reuse them.
+- A cache is named after its image's os-release ID: the distro, unless
+  `d_aptcache_names[<distro>]` says otherwise (the NVIDIA NGC distros use `ubuntu`'s;
+  Ubuntu's single pool keeps 24.04 and 26.04 .debs apart by file name).
+- `d_run` mounts every cache that exists, once each, so nested builds reuse them.
 - Every package-install `RUN` MUST end with its distro's cleanup tail:
   - **Ubuntu / Debian**:
     `&& { mountpoint -q /var/cache/apt-${DISTRO} || apt-get clean; } && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin`

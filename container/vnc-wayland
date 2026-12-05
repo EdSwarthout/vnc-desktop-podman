@@ -45,7 +45,7 @@ export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1
 if [ -z "${WLR_RENDERER:-}" ]; then
     if [ -z "${WLR_RENDER_DRM_DEVICE:-}" ]; then
         for n in /dev/dri/renderD*; do
-            [ -r "$n" ] && [ -w "$n" ] || continue
+            [[ -r $n && -w $n ]] || continue
             [ "$(cat "/sys/class/drm/${n##*/}/device/vendor" 2>/dev/null)" != 0x10de ] || continue
             export WLR_RENDER_DRM_DEVICE=$n; break
         done

@@ -33,6 +33,7 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `container/cli-installers/` | `install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`, in every `browser` stage (see [CLI installers](#cli-installers)) |
 | `container/start.sh` | Container entrypoint (all images): first-boot setup, starts the VNC session if the stage has one |
 | `container/sshd/` | User SSH server (Dropbear on port 2222, keys only, in every `base` stage): `sshd-start.sh`, `sshd-setup`, `session-env.sh`, and `env.rc` (`d_ssh`, `d_ssh_enroll`) |
+| `container/nvidia/` | NVIDIA NGC distros (`d_distro=nvpt`): a `Containerfile` (stage `nvidia`: LXQt, Chrome, nested podman and `vnc-pkg` on any NGC image; then one stage per distro, `nvpt`: torchaudio, torchcodec, transformers, Keras) and `env.rc` (the distros' tables, `d_gpu`, `d_nvidia_shm_size`); see [Distros](#distros) |
 | `container/user-files/` | Generic `user_files.tar` overlay stage (`Containerfile` and `env.rc`: `d_build_user_files`, `d_user_files=1\|PATH`) for customizing pulled or built images without rebuilding |
 | `container/vnc-pkg` | `/usr/local/sbin/vnc-pkg` (sudo-allowed) + `/usr/local/bin/vnc-pkg` wrapper: upgrade, install, or remove repo packages inside an instance |
 | `container/vncserver-wrapper` | `/usr/local/bin/vncserver` in every `vnc` stage: runs the VNC X server and the session in the foreground |
@@ -77,7 +78,8 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
      `/var/cache/apt-<distro>` (where the image's package manager keeps its
      downloads); `d_run` mounts every one that exists, so a build inside an
      instance uses the right one for any distro (a missing one is skipped with a
-     note). Create them:
+     note). A cache is named after its image's os-release ID, so the NVIDIA distros
+     use `ubuntu`'s (`d_aptcache_names`). Create them:
      `mkdir -p "$d_dir"/apt-cache-{ubuntu,debian,fedora,archlinux}/archives`. On the
      NFS server, export these `archives` directories, e.g.:
      ```
@@ -393,6 +395,59 @@ websockify aren't packaged, so they come from noVNC's release tarball and PyPI
 of Arch's symlink, as a host with AppArmor profiles for passt and pasta (Ubuntu)
 otherwise confines it with the wrong one and nested containers get no network.
 
+**NVIDIA NGC** (`container/nvidia/`; Ubuntu 24.04; amd64 and arm64): one distro per
+NGC image, so far `nvpt` (`nvcr.io/nvidia/pytorch:26.11-py3`; `nvjax` and `nvcdl`, for
+`nvcr.io/nvidia/jax` and `nvcr.io/nvidia/cuda-dl-base`, are planned). Each has one
+target, `lxqt`, built in one step from `container/nvidia/Containerfile` on NVIDIA's image,
+not from the `base` → `vnc` → `browser` stages: stage `nvidia` (LXQt 1.4 over
+TigerVNC/noVNC, Chrome, the CLI installers, nested rootless podman with Ubuntu 24.04's
+podman 4.9 and CNI, `vnc-pkg`, and the other distros' development tools: shellcheck, gh,
+ripgrep, tmux, …, but no npm; no SSH server), then the distro's own stage (`nvpt`:
+torchaudio built against the image's torch, torchcodec, and the latest transformers,
+datasets, diffusers, accelerate, sentence-transformers, Keras 3 (`KERAS_BACKEND=torch`),
+visualkeras, netron, librosa and openai, with NGC's torch stack and numpy pinned; NGC's
+torchtitan then has a newer datasets than it declares). Image
+`vnc-desktop-nvpt:lxqt-2611`, instance `nvpt2611-lxqt-<7600+N>`: the short distro name
+carries the NGC release, so a new release gets new instances and homes. It uses the
+`ubuntu` apt cache (its os-release ID; Ubuntu's one pool gives 24.04's and 26.04's
+.debs different names). `d_run` adds the GPU
+(`d_gpu`: `auto` passes `--device nvidia.com/gpu=all` when the host has an NVIDIA CDI
+spec; `0` never, `1` always), `/dev/shm` of `d_nvidia_shm_size` (8g) and NVIDIA's
+memlock/stack ulimits. The spec adds the host's render group to the user's groups, with a
+GID only the host knows, so after starting the instance `d_run` names that GID `render` in
+it (`podman exec -u root … groupadd`; `d_run_cmd` containers keep it unnamed).
+
+Host setup (nvidia-container-toolkit 1.20; amd64 and the arm64 DGX Spark):
+`nvidia-cdi-refresh.service` writes the spec to `/run/cdi/nvidia.yaml`, and the default
+spec needs two settings in `/etc/nvidia-container-toolkit/nvidia-cdi-refresh.env`:
+- `NVIDIA_CTK_CDI_GENERATE_DISABLED_HOOKS=disable-device-node-modification` leaves out the
+  hook that mounts a file over `/proc/driver/nvidia/params`. With that mount on `/proc`,
+  nested containers in a GPU instance fail with
+  ``crun: mount `proc` to `proc`: Operation not permitted``.
+- `NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS=no-additional-gids-for-device-nodes` stops the
+  spec from adding the device nodes' group (the host's `render` GID) to the container
+  user's groups (`d_run` then has no GID to name). Ubuntu 24.04's podman 4.9 (as on the
+  DGX Spark) needs it: it can't resolve a spec with those GIDs, and fails with
+  `Error: setting up CDI devices: unresolvable CDI devices nvidia.com/gpu=all`.
+
+With both settings, `nvpt` runs on the Spark's GPU. On the host:
+```bash
+printf '%s\n' \
+    NVIDIA_CTK_CDI_GENERATE_DISABLED_HOOKS=disable-device-node-modification \
+    NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS=no-additional-gids-for-device-nodes |
+    sudo tee -a /etc/nvidia-container-toolkit/nvidia-cdi-refresh.env
+sudo rm -f /etc/cdi/nvidia.yaml /etc/cdi/nvidia.json   # older specs, still read by podman
+sudo systemctl restart nvidia-cdi-refresh.service       # rewrites /run/cdi/nvidia.yaml
+podman run --rm --device nvidia.com/gpu=all ubuntu nvidia-smi -L
+```
+Then restart the instance (`d_run` again). If podman already ran in it, also run
+`podman system migrate` there.
+```bash
+d_distro=nvpt d_build      # vnc-desktop-nvpt:lxqt-2611
+d_select 1
+d_distro=nvpt d_run        # nvpt2611-lxqt-7601, VNC 7601, noVNC 6781
+```
+
 Every distro's `vnc` stage uses the same `vncserver` front end
 (`vncserver-wrapper`), as the packaged ones differ (Debian/Ubuntu's is a perl script,
 Arch's and Fedora's only work with systemd).
@@ -438,7 +493,7 @@ same agent on two distros shares its ports. Nested instances, run inside an
 instance, are named differently; see item 4 of "Inside the container".
 
 An instance is named `<short_distro>-<short_target>-<VNC port>` (`u26`, `d13`, `f45`,
-`arch`, with agents abbreviated `oc`/`agy`/`cl`/`cx`). Its container, hostname and home
+`arch`, `nvpt2611`, with agents abbreviated `oc`/`agy`/`cl`/`cx`). Its container, hostname and home
 (under `$d_dir`) all have that name.
 
 | Distro / target | Instance N, e.g. | VNC port (host) | noVNC port (host) |
@@ -447,6 +502,7 @@ An instance is named `<short_distro>-<short_target>-<VNC port>` (`u26`, `d13`, `
 | debian          | `d13-gnome-<6950+N>`  | 6950+N | 6130+N |
 | archlinux       | `arch-openbox-<7050+N>` | 7050+N | 6230+N |
 | fedora          | `f45-lxqt-<7350+N>`   | 7350+N | 6530+N |
+| nvpt            | `nvpt2611-lxqt-<7600+N>` | 7600+N | 6780+N |
 | `devtools`      | `u26-devtools-<7000+N>` | 7000+N | 6180+N |
 | `*-opencode` / `*-oc`    | `u26-lxqt-oc-<7150+N>` | 7150+N | 6330+N |
 | `*-antigravity` / `*-agy` | `f45-lxqt-agy-<7200+N>` | 7200+N | 6380+N |
@@ -842,13 +898,14 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `VNC_PASSWORD` | *(required)* | First-boot VNC password (set in `.env`, never passed into container env) |
-| `d_distro` | `ubuntu` | Distro: `ubuntu`, `debian`, `fedora`, `archlinux` (amd64 only) |
+| `d_distro` | `ubuntu` | Distro: `ubuntu`, `debian`, `fedora`, `archlinux` (amd64 only), `nvpt` (NVIDIA PyTorch; target `lxqt` only) |
 | `d_target` | `lxqt` | Stage, desktop, `devtools`, or `<desktop>-<agent>` (long or `oc`/`agy`/`cl`/`cx`) |
 | `d_dir` | `${XDG_DATA_HOME:-$HOME/.local/share}/vnc-desktop` | Host root for instance homes and `apt-cache-<distro>/archives` |
 | `d_user` | `${USER:-ed}` | Container username (baked at `d_build` time) |
 | `d_bind` | *(all interfaces)* | Bind address for published ports (`127.0.0.1` for localhost-only) |
 | `d_registry` | `ghcr.io/edswarthout` | Registry prefix used by `d_pull` |
-| `d_aptcaches[<distro>]` | `$d_dir/apt-cache-<distro>/archives` | Override a distro's package cache path |
+| `d_aptcaches[<name>]` | `$d_dir/apt-cache-<name>/archives` | Override a package cache's path (name: see `d_aptcache_names`) |
+| `d_aptcache_names[<distro>]` | the distro (`nvpt`: `ubuntu`) | A distro's package cache, named after its image's os-release ID |
 | `d_homes0[<distro>]` | `$d_dir` | Override the parent directory for a distro's instance homes |
 | `d_run_opts` | `("-d" "--cap-add=NET_RAW")` | Extra `podman run` flags (also used for `--userns=keep-id:...` or pasta debug) |
 | `d_pids_limit` | `16384` | Process/thread limit per instance (shared with nested instances) |
@@ -857,6 +914,8 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_ssh` / `d_ssh_offset` | `0` / `1000` | Set `d_ssh=1` to publish an instance's SSH port (VNC port + `d_ssh_offset`) |
 | `d_user_files` / `d_user_files_dirs[<distro>]` | `0` / *(empty)* | Set `1` (repo `user_files/`) or a dir/tar path to auto-overlay `user_files.tar` after `d_pull`/`d_build` |
 | `d_novnc_cert` / `d_novnc_key` | *(self-signed)* | Host PEM certificate/key copied into instances for trusted noVNC HTTPS |
+| `d_gpu` | `auto` | NVIDIA distros (`nvpt`) only: GPU via CDI (`auto`: when the host has a spec; `0`; `1`) |
+| `d_nvidia_shm_size` | `8g` | NVIDIA distros only: `/dev/shm` size |
 | `d_all_cmd` | `d_vnc` | Command `d_all` runs once each desktop is ready (empty for none) |
 | `d_shot_wait` | `30` | Extra settle seconds before screenshots in `d_screenshots` / `d_test` |
 | `d_test_dir` / `d_test_keep` | `/tmp/d_test` / *(unset)* | `d_test` log directory; set `d_test_keep=1` to keep test instances |

@@ -708,5 +708,56 @@ else
     fail "d_build user_files hook" "lines=$uf_bld_lines | all=$out_bld"
 fi
 
+# NVIDIA (container/nvidia/env.rc): nvpt is a distro of its own, stages nvidia + nvpt of
+# the shared Containerfile on the NGC image, nvpt2611-lxqt-<7600+N>; d_run adds 8g shm,
+# ulimits and (d_gpu=1) the GPU; the ubuntu apt cache, mounted once; safe on re-source; other distros' d_run unchanged; other
+# targets refused; a second NVIDIA distro needs only tables.
+mkdir -p "$tmp/nv/apt-cache-ubuntu/archives"
+out=$(run_env "VNC_PASSWORD=secret container=; source '$repo/env.rc'; source '$repo/env.rc'; d_dir='$tmp/nv'
+    getent() { [ \"\$1 \$2\" = 'group render' ] && echo render:x:991:; }
+    d_distro=nvpt; d_select 1; d_build; d_gpu=1 d_run; d_distro=ubuntu d_run" 2>&1)
+nv_build=$(grep -F '[podman build ' <<< "$out" || true)
+nv_run=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvpt2611-lxqt-7601' || true)
+u_run=$(grep -F '[podman run ' <<< "$out" | grep -F 'u26-lxqt-6901' || true)
+nv_exec=$(grep -F '[podman exec -u root ' <<< "$out" || true)
+if grep -Fq -- '-t vnc-desktop-nvpt:lxqt-2611' <<< "$nv_build" \
+   && grep -Fq -- 'container/nvidia/Containerfile --target nvpt' <<< "$nv_build" \
+   && grep -Fq -- '--build-arg BASE=nvcr.io/nvidia/pytorch:26.11-py3 --build-arg DISTRO=ubuntu' <<< "$nv_build" \
+   && grep -Fq -- "$tmp/nv/apt-cache-ubuntu/archives:/var/cache/apt-ubuntu" <<< "$nv_build" \
+   && [ "$(grep -o -- ':/var/cache/apt-ubuntu ' <<< "$nv_run" | wc -l)" -eq 1 ] \
+   && ! grep -Fq -- 'apt-nvpt' <<< "$out" \
+   && [ "$(grep -c . <<< "$nv_build")" -eq 1 ] \
+   && grep -Fq -- '--shm-size=8g --ulimit memlock=-1 --ulimit stack=67108864 --device nvidia.com/gpu=all' <<< "$nv_run" \
+   && [ "$(grep -o -- '--device nvidia.com/gpu=all' <<< "$nv_run" | wc -l)" -eq 1 ] \
+   && grep -Fq -- '-p 7601:5901 -p 6781:6080 vnc-desktop-nvpt:lxqt-2611' <<< "$nv_run" \
+   && [ -n "$u_run" ] && ! grep -Fq -- 'nvidia.com/gpu' <<< "$u_run" && ! grep -Fq -- '--shm-size=8g' <<< "$u_run" \
+   && [ "$(grep -c . <<< "$nv_exec")" -eq 1 ] && grep -Fq -- 'nvpt2611-lxqt-7601 sh -c' <<< "$nv_exec" \
+   && grep -q -- ' sh 991]$' <<< "$nv_exec"; then
+    pass "nvpt: one d_build of stage nvpt on NGC with the ubuntu apt cache, nvpt2611-lxqt-7601 with shm/ulimits/GPU and the host render GID named (safe on re-source), ubuntu d_run unchanged"
+else
+    fail "nvpt distro" "build=$nv_build | run=$nv_run | ubuntu=$u_run"
+fi
+if run_env "container=; source '$repo/env.rc'; d_dir='$tmp/nv'; d_distro=nvpt d_target=gnome d_build" >/dev/null 2>&1 \
+   || run_env "container=; source '$repo/env.rc'; d_dir='$tmp/nv'; d_distro=nvpt d_target=lxqt-oc d_build" >/dev/null 2>&1; then
+    fail "nvpt targets" "expected nvpt gnome and lxqt-oc to fail"
+else
+    pass "nvpt refuses targets other than lxqt"
+fi
+out=$(run_env "VNC_PASSWORD=secret container=; source '$repo/env.rc'; d_dir='$tmp/nv'
+    d_nvidia_distros+=(nvfake); d_bases[nvfake]=nvcr.io/nvidia/fake:26.11-py3; d_versions[nvfake]=2611
+    d_images[nvfake]=vnc-desktop-nvfake; d_dirs[nvfake]=nvidia; d_short_distros[nvfake]=nvfake2611
+    d_aptcache_names[nvfake]=ubuntu
+    d_targets_nvfake=(lxqt); d_vnc_ports0[nvfake]=7650; d_novnc_ports0[nvfake]=6830
+    d_distro=nvfake; d_select 2; _d_distro; echo \"stage \$_d_image:\$_d_tag \$_d_cf \$_d_stage \$_d_base \$_d_aptcache\"
+    d_gpu=1 _d_run_args; echo \"args \${_d_run_args[*]}\"" 2>&1)
+# (the build itself needs a FROM nvidia AS nvfake stage, which d_build checks for)
+if grep -Fxq -- "stage vnc-desktop-nvfake:lxqt-2611 $repo/container/nvidia/Containerfile nvfake nvcr.io/nvidia/fake:26.11-py3 $tmp/nv/apt-cache-ubuntu/archives" <<< "$out" \
+   && grep -Fq -- 'nvfake2611-lxqt-7652' <<< "$out" \
+   && grep '^args ' <<< "$out" | grep -Fq -- '--shm-size=8g --ulimit memlock=-1 --ulimit stack=67108864 --device nvidia.com/gpu=all'; then
+    pass "a second NVIDIA distro needs only table entries (and its stage): image, Containerfile, ports, GPU"
+else
+    fail "second NVIDIA distro" "got: $out"
+fi
+
 echo "$fails failed"
 [ "$fails" -eq 0 ]

@@ -14,7 +14,7 @@
 # process's environment (what d_exec -s copies) points at Hyprland. Exits, stopping the
 # container, when either compositor does (Hyprland's Exit: Super+Shift+E).
 set -u
-[ "${WLR_RENDERER:-}" = gles2 ] && [ -n "${WLR_RENDER_DRM_DEVICE:-}" ] || {
+[[ ${WLR_RENDERER:-} = gles2 && -n ${WLR_RENDER_DRM_DEVICE:-} ]] || {
     echo "hyprland: needs a GPU render node (Intel/AMD, Mesa): d_run with d_dri_render=auto" >&2
     exit 1
 }

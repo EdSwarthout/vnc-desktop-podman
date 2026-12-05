@@ -3,6 +3,38 @@
 Open issues, most important first. When one is done, delete it here and note the
 outcome where it belongs (AGENTS.md, README.md, a commit message).
 
+## nvidia: nested podman stays on CNI until the base moves to Ubuntu 26.04
+
+Ubuntu 26.04's podman 5 has no CNI: netavark + aardvark-dns only, and pasta for rootless
+networks. The NGC images (Ubuntu 24.04) have podman 4.9.3 with CNI (`containernetworking-plugins`)
+and pasta, but no netavark and no slirp4netns. Decided: stay on CNI (no netavark,
+aardvark-dns or slirp4netns in the 24.04 image); move to netavark with the base. Until
+then, keep in mind what an experiment in an nvpt instance (7601) found:
+
+- `could not find "netavark" in one of [...]` came from a home that already had
+  `~/.local/share/containers/storage/defaultNetworkBackend` saying `netavark` (written by
+  a podman that had netavark). A fresh home picks `cni` (7603). Fix without netavark:
+  write `cni` to that file, or set `network_backend = "cni"` under `[network]` in
+  `~/.config/containers/containers.conf`.
+- `vnc-pkg install netavark aardvark-dns` (noble universe, 1.4.0) works, and
+  `podman info` then shows `networkBackend: netavark`.
+- A user-created bridge network (`podman network create`) needs slirp4netns on podman
+  4.9 (rootless-netns; pasta only takes that over in podman 5). After
+  `vnc-pkg install slirp4netns`, it still fails with
+  `failed to mount runtime directory for rootless netns: no such file or directory`.
+  `XDG_RUNTIME_DIR` is unset in the instance; setting it to `/tmp/podman-run-1001` made
+  no difference. Next guess: podman 4.9 wants a real `/run/user/$UID` (needs root to
+  create).
+- Not tested past that: the `mount proc` error (the CDI `params` mount and a stale
+  pause process; the mount is fixed on the host since, see `container/nvidia/env.rc`)
+  stopped every container, so no container ran on netavark at all. That fix doesn't
+  change the decision above. 7601 went back to CNI (`defaultNetworkBackend` = `cni`)
+  and its packages weren't kept (no `d_commit`).
+
+When the base moves to 26.04: homes used with the 24.04 image have `cni` in
+`defaultNetworkBackend`, which podman 5 can't use. Check whether it switches to netavark
+by itself, or whether the file has to go (and `podman system reset` for old networks).
+
 ## `vnc-pkg`: local package files on Fedora (probably root for the user)
 
 `container/vnc-pkg` checks names with `^[a-zA-Z0-9][a-zA-Z0-9.+_-]*(:[a-z0-9]+)?$`, which
@@ -59,7 +91,6 @@ Moved from the `wayland-desktops` skill; see it for how these desktops work.
   browser; Antigravity over Xwayland; keyboard layouts through RDP.
 - `labwc` stages for Debian 13 (labwc 0.8.3) and Fedora 45 (labwc 0.20.2) — check `getcap`
   on their `labwc` binaries as on Arch. Arch: no sway (file cap).
-- GPU: NVIDIA CDI on the DGX Spark (`--device nvidia.com/gpu=all`) is untried; AMD
-  render nodes are untested (top-level Intel: `hyprland` on hwd23 passed).
+- GPU: AMD render nodes are untested (top-level Intel: `hyprland` on hwd23 passed).
 - Arch `labwc`/`hyprland`: drop `neatvnc-rebuild` once Arch's neatvnc has `8057ec4`; Omarchy as a target.
 - Dropped: KMS on vkms (host modprobe, root fakes, 1024x768, CPU anyway).

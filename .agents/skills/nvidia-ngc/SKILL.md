@@ -1,0 +1,113 @@
+---
+name: nvidia-ngc
+description: >-
+  The NVIDIA NGC distro family of vnc-desktop-podman (container/nvidia/: nvpt PyTorch,
+  planned nvjax and nvcdl): stages nvidia + <distro> on an NGC image (Ubuntu 24.04),
+  container/nvidia/env.rc tables and wrappers, adding an NGC base or release, Python
+  packages on NGC's pinned torch stack, the GPU through CDI (d_gpu) and its host setup on
+  amd64 and the arm64 DGX Spark, nested podman 4.9 limits and shellcheck 0.9.0. Use when
+  changing anything under container/nvidia/ or the GPU/CDI setup.
+---
+
+# NVIDIA NGC distros
+
+One distro per NGC image, each with one target, `lxqt`. Today: `nvpt`
+(`nvcr.io/nvidia/pytorch:26.11-py3`), image `vnc-desktop-nvpt:lxqt-2611`, instance
+`nvpt2611-lxqt-<7600+N>`, noVNC 6780+N. Planned: `nvjax` (`nvcr.io/nvidia/jax`), `nvcdl`
+(`nvcr.io/nvidia/cuda-dl-base:<YY.MM>-cuda13.x-devel-ubuntu24.04`). NGC bases only (no
+vllm). No SSH server, no GHCR images. The layer follows `self-contained-layer`.
+
+## Layout
+- `container/nvidia/Containerfile`: stage `nvidia` (`FROM ${BASE}`, any NGC image) has
+  everything shared: apt cache config, `apt-get upgrade` (Ubuntu's fixes; NGC's CUDA
+  packages come from no configured repo and stay as shipped), development tools, LXQt
+  1.4 over TigerVNC/noVNC, Chrome, the CLI installers, nested rootless podman, `vnc-pkg`,
+  the builder's user beside the image's `ubuntu` (1000), and the shared `../start.sh` and
+  `../vncserver-wrapper`. Then `FROM nvidia AS <distro>`, one short stage per distro (may
+  be empty). A change in stage `nvidia` rebuilds the distro stages (nvpt: torchaudio from
+  source): the accepted price of one shared stage.
+- `container/nvidia/env.rc` (sourced last by the top-level `env.rc`, after `.env`):
+  - `d_nvidia_distros` (guarded append) and a `${…:-}`-guarded table block per distro:
+    `d_bases`, `d_versions`, `d_images`, `d_dirs` (=nvidia), `d_aptcache_names`
+    (=ubuntu), `d_short_distros`
+    (key + version, e.g. `nvpt2611`), `d_desc_distros`, `d_descs[<key>:lxqt]`,
+    `d_targets_<key>=(lxqt)`, ports.
+  - `eval` wrappers (each guarded against double wrapping): `_d_distro` (stage = distro,
+    this Containerfile, no parent), `_d_run_args` (`--shm-size=$d_nvidia_shm_size`, 8g;
+    memlock/stack ulimits; GPU per `d_gpu`), `d_run` (names the host's render GID, below).
+- Apt cache: named after the image's os-release ID, so every NGC distro uses the
+  `ubuntu` distro's (`d_aptcache_names[<key>]=ubuntu`; Ubuntu's single pool keeps 24.04
+  and 26.04 .debs apart by file name). `d_build` passes the name as `DISTRO` to any
+  Containerfile that declares `ARG DISTRO` (deb, nvidia).
+
+## Adding a base (nvjax, nvcdl)
+1. A table block in `container/nvidia/env.rc` like nvpt's
+   (`d_aptcache_names[<key>]=ubuntu`: no new cache directory); ports reserved: nvjax
+   VNC 7650 / noVNC 6830, nvcdl 7700 / 6730 (clear of the other ranges and of SSH's 7900+).
+2. A `FROM nvidia AS <key>` stage; `USER root` … `USER ${USERID}`.
+3. `tests/test_env.sh` has a fake second distro (`nvfake`) built from tables only: copy
+   the nvpt test for the real one. Docs: `docs/README.md` NVIDIA paragraph, `AGENTS.md`
+   bullet, the port table in `runtime-and-env`, `README.md`.
+
+## New NGC release
+Change `d_bases[<key>]` and `d_versions[<key>]` together. The short distro carries the
+release (like `u26`), so it means new instance names and homes, not an upgrade in place.
+The apt cache stays `ubuntu`'s, also when NGC moves to a newer Ubuntu.
+
+## Python packages on NGC
+- NGC's `PIP_CONSTRAINT` file is empty: pip will happily replace NGC's torch. Pin the
+  image's own `numpy torch torchaudio torchcodec torchvision triton` in a constraint file
+  read from `pip list` (assert the count), and `diff` it after the install so a changed
+  pin fails the build.
+- torchaudio isn't in NGC's image and NGC's torch isn't on PyPI: build torchaudio from its
+  git tag (`USE_CUDA=1 --no-build-isolation --no-deps`); torchcodec from PyPI `--no-deps`.
+- `--upgrade` for "the latest" (without it pip keeps NGC's copies). `KERAS_BACKEND=torch`
+  (no TensorFlow). Say which `pip check` conflicts the build accepts: NGC's torchtitan
+  declares `datasets<4.8`, the latest transformers needs a newer one (user's choice).
+- End each install `RUN` with an import check. GPU-less build noise (torchao's
+  `mslk.so`) is harmless.
+
+## Ubuntu 24.04 limits
+- podman 4.9, nested on **CNI** with pasta: stays so until the NGC base moves to 26.04
+  (podman 5). Don't propose netavark before then; `TODO.md` has the experiment's notes.
+- Development tools come from `../deb`'s base list minus what NGC has; deliberately out:
+  npm (hundreds of node-* packages; `vnc-pkg install npm`), gitg, dropbear/sftp-server,
+  freerdp3-x11, btrfs-progs, iperf3.
+- shellcheck is 0.9.0 in these images, newer elsewhere: code must pass both. Avoid
+  `A && B || C` (SC2015; use one `[[ … && … ]]` or an `if`); 0.9's SC2317 is newer
+  versions' SC2329; a directive covers only the next command.
+
+## GPU (CDI)
+- `d_gpu`: `auto` adds `--device nvidia.com/gpu=all` when a spec in `/etc/cdi` or
+  `/var/run/cdi` names it; `0`, `1`. `d_run_cmd` gets it too.
+- Host setup (nvidia-container-toolkit 1.20, amd64 and the arm64 DGX Spark), in
+  `/etc/nvidia-container-toolkit/nvidia-cdi-refresh.env`:
+  - `NVIDIA_CTK_CDI_GENERATE_DISABLED_HOOKS=disable-device-node-modification`: drops the
+    mount over `/proc/driver/nvidia/params`, without which nested containers fail
+    (``crun: mount `proc` to `proc`: Operation not permitted``).
+  - `NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS=no-additional-gids-for-device-nodes`: without
+    it the Spark's podman 4.9 fails with `unresolvable CDI devices nvidia.com/gpu=all`.
+  - Remove stale `/etc/cdi/nvidia.{yaml,json}` (podman still reads them), restart
+    `nvidia-cdi-refresh.service` (writes `/run/cdi/nvidia.yaml`), restart the instance,
+    and `podman system migrate` in it if its podman ran (the pause process keeps the old
+    mount namespace).
+- A spec with additional GIDs puts the host's render GID in the user's groups: `d_run`
+  names it `render` with `podman exec -u root` (host GID from `getent group render`;
+  only the running host knows it, so no build arg). Only a name: rootless, it grants
+  nothing.
+- Nested instances get no GPU: GPU behaviour is only verified in a host instance. Say
+  "untested on the GPU" rather than claiming it from a nested build.
+
+## Lessons from the history
+- Commit messages must not imply more than was verified: a CDI fix message implied
+  netavark was reopened, and a later commit had to correct it.
+- Cross-check host notes the user hands over against verified history (CDI notes once had
+  each setting's comment on the other line), and ask when they disagree.
+- Keep changes working on amd64 (RTX 4090) and arm64 (DGX Spark).
+- Shell: don't nest heredocs with the same terminator in one command (the inner `EOF` ends
+  the outer one and the rest runs as commands); write a script file instead.
+
+## Checks
+`bash tests/shellcheck.sh` (with 0.9.0 when possible), `bash tests/test_env.sh`,
+`bash tests/doc_paths.sh`. Real build: `d_distro=nvpt d_build` (~20 GB; nested works, no
+GPU), then `d_distro=nvpt d_run` on the host for CUDA.

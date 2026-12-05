@@ -1,0 +1,309 @@
+# LXQt desktops over TigerVNC/noVNC on NVIDIA's NGC images (Ubuntu 24.04), one distro of
+# the top-level env.rc per image (see ./env.rc). Stage nvidia, on whichever NGC image BASE
+# names, has what they share, as ../deb's base and browser stages do: nested rootless
+# podman (../nested-subids), vnc-pkg, development tools, LXQt, Google Chrome and the CLI
+# installers. Then one stage per distro, named after it, adds what is particular to its
+# image:
+#   nvpt   nvcr.io/nvidia/pytorch: torchaudio (built against the image's torch), torchcodec
+# Planned: nvjax (nvcr.io/nvidia/jax), nvcdl (nvcr.io/nvidia/cuda-dl-base), each a
+# `FROM nvidia AS <distro>` stage (empty if the image needs nothing more).
+# https://catalog.ngc.nvidia.com/orgs/nvidia/containers/pytorch
+# Runtime pieces are the shared ../start.sh (first-boot home setup, VNC
+# password, xstartup, noVNC) and ../vncserver-wrapper. Built by the top-level env.rc's
+# d_build (d_distro=nvpt …): the build context is the repo root, BASE the NGC image
+# (d_bases[<distro>]), DISTRO the distro, and USERID/USER_UID/USER_GID the builder's, so
+# with --userns=keep-id the container user is the host user and owns the home volume.
+
+ARG BASE=nvcr.io/nvidia/pytorch:26.11-py3
+FROM ${BASE} AS nvidia
+USER root
+
+# The shared apt cache, named after the image's os-release ID: d_build mounts the ubuntu
+# distro's at /var/cache/apt-${DISTRO} (Ubuntu's one pool serves 24.04 and 26.04 alike)
+ARG DISTRO=ubuntu
+ARG USERID=ed
+ARG USER_UID=1001
+ARG USER_GID=1001
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 \
+    USERID=${USERID} \
+    DISPLAY=:1 \
+    VNC_RESOLUTION=1440x900
+
+# Keep downloaded .debs in /var/cache/apt-${DISTRO}, as ../deb's base stage does (see
+# there): no docker-clean, no pkgcache.bin/srcpkgcache.bin, and each apt RUN ends with
+# `mountpoint -q /var/cache/apt-${DISTRO} || apt-get clean`.
+RUN rm -f /etc/apt/apt.conf.d/docker-clean \
+    && printf 'Dir::Cache::pkgcache "";\nDir::Cache::srcpkgcache "";\n' \
+        > /etc/apt/apt.conf.d/docker-no-pkgcache \
+    && printf 'Dir::Cache::archives "/var/cache/apt-%s/";\n' "${DISTRO}" > /etc/apt/apt.conf.d/vnc-desktop-archives \
+    && printf 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99no-sandbox-user
+
+# apt-get upgrade: Ubuntu's security fixes since NVIDIA built the image (d_build_fresh
+# reruns it). It only reaches packages from the configured repos (Ubuntu's archive and
+# security pockets): NGC's CUDA, cuDNN and NCCL packages come from no configured repo, so
+# they stay as NVIDIA shipped them, as do its Python packages (new ones: a new NGC release).
+# catatonit, fuse-overlayfs, libcap2-bin (setcap), passt, sudo: nested rootless podman
+# (sudo only for nested-subids and vnc-pkg, below)
+# dbus-x11: xstartup runs the session under dbus-launch (desktops use the bus)
+# ffmpeg: torchcodec's decoders (torchaudio.load/save)
+# openssl: start.sh's self-signed certificate for noVNC over HTTPS
+# xdotool: keys, clicks and window queries for tests
+# keep list sorted
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    catatonit \
+    curl \
+    dbus-x11 \
+    emacs-nox \
+    ffmpeg \
+    fuse-overlayfs \
+    iproute2 \
+    iputils-ping \
+    jq \
+    less \
+    libcap2-bin \
+    novnc \
+    openssl \
+    passt \
+    podman \
+    podman-compose \
+    podman-docker \
+    procps \
+    sudo \
+    tigervnc-standalone-server \
+    tigervnc-tools \
+    tigervnc-viewer \
+    uidmap \
+    websockify \
+    xdotool \
+    xterm \
+    && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+
+# Development and debug tools for the user and coding agents, as ../deb's base stage has
+# (the user has no root, so what's needed at runtime has to be here). The NGC image
+# already has build-essential, bzip2, curl, file, git, gnupg, jq, nano, nodejs,
+# openssh-client, patch, python3-pip/-venv, unzip, wget and xz-utils. Left out of deb's
+# list: dropbear-bin and openssh-sftp-server (no SSH server here), freerdp3-x11,
+# btrfs-progs, iperf3, gitg (GNOME; gitk is here), npm (24.04's pulls in hundreds of
+# node-* packages: vnc-pkg install npm when needed).
+# keep list sorted
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bc \
+    bind9-dnsutils \
+    fd-find \
+    fzf \
+    gh \
+    gitk \
+    inotify-tools \
+    lsof \
+    netcat-openbsd \
+    ripgrep \
+    rsync \
+    shellcheck \
+    strace \
+    tmux \
+    tree \
+    zip \
+    zstd \
+    && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+
+# LXQt 1.4 (Qt 5 on Ubuntu 24.04). Not pulled in without recommends: breeze-icon-theme
+# (LXQt's default icon theme; else no icons), libqt5svg5 (SVG icons, e.g. the menu
+# button's), lxqt-menu-data (the application menu), openbox (the window manager).
+# featherpad: a GUI text editor; screengrab: screenshots
+# keep list sorted
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    breeze-icon-theme \
+    featherpad \
+    libqt5svg5 \
+    lxqt-core \
+    lxqt-menu-data \
+    openbox \
+    qterminal \
+    screengrab \
+    && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+
+# Fonts for web pages: metric-compatible Latin, CJK (else Chinese/Japanese/Korean text
+# shows as empty boxes), emoji
+# keep list sorted
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    fonts-liberation \
+    fonts-noto-cjk \
+    fonts-noto-color-emoji \
+    && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+
+# Google Chrome for the image's architecture (amd64 or arm64), as in ../deb's browser
+# stage: its .deb's postinst adds Google's apt repo + key itself.
+RUN curl -fsSLo /tmp/chrome.deb \
+        "https://dl.google.com/linux/direct/google-chrome-stable_current_$(dpkg --print-architecture).deb" \
+    && apt-get update && apt-get install -y /tmp/chrome.deb \
+    && rm -f /tmp/chrome.deb \
+    && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+
+# Chrome needs these flags in a container (no user-namespace sandbox); --disable-gpu: no
+# GL on Xvnc (EGL/glXGetMscRateOML errors). The wrapper in /usr/local/bin shadows /usr/bin
+# on PATH, menu entries are pointed at it (the build fails if a new Chrome's .desktop
+# files no longer have the expected Exec=), and it outranks Chrome's own alternatives.
+RUN printf '#!/bin/sh\nexec /usr/bin/google-chrome-stable --no-sandbox --no-first-run --no-default-browser-check --disable-gpu "$@"\n' \
+        > /usr/local/bin/google-chrome-stable \
+    && chmod +x /usr/local/bin/google-chrome-stable \
+    && ln -s google-chrome-stable /usr/local/bin/google-chrome \
+    && for alt in gnome-www-browser google-chrome x-www-browser; do \
+           update-alternatives --install /usr/bin/$alt $alt /usr/local/bin/google-chrome-stable 300; \
+       done \
+    && for f in google-chrome com.google.Chrome; do \
+           sed -i 's|^Exec=/usr/bin/google-chrome-stable|Exec=/usr/local/bin/google-chrome-stable|' \
+               /usr/share/applications/$f.desktop \
+           && grep -q '^Exec=/usr/local/bin/google-chrome-stable' /usr/share/applications/$f.desktop \
+           || { echo "$f.desktop: Exec= not pointed at the wrapper" >&2; exit 1; }; \
+       done
+
+# The container user, with the builder's UID/GID. The image's own "ubuntu" (1000) stays:
+# if the UID or GID is already someone else's, fail rather than replace them.
+RUN if getent passwd "${USER_UID}" >/dev/null; then \
+        echo "UID ${USER_UID} is taken by $(getent passwd "${USER_UID}" | cut -d: -f1); build with another USER_UID" >&2; exit 1; \
+    fi \
+    && if getent group "${USER_GID}" >/dev/null; then \
+        echo "GID ${USER_GID} is taken by $(getent group "${USER_GID}" | cut -d: -f1); build with another USER_GID" >&2; exit 1; \
+    fi \
+    && groupadd -g "${USER_GID}" "${USERID}" \
+    && useradd -m -s /bin/bash -u "${USER_UID}" -g "${USER_GID}" "${USERID}"
+
+# No general root: sudoers allows only the boot-time nested-subids (no arguments) and
+# /usr/local/sbin/vnc-pkg (repo package management). visudo fails the build on a bad file.
+RUN printf '%s\n' \
+        "${USERID} ALL=(root) NOPASSWD: /usr/local/sbin/nested-subids \"\"" \
+        "${USERID} ALL=(root) NOPASSWD: /usr/local/sbin/vnc-pkg" \
+        > "/etc/sudoers.d/${USERID}" \
+    && chmod 440 "/etc/sudoers.d/${USERID}" \
+    && visudo -cf "/etc/sudoers.d/${USERID}"
+
+# Nested rootless podman, as in ../deb's base stage. Subordinate IDs: build-time defaults
+# inside the outer container's 65536 UIDs, minus the user's own (subgid also gets group 0,
+# for root in a nested build); start.sh's nested-subids rewrites them from the actual ID map
+# at every boot and re-applies newuidmap's file caps. File caps instead of setuid: a
+# setuid-root newuidmap isn't the owner of the new user namespace (EPERM without
+# CAP_SYS_ADMIN). No systemd: no cgroup delegation or journald; utsns = "host": the outer
+# seccomp profile blocks sethostname. pasta: Ubuntu 24.04's podman 4.9 still defaults to
+# slirp4netns (not installed), podman 5 (the other images) to pasta.
+RUN printf '%s:1:%d\n%s:%d:%d\n' "${USERID}" $((USER_UID - 1)) "${USERID}" $((USER_UID + 1)) $((65535 - USER_UID)) > /etc/subuid \
+    && printf '%s:1:%d\n%s:%d:%d\n%s:0:1\n' "${USERID}" $((USER_GID - 1)) "${USERID}" $((USER_GID + 1)) $((65535 - USER_GID)) "${USERID}" > /etc/subgid \
+    && chmod u-s /usr/bin/newuidmap /usr/bin/newgidmap \
+    && setcap cap_setuid=ep /usr/bin/newuidmap \
+    && setcap cap_setgid=ep /usr/bin/newgidmap \
+    && mkdir -p /etc/containers/containers.conf.d && printf '%s\n' \
+        '[containers]' \
+        'cgroups = "disabled"' \
+        'utsns = "host"' \
+        '' \
+        '[engine]' \
+        'cgroup_manager = "cgroupfs"' \
+        'events_logger = "file"' \
+        '' \
+        '[network]' \
+        'default_rootless_network_cmd = "pasta"' \
+        > /etc/containers/containers.conf.d/nested.conf
+
+COPY --chmod=755 container/nested-subids /usr/local/sbin/nested-subids
+COPY --chmod=755 container/vnc-pkg /usr/local/sbin/vnc-pkg
+RUN printf '%s\n' '#!/bin/sh' \
+        'if [ "$(id -u)" -eq 0 ]; then exec /usr/local/sbin/vnc-pkg "$@"; fi' \
+        'exec sudo -n /usr/local/sbin/vnc-pkg "$@"' \
+        > /usr/local/bin/vnc-pkg \
+    && chmod 755 /usr/local/bin/vnc-pkg
+
+# CLI installers, run as the user at runtime (the home is a volume): install_claude,
+# install_agy, install_opencode, install_codex, install_grok, install_t3code
+# (../cli-installers).
+COPY --chmod=755 container/cli-installers/ /usr/local/bin/
+
+# ~/.local/bin on PATH for non-login shells too (a terminal's bash): pip --user and
+# installers put commands there. The grep fails the build if the skel gets it.
+RUN ! grep -q '\.local/bin' /etc/skel/.bashrc \
+    && printf '%s\n' '' \
+        '# ~/.local/bin on PATH (also for non-login shells)' \
+        'if [ -d "$HOME/.local/bin" ] && [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then' \
+        '    export PATH="$HOME/.local/bin${PATH:+:${PATH}}"' \
+        'fi' >> /etc/skel/.bashrc
+
+# vncserver: the shared front end (../vncserver-wrapper) that runs Xtigervnc and the
+# session in the foreground; it shadows the package's perl /usr/bin/vncserver on PATH.
+# start.sh: first-boot home setup, then the VNC server and noVNC.
+COPY --chmod=755 container/vncserver-wrapper /usr/local/bin/vncserver
+COPY --chmod=755 container/start.sh /usr/local/bin/start.sh
+
+# The session (~/.config/tigervnc/xstartup runs it): logging out stops the container.
+# Panel without the volume plugin: there's no sound device in the container, so it only
+# shows a red X. /etc/xdg comes before /usr/share in LXQt's XDG_CONFIG_DIRS, and homes'
+# panel.conf don't store the plugin list. The greps fail the build if a new lxqt-panel
+# changes the default list or the edit didn't take.
+RUN printf '#!/bin/sh\nexec startlxqt\n' > /usr/local/bin/vnc-session \
+    && chmod +x /usr/local/bin/vnc-session \
+    && grep -q '^plugins=.*volume' /usr/share/lxqt/panel.conf \
+    && mkdir -p /etc/xdg/lxqt \
+    && sed -e '/^plugins=/s/,volume\b//' -e '/^plugins=/s/=volume,/=/' \
+        /usr/share/lxqt/panel.conf > /etc/xdg/lxqt/panel.conf \
+    && grep -q '^plugins=' /etc/xdg/lxqt/panel.conf \
+    && ! grep -q '^plugins=.*volume' /etc/xdg/lxqt/panel.conf
+
+USER ${USERID}
+WORKDIR /home/${USERID}
+EXPOSE 5901 6080
+# NGC's ENTRYPOINT (nvidia_entrypoint.sh: the banner, then exec of the command) stays.
+CMD ["/usr/local/bin/start.sh"]
+
+# nvpt: NVIDIA's PyTorch image. After the shared stage, so a change there rebuilds
+# torchaudio too: the price of one shared stage. USER ${USERID}: the ENV set above.
+FROM nvidia AS nvpt
+USER root
+
+# torchaudio, built against the image's own torch (NGC's build isn't on PyPI), and
+# torchcodec (torchaudio.load/save since 2.9) from PyPI without deps, so pip leaves NGC's
+# torch alone. The first check fails the build if the image already has torchaudio; the
+# last one if either doesn't import. TORCH_CUDA_ARCH_LIST comes from NGC's environment.
+ARG TORCHAUDIO_VER=2.11.1
+RUN ! python -c 'import torchaudio' 2>/dev/null \
+    && git clone --depth 1 --branch "v${TORCHAUDIO_VER}" https://github.com/pytorch/audio /tmp/audio \
+    && cd /tmp/audio \
+    && USE_CUDA=1 USE_ROCM=0 pip install --no-cache-dir --no-build-isolation --no-deps -v . \
+    && cd / && rm -rf /tmp/audio \
+    && pip install --no-cache-dir --no-deps torchcodec \
+    && python -c 'import torch, torchaudio, torchcodec; print("torch", torch.__version__, "torchaudio", torchaudio.__version__, "torchcodec", torchcodec.__version__)'
+
+# Hugging Face transformers, diffusers, accelerate and sentence-transformers, Keras 3 (on
+# the torch backend: no TensorFlow here) with visualkeras, netron, librosa and openai, all
+# the latest from PyPI (--upgrade: also over NGC's own copies; d_build_fresh for newer
+# ones). NGC's PIP_CONSTRAINT file is empty, so a constraint file of the image's own
+# torch stack and numpy keeps pip from replacing them: a package that needs another
+# version fails the build instead. datasets: NGC's own (4.7) needs huggingface-hub<2,
+# which the latest transformers outgrew; the latest datasets in turn is newer than
+# NGC's torchtitan declares (<4.8), a conflict pip reports and the build accepts.
+# keep list sorted
+ENV KERAS_BACKEND=torch
+RUN pip list --format=freeze 2>/dev/null \
+        | grep -iE '^(numpy|torch|torchaudio|torchcodec|torchvision|triton)==' > /tmp/ngc-pins.txt \
+    && [ "$(wc -l < /tmp/ngc-pins.txt)" -eq 6 ] \
+    && pip install --no-cache-dir --upgrade -c /tmp/ngc-pins.txt \
+        accelerate \
+        datasets \
+        diffusers \
+        keras \
+        librosa \
+        netron \
+        'openai[aiohttp]' \
+        sentence-transformers \
+        transformers \
+        visualkeras \
+    && pip list --format=freeze 2>/dev/null | grep -iE '^(numpy|torch|torchaudio|torchcodec|torchvision|triton)==' \
+        | diff /tmp/ngc-pins.txt - \
+    && rm /tmp/ngc-pins.txt \
+    && python -c 'import transformers, diffusers, accelerate, sentence_transformers, keras, visualkeras, librosa, netron, openai; print("transformers", transformers.__version__, "keras", keras.__version__, keras.backend.backend())'
+
+USER ${USERID}
