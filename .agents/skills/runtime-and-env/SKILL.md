@@ -99,7 +99,7 @@ description: >-
   - `d_uncommit` and `d_rm` remove it; `d_test` and `d_screenshots` ignore it (`d_use_commit=0`).
   - Desktops and agents always build on the built images only.
 
-## 5. Prebuilt images (`d_pull`, `release-images.yml`)
+## 5. Prebuilt images (`d_pull`, `release-images.yml`, `release-nvidia-images.yml`)
 - `.github/workflows/release-images.yml` (on a published release, or `workflow_dispatch`
   with `userid`/`user_uid`/`user_gid`, optional `antigravity_version`, and `push` off for
   a dry run) builds the Ubuntu `gnome-<agent>` targets natively on `amd64` and `arm64`
@@ -108,6 +108,12 @@ description: >-
   descriptions come from `env.rc` (`_d_desc`); a new published target needs its own
   `desc_*`/`TAG_*` lines in the workflow and a line in `docs/README.md` "Prebuilt images
   (GHCR)".
+- `.github/workflows/release-nvidia-images.yml` (on a published release, or
+  `workflow_dispatch` with `distro` selector `all|nvpt|nvjax|nvcdl`, user/version args,
+  and `push` dry-run toggle) builds the three NVIDIA NGC `gnome-antigravity` images
+  (`vnc-desktop-nv{pt,jax,cdl}:gnome-antigravity-<ver>`) in a per-distro × per-arch
+  matrix (`amd64` + `arm64`), smoke-tests them (without GPU), and publishes multi-arch
+  manifests to GHCR.
 - `d_pull` pulls `$d_registry/<image>:<tag>` and tags it `localhost/<image>:<tag>` for
   `d_run`; it fails with "a local d_build is required" when `d_registry` is empty or the
   tag isn't published, and warns when the image user (default `ed`, `1001:1001`) differs

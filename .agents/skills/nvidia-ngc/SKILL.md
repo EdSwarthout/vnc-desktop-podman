@@ -21,7 +21,9 @@ layering desktops (`lxqt`, `gnome` Flashback) and agent desktops (`lxqt-antigrav
 - `nvcdl` (`nvcr.io/nvidia/cuda-dl-base:26.11-cuda13.5-devel-ubuntu24.04`), images
   `vnc-desktop-nvcdl:<target>-2611`, instance `nvcdl2611-<desktop>-<7700+N>`, noVNC
   `6730+N`, SSH `8700+N`.
-NGC bases only (no vllm). Dropbear SSH (`d_ssh=1`) is enabled; no GHCR images. The layer
+NGC bases only (no vllm). Dropbear SSH (`d_ssh=1`) is enabled; multi-arch
+`gnome-antigravity` images are published to GHCR by
+`.github/workflows/release-nvidia-images.yml` (`d_pull`). The layer
 follows `self-contained-layer`.
 
 ## Layout

@@ -50,7 +50,8 @@ Ready-made images add an AI agent's desktop app to a desktop:
 - **ChatGPT desktop with Codex** (preview)
 - **Claude desktop app** (beta)
 
-Multi-arch builds of the GNOME versions are published to GHCR (`d_pull`). Every
+Multi-arch builds of the Ubuntu GNOME agent desktops and the NVIDIA NGC (`nvpt`, `nvjax`,
+`nvcdl`) `gnome-antigravity` images are published to GHCR (`d_pull`). Every
 `browser` image also includes installers for **Claude Code, Antigravity CLI, OpenCode,
 Codex CLI, Grok and T3 Code**. They install into your home directory and update
 themselves, so they are not tied to an image rebuild.

@@ -10,7 +10,7 @@ and nested rootless podman, in three layers:
   NGC image (Ubuntu 24.04) as stages `nvidia` + `<distro>`, with `lxqt`, `gnome`
   (Flashback), `lxqt-antigravity`, and `gnome-antigravity` layered on top; GPU (`d_gpu`),
   Dropbear SSH (`d_ssh=1`), `uv` (`/opt/uv`), persistent `/etc/pip/constraint.txt` pins
-  (`nvpt`/`nvjax`), and nested podman; no GHCR images.
+  (`nvpt`/`nvjax`), and nested podman; `gnome-antigravity` published to GHCR.
 - **desktops** on `browser`: `container/<desktop>/Containerfile` (one stage per `<distro>`):
   Ubuntu `xfce`, `lxqt`, `gnome` (Flashback), `kde`, `mate`, `cinnamon`, Wayland `labwc`
   and `gnomewl`; Debian `gnome` (Shell); Fedora `xfce`, `lxqt`; Arch `openbox`, Wayland
@@ -28,7 +28,8 @@ allow-listed in `.containerignore`); top-level has `env.rc`, `.env` (gitignored)
 `README.md` (short overview), `docs/README.md` (full guide; also
 `docs/Desktop-Screenshot-Examples.md`, `docs/Advantages-article.md`), `TODO.md` (open
 issues), `tests/`, `user_files/`, `chrome/`, and `.github/workflows/` (`ci.yml`;
-`release-images.yml` publishes the Ubuntu `gnome-<agent>` images to GHCR).
+`release-images.yml` publishes Ubuntu `gnome-<agent>` and `release-nvidia-images.yml`
+publishes NVIDIA NGC `gnome-antigravity` images to GHCR).
 
 ## On-demand skills (`.agents/skills/`)
 Detailed runbooks and subsystem references live in `.agents/skills/` (auto-discovered by

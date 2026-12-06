@@ -29,9 +29,10 @@ d_distro=nvcdl d_target=gnome-agy d_build  # NVIDIA CUDA-DL + GNOME + Antigravit
 
 On Ubuntu and the NVIDIA NGC distros it also comes on GNOME Flashback:
 `d_target=gnome-antigravity` (or `gnome-agy`, built on `vnc-desktop-<distro>:gnome-<version>`,
-instances `u26-gnome-agy-<VNC port>`, `nvpt2611-gnome-agy-<VNC port>`, etc.). A
-multi-arch prebuilt image of Ubuntu's `gnome-antigravity` is published to GHCR
-(`d_target=gnome-antigravity d_pull`; see
+instances `u26-gnome-agy-<VNC port>`, `nvpt2611-gnome-agy-<VNC port>`, etc.). Multi-arch
+prebuilt images of `gnome-antigravity` for Ubuntu and the NVIDIA NGC distros (`nvpt`,
+`nvjax`, `nvcdl`) are published to GHCR (`d_target=gnome-antigravity d_pull`, or with
+`d_distro=nvpt|nvjax|nvcdl`; see
 [Prebuilt images (GHCR)](../../docs/README.md#prebuilt-images-ghcr)).
 It has the same ports as `lxqt-antigravity`, so run the two on different numbers.
 

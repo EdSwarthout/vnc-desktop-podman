@@ -1,0 +1,485 @@
+name: Release NVIDIA NGC Images
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      distro:
+        description: NVIDIA NGC distro to build (all, nvpt, nvjax, or nvcdl)
+        type: choice
+        options:
+          - all
+          - nvpt
+          - nvjax
+          - nvcdl
+        default: all
+      userid:
+        description: Container username (USERID build arg)
+        type: string
+        default: ed
+      user_uid:
+        description: Container user UID (USER_UID build arg)
+        type: string
+        default: "1001"
+      user_gid:
+        description: Container user GID (USER_GID build arg)
+        type: string
+        default: "1001"
+      antigravity_version:
+        description: Optional Antigravity App version (empty = latest)
+        type: string
+        default: ""
+      push:
+        description: Push images and multi-arch manifests to GHCR (uncheck for dry-run build + smoke test)
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: release-nvidia-images
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Validate Inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      distros: ${{ steps.resolve.outputs.distros }}
+      userid: ${{ steps.resolve.outputs.userid }}
+      user_uid: ${{ steps.resolve.outputs.user_uid }}
+      user_gid: ${{ steps.resolve.outputs.user_gid }}
+      antigravity_version: ${{ steps.resolve.outputs.antigravity_version }}
+      created: ${{ steps.resolve.outputs.created }}
+      image_version: ${{ steps.resolve.outputs.image_version }}
+
+    steps:
+      - name: Validate inputs and resolve build matrix
+        id: resolve
+        env:
+          INPUT_DISTRO: ${{ inputs.distro }}
+          INPUT_USERID: ${{ inputs.userid }}
+          INPUT_USER_UID: ${{ inputs.user_uid }}
+          INPUT_USER_GID: ${{ inputs.user_gid }}
+          INPUT_ANTIGRAVITY_VERSION: ${{ inputs.antigravity_version }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+
+          distro=${INPUT_DISTRO:-all}
+          userid=${INPUT_USERID:-ed}
+          user_uid=${INPUT_USER_UID:-1001}
+          user_gid=${INPUT_USER_GID:-1001}
+          antigravity_version=${INPUT_ANTIGRAVITY_VERSION:-}
+
+          case "$distro" in
+            all)   distros_json='["nvpt","nvjax","nvcdl"]' ;;
+            nvpt)  distros_json='["nvpt"]' ;;
+            nvjax) distros_json='["nvjax"]' ;;
+            nvcdl) distros_json='["nvcdl"]' ;;
+            *) echo "Invalid distro: $distro" >&2; exit 1 ;;
+          esac
+
+          if ! [[ $userid =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+            echo "Invalid userid: $userid" >&2
+            exit 1
+          fi
+          if ! [[ $user_uid =~ ^[1-9][0-9]*$ ]] || [ "$user_uid" -lt 1000 ] || [ "$user_uid" -gt 65534 ]; then
+            echo "Invalid user_uid (must be 1000..65534): $user_uid" >&2
+            exit 1
+          fi
+          if ! [[ $user_gid =~ ^[1-9][0-9]*$ ]] || [ "$user_gid" -gt 65534 ]; then
+            echo "Invalid user_gid: $user_gid" >&2
+            exit 1
+          fi
+          if ! [[ $antigravity_version =~ ^[0-9A-Za-z._-]*$ ]]; then
+            echo "Invalid antigravity_version: $antigravity_version" >&2
+            exit 1
+          fi
+
+          created=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          image_version=${RELEASE_TAG:-${GITHUB_SHA:0:12}}
+
+          {
+            printf 'distros=%s\n' "$distros_json"
+            printf 'userid=%s\n' "$userid"
+            printf 'user_uid=%s\n' "$user_uid"
+            printf 'user_gid=%s\n' "$user_gid"
+            printf 'antigravity_version=%s\n' "$antigravity_version"
+            printf 'created=%s\n' "$created"
+            printf 'image_version=%s\n' "$image_version"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Distros: $distros_json"
+          echo "User: $userid ($user_uid:$user_gid)"
+          echo "Version label: $image_version"
+
+  build:
+    name: Build ${{ matrix.distro }} (${{ matrix.platform.arch }})
+    needs: prepare
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ${{ fromJSON(needs.prepare.outputs.distros) }}
+        platform:
+          - arch: amd64
+            runner: ubuntu-latest
+            uname_m: x86_64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            uname_m: aarch64
+    env:
+      DISTRO: ${{ matrix.distro }}
+      ARCH: ${{ matrix.platform.arch }}
+      EXPECT_UNAME_M: ${{ matrix.platform.uname_m }}
+      USERID: ${{ needs.prepare.outputs.userid }}
+      USER_UID: ${{ needs.prepare.outputs.user_uid }}
+      USER_GID: ${{ needs.prepare.outputs.user_gid }}
+      ANTIGRAVITY_VERSION: ${{ needs.prepare.outputs.antigravity_version }}
+      CREATED: ${{ needs.prepare.outputs.created }}
+      IMAGE_VERSION: ${{ needs.prepare.outputs.image_version }}
+      SHOULD_PUSH: ${{ github.event_name != 'workflow_dispatch' || inputs.push }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve distro metadata
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+
+          base_img=$(bash -c 'source ./env.rc && printf "%s" "${d_bases[$1]}"' _ "$DISTRO")
+          distro_ver=$(bash -c 'source ./env.rc && printf "%s" "${d_versions[$1]}"' _ "$DISTRO")
+          image_name=$(bash -c 'source ./env.rc && printf "%s" "${d_images[$1]}"' _ "$DISTRO")
+          aptcache_name=$(bash -c 'source ./env.rc && printf "%s" "${d_aptcache_names[$1]}"' _ "$DISTRO")
+          desc_antigravity=$(bash -c 'source ./env.rc && d_distro=$1 && d_target=gnome-antigravity && _d_distro && printf "%s: %s" "${d_desc_distros[$d_distro]}" "$(_d_desc)"' _ "$DISTRO")
+
+          [ -n "$base_img" ] && [ -n "$distro_ver" ] && [ -n "$image_name" ] && [ -n "$aptcache_name" ]
+          image_repo="ghcr.io/${REPO_OWNER,,}/${image_name}"
+          tag_antigravity="gnome-antigravity-${distro_ver}"
+
+          {
+            printf 'BASE_IMG=%s\n' "$base_img"
+            printf 'DISTRO_VER=%s\n' "$distro_ver"
+            printf 'IMAGE_NAME=%s\n' "$image_name"
+            printf 'APTCACHE_NAME=%s\n' "$aptcache_name"
+            printf 'IMAGE_REPO=%s\n' "$image_repo"
+            printf 'TAG_ANTIGRAVITY=%s\n' "$tag_antigravity"
+            printf 'DESC_ANTIGRAVITY=%s\n' "$desc_antigravity"
+          } >> "$GITHUB_ENV"
+
+          echo "Distro: $DISTRO"
+          echo "Base: $base_img"
+          echo "Repo: ${image_repo}:${tag_antigravity}"
+          echo "User: ${USERID} (${USER_UID}:${USER_GID})"
+          echo "Description: $desc_antigravity"
+
+      - name: Free disk space and configure Podman temp dir
+        run: |
+          set -euo pipefail
+          df -h / /mnt 2>/dev/null || df -h /
+          # NGC images are 13-29 GB unpacked; always reclaim unused runner toolchains.
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache \
+            /usr/local/share/boost \
+            /usr/local/share/chromium \
+            /usr/local/share/powershell \
+            /usr/local/graalvm \
+            /usr/local/.ghcup \
+            /opt/az
+          if command -v docker >/dev/null 2>&1; then
+            sudo docker system prune -af --volumes || true
+          fi
+          sudo apt-get clean
+
+          podman_tmpdir=/var/tmp
+          if [ "$(df --output=target /mnt 2>/dev/null | tail -n 1)" = "/mnt" ]; then
+            mnt_avail_kb=$(df --output=avail /mnt | tail -n 1 | tr -d ' ')
+            if [ "$mnt_avail_kb" -ge $((15 * 1024 * 1024)) ]; then
+              sudo mkdir -p /mnt/podman-tmp
+              podman_tmpdir=/mnt/podman-tmp
+            fi
+          fi
+          printf 'PODMAN_TMPDIR=%s\n' "$podman_tmpdir" >> "$GITHUB_ENV"
+          echo "PODMAN_TMPDIR=$podman_tmpdir"
+          df -h / "$podman_tmpdir"
+
+      - name: Ensure Podman is installed
+        run: |
+          set -euo pipefail
+          if ! command -v podman >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends podman
+          fi
+          podman --version
+          uname -m
+
+      - name: Build browser, GNOME, and gnome-antigravity images
+        run: |
+          set -euo pipefail
+          common_labels=(
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}"
+            --label "org.opencontainers.image.url=https://github.com/${GITHUB_REPOSITORY}"
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}"
+            --label "org.opencontainers.image.created=${CREATED}"
+            --label "org.opencontainers.image.licenses=Apache-2.0"
+            --label "org.opencontainers.image.version=${IMAGE_VERSION}"
+          )
+
+          ag_args=()
+          if [ -n "${ANTIGRAVITY_VERSION:-}" ]; then
+            ag_args+=(--build-arg "ANTIGRAVITY_VERSION=${ANTIGRAVITY_VERSION}")
+          fi
+
+          # Omit the apt cache bind mount so each RUN's `mountpoint -q ... || apt-get clean`
+          # removes .deb archives immediately and keeps peak runner disk usage down.
+          sudo env TMPDIR="$PODMAN_TMPDIR" podman build --pull=always \
+            -t "localhost/${IMAGE_NAME}:browser-${DISTRO_VER}" \
+            -f container/nvidia/Containerfile --target "${DISTRO}" \
+            --build-arg "BASE=${BASE_IMG}" \
+            --build-arg "DISTRO=${APTCACHE_NAME}" \
+            --build-arg "USERID=${USERID}" \
+            --build-arg "USER_UID=${USER_UID}" \
+            --build-arg "USER_GID=${USER_GID}" \
+            --security-opt label=disable \
+            .
+
+          sudo env TMPDIR="$PODMAN_TMPDIR" podman build \
+            -t "localhost/${IMAGE_NAME}:gnome-${DISTRO_VER}" \
+            -f container/gnome/Containerfile --target "${DISTRO}" \
+            --build-arg "BASE=localhost/${IMAGE_NAME}:browser-${DISTRO_VER}" \
+            --build-arg "USERID=${USERID}" \
+            --build-arg "USER_UID=${USER_UID}" \
+            --build-arg "USER_GID=${USER_GID}" \
+            --security-opt label=disable \
+            .
+
+          sudo env TMPDIR="$PODMAN_TMPDIR" podman build \
+            -t "localhost/${IMAGE_NAME}:${TAG_ANTIGRAVITY}" \
+            -f container/antigravity/Containerfile --target "${DISTRO}" \
+            --build-arg "BASE=localhost/${IMAGE_NAME}:gnome-${DISTRO_VER}" \
+            --build-arg "USERID=${USERID}" \
+            --build-arg "USER_UID=${USER_UID}" \
+            --build-arg "USER_GID=${USER_GID}" \
+            "${ag_args[@]}" \
+            "${common_labels[@]}" \
+            --label "org.opencontainers.image.title=${IMAGE_NAME}:${TAG_ANTIGRAVITY}" \
+            --label "org.opencontainers.image.description=${DESC_ANTIGRAVITY}" \
+            --security-opt label=disable \
+            .
+
+          sudo podman images
+          df -h / "$PODMAN_TMPDIR"
+
+      - name: Smoke test built image
+        run: |
+          set -euo pipefail
+          img="localhost/${IMAGE_NAME}:${TAG_ANTIGRAVITY}"
+          echo "=== Smoke testing ${img}"
+
+          sudo podman run --rm --entrypoint /bin/bash \
+            -e "EXPECT_DISTRO=${DISTRO}" \
+            -e "EXPECT_USER=${USERID}" \
+            -e "EXPECT_UID=${USER_UID}" \
+            -e "EXPECT_GID=${USER_GID}" \
+            -e "EXPECT_ARCH=${EXPECT_UNAME_M}" \
+            "$img" -c '
+              set -euo pipefail
+              [ "$(id -un)" = "$EXPECT_USER" ]
+              [ "$(id -u)" = "$EXPECT_UID" ]
+              [ "$(id -g)" = "$EXPECT_GID" ]
+              [ "$(uname -m)" = "$EXPECT_ARCH" ]
+              if sudo -n true 2>/dev/null; then
+                echo "FAIL: sudo -n true unexpectedly succeeded" >&2
+                exit 1
+              fi
+              [ ! -e /usr/local/share/user_files.tar ]
+              for bin in /usr/local/bin/start.sh /usr/local/bin/sshd-start.sh \
+                         /usr/local/bin/vncserver /usr/local/bin/vnc-session \
+                         /usr/local/bin/google-chrome-stable /usr/local/bin/vnc-pkg \
+                         /usr/local/bin/install_claude /usr/local/bin/install_agy \
+                         /usr/local/bin/install_codex /usr/local/bin/install_opencode \
+                         /usr/local/bin/antigravity /opt/Antigravity/antigravity \
+                         /opt/uv/bin/uv; do
+                test -x "$bin"
+              done
+              test -s /etc/skel/.config/uv/uv-receipt.json
+              command -v dropbear >/dev/null
+              command -v gnome-panel >/dev/null
+              command -v gnome-flashback >/dev/null
+              command -v metacity >/dev/null
+              command -v gnome-screenshot >/dev/null
+              grep -q "gnome-panel" /usr/local/bin/vnc-session
+              python3 -c "from google.antigravity import Agent, LocalAgentConfig"
+              case "$EXPECT_DISTRO" in
+                nvpt)
+                  [ "${PIP_CONSTRAINT:-}" = /etc/pip/constraint.txt ]
+                  [ "${UV_CONSTRAINT:-}" = /etc/pip/constraint.txt ]
+                  grep -iq "^torch==" /etc/pip/constraint.txt
+                  python3 -c "import torch, torchaudio, torchcodec, transformers, keras, google.antigravity; print(\"nvpt ok:\", torch.__version__, torchaudio.__version__, torchcodec.__version__)"
+                  ;;
+                nvjax)
+                  [ "${PIP_CONSTRAINT:-}" = /etc/pip/constraint.txt ]
+                  [ "${UV_CONSTRAINT:-}" = /etc/pip/constraint.txt ]
+                  grep -iq "^jax==" /etc/pip/constraint.txt
+                  python3 -c "import jax, jupyterlab, jupytext, google.antigravity; print(\"nvjax ok:\", jax.__version__)"
+                  ;;
+                nvcdl)
+                  python3 -c "import cudnn, cupy, jupyterlab, jupytext, google.antigravity; print(\"nvcdl ok:\", cudnn.__version__, cupy.__version__)"
+                  ;;
+                *)
+                  echo "Unexpected distro: $EXPECT_DISTRO" >&2
+                  exit 1
+                  ;;
+              esac
+            '
+
+          src=$(sudo podman image inspect -f '{{index .Config.Labels "org.opencontainers.image.source"}}' "$img")
+          desc=$(sudo podman image inspect -f '{{index .Config.Labels "org.opencontainers.image.description"}}' "$img")
+          [ "$src" = "https://github.com/${GITHUB_REPOSITORY}" ]
+          [ "$desc" = "$DESC_ANTIGRAVITY" ]
+
+      - name: Push arch-specific image to GHCR
+        if: env.SHOULD_PUSH == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p digests
+          printf '%s\n' "$GITHUB_TOKEN" | sudo podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+          echo "=== Pushing ${IMAGE_REPO}:${TAG_ANTIGRAVITY}-${ARCH}"
+          sudo env TMPDIR="$PODMAN_TMPDIR" podman push --format oci \
+            --digestfile "digests/${DISTRO}-${TAG_ANTIGRAVITY}.digest" \
+            "localhost/${IMAGE_NAME}:${TAG_ANTIGRAVITY}" \
+            "docker://${IMAGE_REPO}:${TAG_ANTIGRAVITY}-${ARCH}"
+          printf '%s  %s\n' "$(cat "digests/${DISTRO}-${TAG_ANTIGRAVITY}.digest")" "${IMAGE_REPO}:${TAG_ANTIGRAVITY}-${ARCH}"
+
+      - name: Upload image digest
+        if: env.SHOULD_PUSH == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ matrix.distro }}-${{ matrix.platform.arch }}
+          path: digests/*.digest
+          retention-days: 1
+
+  manifest:
+    name: Publish Multi-Arch Manifests
+    needs: [prepare, build]
+    if: github.event_name != 'workflow_dispatch' || inputs.push
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download image digests
+        uses: actions/download-artifact@v8
+        with:
+          pattern: digests-*
+          path: digests
+
+      - name: Ensure Podman is installed
+        run: |
+          set -euo pipefail
+          if ! command -v podman >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends podman
+          fi
+          podman --version
+
+      - name: Create and push multi-arch OCI manifests
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DISTROS_JSON: ${{ needs.prepare.outputs.distros }}
+          USERID: ${{ needs.prepare.outputs.userid }}
+          USER_UID: ${{ needs.prepare.outputs.user_uid }}
+          USER_GID: ${{ needs.prepare.outputs.user_gid }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+
+          mapfile -t distros < <(jq -r '.[]' <<< "$DISTROS_JSON")
+          printf '%s\n' "$GITHUB_TOKEN" | sudo podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+          {
+            echo "## Published Multi-Arch NVIDIA NGC Podman Images"
+            echo ""
+            echo "- **Container user:** \`${USERID}\` (\`${USER_UID}:${USER_GID}\`)"
+            echo "- **Commit:** \`${GITHUB_SHA}\`"
+            echo ""
+            echo "| Distro | Image | Manifest Digest | amd64 Digest | arm64 Digest |"
+            echo "|--------|-------|-----------------|--------------|--------------|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          pull_env_lines=()
+          pull_raw_lines=()
+
+          for distro in "${distros[@]}"; do
+            distro_ver=$(bash -c 'source ./env.rc && printf "%s" "${d_versions[$1]}"' _ "$distro")
+            image_name=$(bash -c 'source ./env.rc && printf "%s" "${d_images[$1]}"' _ "$distro")
+            desc_antigravity=$(bash -c 'source ./env.rc && d_distro=$1 && d_target=gnome-antigravity && _d_distro && printf "%s: %s" "${d_desc_distros[$d_distro]}" "$(_d_desc)"' _ "$distro")
+
+            image_repo="ghcr.io/${REPO_OWNER,,}/${image_name}"
+            tag="gnome-antigravity-${distro_ver}"
+
+            amd64_digest=$(tr -d '[:space:]' < "digests/digests-${distro}-amd64/${distro}-${tag}.digest")
+            arm64_digest=$(tr -d '[:space:]' < "digests/digests-${distro}-arm64/${distro}-${tag}.digest")
+            local_list="localhost/${distro}-${tag}"
+
+            echo "=== Creating multi-arch manifest ${image_repo}:${tag}"
+            sudo podman manifest rm "$local_list" 2>/dev/null || true
+            sudo podman manifest create "$local_list"
+            sudo podman manifest add "$local_list" "docker://${image_repo}@${amd64_digest}"
+            sudo podman manifest add "$local_list" "docker://${image_repo}@${arm64_digest}"
+
+            if sudo podman manifest annotate --help | grep -q -- '--index'; then
+              sudo podman manifest annotate --index \
+                --annotation "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+                --annotation "org.opencontainers.image.url=https://github.com/${GITHUB_REPOSITORY}" \
+                --annotation "org.opencontainers.image.description=${desc_antigravity}" \
+                --annotation "org.opencontainers.image.licenses=Apache-2.0" \
+                --annotation "org.opencontainers.image.revision=${GITHUB_SHA}" \
+                "$local_list"
+            fi
+
+            sudo podman manifest push --format oci --all \
+              --digestfile "${distro}-${tag}.manifest.digest" \
+              "$local_list" "docker://${image_repo}:${tag}"
+
+            manifest_digest=$(tr -d '[:space:]' < "${distro}-${tag}.manifest.digest")
+            printf "| \`%s\` | \`%s:%s\` | \`%s\` | \`%s\` | \`%s\` |\n" \
+              "$distro" "$image_repo" "$tag" "$manifest_digest" "$amd64_digest" "$arm64_digest" >> "$GITHUB_STEP_SUMMARY"
+
+            pull_env_lines+=("d_distro=${distro} d_target=gnome-antigravity d_pull")
+            pull_raw_lines+=("podman pull ${image_repo}:${tag}" "podman tag ${image_repo}:${tag} localhost/${image_name}:${tag}" "")
+          done
+
+          {
+            echo ""
+            echo "### Pull with \`env.rc\`"
+            echo ""
+            echo '```bash'
+            printf '%s\n' "${pull_env_lines[@]}"
+            echo '```'
+            echo ""
+            echo "### Pull and tag directly"
+            echo ""
+            echo '```bash'
+            printf '%s\n' "${pull_raw_lines[@]}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

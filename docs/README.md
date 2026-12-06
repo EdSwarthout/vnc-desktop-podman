@@ -330,12 +330,20 @@ app is still in beta; it gives a new home a passwordless keyring for the app's s
 #### Prebuilt images (GHCR)
 
 The [Release Images](../.github/workflows/release-images.yml) workflow builds and publishes
-multi-arch (`amd64` and `arm64`) Podman images to GitHub Container Registry:
+multi-arch (`amd64` and `arm64`) Ubuntu Podman images to GitHub Container Registry:
 
 - `ghcr.io/edswarthout/vnc-desktop-ubuntu:gnome-antigravity-2604`
 - `ghcr.io/edswarthout/vnc-desktop-ubuntu:gnome-claude-2604`
 - `ghcr.io/edswarthout/vnc-desktop-ubuntu:gnome-codex-2604`
 - `ghcr.io/edswarthout/vnc-desktop-ubuntu:gnome-opencode-2604`
+
+The [Release NVIDIA NGC Images](../.github/workflows/release-nvidia-images.yml) workflow
+builds and publishes multi-arch (`amd64` and `arm64`) NVIDIA NGC `gnome-antigravity`
+images:
+
+- `ghcr.io/edswarthout/vnc-desktop-nvpt:gnome-antigravity-2611`
+- `ghcr.io/edswarthout/vnc-desktop-nvjax:gnome-antigravity-2611`
+- `ghcr.io/edswarthout/vnc-desktop-nvcdl:gnome-antigravity-2611`
 
 To pull and tag one locally for `d_run` (falls back with a message telling you a local
 `d_build` is required if the target isn't published on `$d_registry`):
@@ -344,10 +352,12 @@ To pull and tag one locally for `d_run` (falls back with a message telling you a
 d_target=gnome-antigravity d_pull
 # or:
 d_target=gnome-claude d_pull
-# or:
 d_target=gnome-codex d_pull
-# or:
 d_target=gnome-opencode d_pull
+# NVIDIA NGC (with GPU):
+d_distro=nvpt d_target=gnome-antigravity d_pull
+d_distro=nvjax d_target=gnome-antigravity d_pull
+d_distro=nvcdl d_target=gnome-antigravity d_pull
 ```
 
 Prebuilt images use the Containerfile default user `ed` (`1001:1001`). On a host whose
@@ -418,7 +428,9 @@ graphviz, shellcheck, gh, ripgrep, tmux, …, but no npm), then the distro's own
 Desktops (`lxqt` via `container/lxqt/`, `gnome` Flashback via `container/gnome/`) and
 agent desktops (`lxqt-antigravity`, `gnome-antigravity` via `container/antigravity/`,
 whose `/opt/venv` uses `--system-site-packages` and `-c /etc/pip/constraint.txt` when
-present) layer on top of `browser` without rebuilding the ML stack. Images are
+present) layer on top of `browser` without rebuilding the ML stack. Multi-arch
+`gnome-antigravity` images for all three NGC distros are also published to GHCR
+(`d_distro=nvpt|nvjax|nvcdl d_target=gnome-agy d_pull`). Images are
 `vnc-desktop-nv{pt,jax,cdl}:<target>-2611`, instances `nvpt2611-<desktop>-<7600+N>`,
 `nvjax2611-<desktop>-<7650+N>`, `nvcdl2611-<desktop>-<7700+N>` (or `*-<desktop>-agy-<7200+N>`):
 the short distro name carries the NGC release, so a new release gets new instances and

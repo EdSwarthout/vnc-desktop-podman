@@ -618,6 +618,17 @@ else
     pass "d_pull rejects invalid distro+target"
 fi
 
+ngc_pull_ok=1
+for d in nvpt nvjax nvcdl; do
+    out=$(run_env "STUB_INSPECT=ed container=; source '$repo/env.rc'; d_distro=$d d_target=gnome-agy d_pull" 2>&1)
+    if ! grep -Fq "[podman pull ghcr.io/edswarthout/vnc-desktop-${d}:gnome-antigravity-2611]" <<< "$out" \
+       || ! grep -Fq "[podman tag ghcr.io/edswarthout/vnc-desktop-${d}:gnome-antigravity-2611 localhost/vnc-desktop-${d}:gnome-antigravity-2611]" <<< "$out"; then
+        fail "d_pull NGC $d" "got: $out"
+        ngc_pull_ok=0
+    fi
+done
+[ "$ngc_pull_ok" -eq 1 ] && pass "d_pull pulls NGC gnome-antigravity images (nvpt, nvjax, nvcdl) from GHCR and retags locally"
+
 # 12. container/user-files: d_build_user_files, d_user_files=1|PATH, d_user_files_dirs
 mkdir -p "$tmp/uf/tree/common/.config/app" "$tmp/uf/tree/ubuntu" "$tmp/uf/flat"
 printf 'common-rc\n' > "$tmp/uf/tree/common/.bashrc"
