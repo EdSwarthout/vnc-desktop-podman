@@ -69,9 +69,11 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
      (Ubuntu's `lxqt`, instance 1 → `$d_dir/u26-lxqt-6901`; see
      [Run an instance](#run-an-instance)). Set `d_homes0[debian]=/some/dir` etc. in
      `.env` to keep a distro's homes elsewhere.
-   - `$d_dir/apt-cache-<distro>/archives` — downloaded packages, one cache per
+   - `${d_cache_dir:-$d_dir}/apt-cache-<distro>/archives` — downloaded packages, one cache per
      distro, meant to be shared between machines over NFS so packages are
-     downloaded once. That's why they're mounted directories rather than a podman
+     downloaded once. Set `d_cache_dir=/some/dir` in `.env` (defaults to `$d_dir`)
+     to keep all package caches separate from instance homes (e.g. on an NFS
+     mount). That's why they're mounted directories rather than a podman
      build cache, which stays local to one machine. They're all called "apt
      cache", though Fedora's holds dnf's rpms (and its repository metadata) and
      Arch's holds pacman's packages. `d_build` mounts the distro's cache on
@@ -80,19 +82,19 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
      instance uses the right one for any distro (a missing one is skipped with a
      note). A cache is named after its image's os-release ID, so the NVIDIA distros
      use `ubuntu`'s (`d_aptcache_names`). Create them:
-     `mkdir -p "$d_dir"/apt-cache-{ubuntu,debian,fedora,archlinux}/archives`. On the
+     `mkdir -p "${d_cache_dir:-$d_dir}"/apt-cache-{ubuntu,debian,fedora,archlinux}/archives`. On the
      NFS server, export these `archives` directories, e.g.:
      ```
      /mnt/hwd23data/sw/docker/apt-cache-ubuntu/archives hwd4(rw,sync,all_squash,anonuid=1001,anongid=1001)
      /mnt/hwd23data/sw/docker/apt-cache-debian/archives hwd4(rw,sync,all_squash,anonuid=1001,anongid=1001)
      ```
-     On a client, mount them at the same paths under that client's `$d_dir`,
-     or set `d_aptcaches[ubuntu]=…` etc. in `.env`. Desktops, agent desktops and
-     `devtools` use their distro's cache.
+     On a client, mount them at the same paths under that client's `$d_cache_dir`
+     (or `$d_dir`), or set `d_aptcaches[ubuntu]=…` etc. in `.env`. Desktops,
+     agent desktops and `devtools` use their distro's cache.
 
 2. **Create `.env`** next to `env.rc` with the VNC password (VNC only uses
    the first 8 characters) and your `d_dir`. `env.rc` sources it, so it can
-   override any of the defaults at the top of `env.rc` (`d_dir`, `d_user`,
+   override any of the defaults at the top of `env.rc` (`d_dir`, `d_cache_dir`, `d_user`,
    `d_bind`, `d_distro`, `d_target`, `d_aptcaches`, `d_homes0`, `d_run_opts`,
    `d_novnc_cert`/`d_novnc_key`, see [Connect](#connect-to-the-desktop), `d_dri_render`,
    see [GPU rendering](#gpu-rendering-wayland-desktops)):
@@ -931,11 +933,12 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `VNC_PASSWORD` | *(required)* | First-boot VNC password (set in `.env`, never passed into container env) |
 | `d_distro` | `ubuntu` | Distro: `ubuntu`, `debian`, `fedora`, `archlinux` (amd64 only), `nvpt` (NVIDIA PyTorch), `nvjax` (NVIDIA JAX), `nvcdl` (NVIDIA CUDA-DL) |
 | `d_target` | `lxqt` | Stage, desktop, `devtools`, or `<desktop>-<agent>` (long or `oc`/`agy`/`cl`/`cx`) |
-| `d_dir` | `${XDG_DATA_HOME:-$HOME/.local/share}/vnc-desktop` | Host root for instance homes and `apt-cache-<distro>/archives` |
+| `d_dir` | `${XDG_DATA_HOME:-$HOME/.local/share}/vnc-desktop` | Host root for instance homes and (by default) `apt-cache-<distro>/archives` |
+| `d_cache_dir` | `$d_dir` | Host root for `apt-cache-<distro>/archives` (separate from homes, e.g. NFS) |
 | `d_user` | `${USER:-ed}` | Container username (baked at `d_build` time) |
 | `d_bind` | *(all interfaces)* | Bind address for published ports (`127.0.0.1` for localhost-only) |
 | `d_registry` | `ghcr.io/edswarthout` | Registry prefix used by `d_pull` |
-| `d_aptcaches[<name>]` | `$d_dir/apt-cache-<name>/archives` | Override a package cache's path (name: see `d_aptcache_names`) |
+| `d_aptcaches[<name>]` | `${d_cache_dir:-$d_dir}/apt-cache-<name>/archives` | Override a package cache's path (name: see `d_aptcache_names`) |
 | `d_aptcache_names[<distro>]` | the distro (`nvpt`/`nvjax`/`nvcdl`: `ubuntu`) | A distro's package cache, named after its image's os-release ID |
 | `d_homes0[<distro>]` | `$d_dir` | Override the parent directory for a distro's instance homes |
 | `d_run_opts` | `("-d" "--cap-add=NET_RAW")` | Extra `podman run` flags (also used for `--userns=keep-id:...` or pasta debug) |

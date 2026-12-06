@@ -157,6 +157,29 @@ else
     fail "d_build_fresh" "browser=$browser_line | lxqt=$lxqt_line | opencode=$opencode_line"
 fi
 
+# 4.1 d_cache_dir: defaults to d_dir, overrides host cache mounts without moving d_home,
+# overridden by d_aptcaches[<name>], and ignored when nested ($container set)
+mkdir -p "$tmp/sep_cache/apt-cache-ubuntu/archives" "$tmp/sep_cache/apt-cache-debian/archives" "$tmp/override_deb"
+out=$(run_env "VNC_PASSWORD=secret container=; source '$repo/env.rc'
+    d_dir='$tmp/sep_homes'; d_cache_dir='$tmp/sep_cache'
+    d_target=base d_build
+    d_select 1 >/dev/null; d_target=base d_run
+    d_aptcaches[debian]='$tmp/override_deb'
+    echo \"deb=\$(_d_aptcache_of debian)\"
+    echo \"ubu=\$(_d_aptcache_of ubuntu)\"" 2>&1)
+nested_cache=$(run_env "container=podman D_NAME=u26-lxqt-6901; source '$repo/env.rc'; d_cache_dir='$tmp/sep_cache'; _d_aptcache_of ubuntu")
+if grep -F '[podman build ' <<< "$out" | grep -Fq -- "-v $tmp/sep_cache/apt-cache-ubuntu/archives:/var/cache/apt-ubuntu" \
+   && grep -F '[podman run ' <<< "$out" | grep -Fq -- "-v $tmp/sep_homes/u26-base-6901:/home/tester" \
+   && grep -F '[podman run ' <<< "$out" | grep -Fq -- "-v $tmp/sep_cache/apt-cache-ubuntu/archives:/var/cache/apt-ubuntu" \
+   && grep -F '[podman run ' <<< "$out" | grep -Fq -- "-v $tmp/sep_cache/apt-cache-debian/archives:/var/cache/apt-debian" \
+   && grep -Fxq -- "deb=$tmp/override_deb" <<< "$out" \
+   && grep -Fxq -- "ubu=$tmp/sep_cache/apt-cache-ubuntu/archives" <<< "$out" \
+   && [ "$nested_cache" = "/var/cache/apt-ubuntu" ]; then
+    pass "d_cache_dir overrides host cache mounts without moving d_home, yields to d_aptcaches, ignored nested"
+else
+    fail "d_cache_dir" "out=$out | nested=$nested_cache"
+fi
+
 out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/cache'; d_distro=debian d_target=gnome d_build")
 if grep -Fq -- '--build-arg DISTRO=debian' <<< "$out" \
    && ! grep -Fq -- 'USER_FILES_GLOB' <<< "$out" \
