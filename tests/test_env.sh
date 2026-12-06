@@ -180,6 +180,17 @@ else
     fail "d_cache_dir" "out=$out | nested=$nested_cache"
 fi
 
+# 4.2 d_dotenv: when set, sources that file instead of <repo>/.env; warns if unreadable
+printf 'd_dir=%q\nd_cache_dir=%q\n' "$tmp/dotenv_homes" "$tmp/dotenv_cache" > "$tmp/my.env"
+out=$(run_env "container=; d_dotenv='$tmp/my.env' source '$repo/env.rc'; echo \"dir=\$d_dir cache=\$d_cache_dir\"" 2>&1)
+out_missing=$(run_env "container=; d_dotenv='$tmp/no-such.env' source '$repo/env.rc'" 2>&1)
+if grep -Fxq -- "dir=$tmp/dotenv_homes cache=$tmp/dotenv_cache" <<< "$out" \
+   && grep -Fq -- "env.rc: d_dotenv not readable: $tmp/no-such.env" <<< "$out_missing"; then
+    pass "d_dotenv sources the specified file when set and warns if unreadable"
+else
+    fail "d_dotenv" "out=$out | missing=$out_missing"
+fi
+
 out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/cache'; d_distro=debian d_target=gnome d_build")
 if grep -Fq -- '--build-arg DISTRO=debian' <<< "$out" \
    && ! grep -Fq -- 'USER_FILES_GLOB' <<< "$out" \

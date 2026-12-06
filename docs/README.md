@@ -110,6 +110,11 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
    ```bash
    source /path/to/vnc-desktop-podman/env.rc
    ```
+   For a shared read-only checkout (multiple users), keep your `.env` elsewhere and
+   point `d_dotenv` at it before sourcing:
+   ```bash
+   d_dotenv=~/.config/vnc-desktop/env source /path/to/vnc-desktop-podman/env.rc
+   ```
 
 4. **Pull the base image and build** (from any directory):
    ```bash
@@ -932,6 +937,7 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `VNC_PASSWORD` | *(required)* | First-boot VNC password (set in `.env`, never passed into container env) |
+| `d_dotenv` | *(unset)* | Path to a `.env` file to source instead of `<repo>/.env` (useful for a shared read-only checkout) |
 | `d_distro` | `ubuntu` | Distro: `ubuntu`, `debian`, `fedora`, `archlinux` (amd64 only), `nvpt` (NVIDIA PyTorch), `nvjax` (NVIDIA JAX), `nvcdl` (NVIDIA CUDA-DL) |
 | `d_target` | `lxqt` | Stage, desktop, `devtools`, or `<desktop>-<agent>` (long or `oc`/`agy`/`cl`/`cx`) |
 | `d_dir` | `${XDG_DATA_HOME:-$HOME/.local/share}/vnc-desktop` | Host root for instance homes and (by default) `apt-cache-<distro>/archives` |
