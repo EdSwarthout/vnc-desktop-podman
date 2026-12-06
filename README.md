@@ -7,8 +7,9 @@ works as a sandbox where an AI agent (or you) can browse, build, run containers 
 use GUI apps without access to the host.
 
 **Documentation:** the [user guide](docs/README.md) has setup, every image and option,
-and day-to-day use; [screenshots](docs/Desktop-Screenshot-Examples.md) show each
-desktop as it first comes up.
+and day-to-day use; [NVIDIA NGC getting started](docs/NVIDIA-NGC-Getting-Started.md)
+walks through GPU desktops and Antigravity; [screenshots](docs/Desktop-Screenshot-Examples.md)
+show each desktop as it first comes up.
 
 ## Pick a distro, pick a desktop
 

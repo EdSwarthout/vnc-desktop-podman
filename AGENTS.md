@@ -26,7 +26,8 @@ Images are tagged `vnc-desktop-<distro>:<target>[-<version>]` (`2604`, `13`, `45
 for Arch). Build sources live under `container/` (build context is always the repo root,
 allow-listed in `.containerignore`); top-level has `env.rc`, `.env` (gitignored),
 `README.md` (short overview), `docs/README.md` (full guide; also
-`docs/Desktop-Screenshot-Examples.md`, `docs/Advantages-article.md`), `TODO.md` (open
+`docs/NVIDIA-NGC-Getting-Started.md`, `docs/Desktop-Screenshot-Examples.md`,
+`docs/Advantages-article.md`), `TODO.md` (open
 issues), `tests/`, `user_files/`, `chrome/`, and `.github/workflows/` (`ci.yml`;
 `release-images.yml` publishes Ubuntu `gnome-<agent>` and `release-nvidia-images.yml`
 publishes NVIDIA NGC `gnome-antigravity` images to GHCR).
@@ -47,6 +48,7 @@ your task):
 | `add-user-sshd` | Dropbear user SSH server (`container/sshd/`), `d_ssh`/`d_ssh_enroll`, SFTP/SCP, SSH session PATH/env |
 | `automating-chrome` | `d_chrome`/`d_devtools`/`d_chrome_mcp`, `devtools` image (`container/chrome/`), Playwright/Puppeteer/Lighthouse |
 | `nvidia-ngc` | NVIDIA NGC distros (`container/nvidia/`: `nvpt`, `nvjax`, `nvcdl`), NGC Python pins, Agent Desktops on NGC, Dropbear SSH, GPU via CDI (`d_gpu`) and host setup |
+| `nvidia-ngc-docs` | User-facing documentation, tutorials, articles, and usage examples combining NVIDIA NGC containers with `vnc-desktop-podman` |
 | `nested-testing` | Building, running, screenshotting, `shellcheck`, `tests/test_env.sh`, and `d_test` inside nested podman |
 
 ## Where you are probably running

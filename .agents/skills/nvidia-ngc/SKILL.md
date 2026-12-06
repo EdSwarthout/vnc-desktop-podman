@@ -2,11 +2,11 @@
 name: nvidia-ngc
 description: >-
   The NVIDIA NGC distro family of vnc-desktop-podman (container/nvidia/: nvpt PyTorch,
-  planned nvjax and nvcdl): stages nvidia + <distro> on an NGC image (Ubuntu 24.04),
+  nvjax JAX, nvcdl CUDA-DL): stages nvidia + <distro> on an NGC image (Ubuntu 24.04),
   container/nvidia/env.rc tables and wrappers, adding an NGC base or release, Python
-  packages on NGC's pinned torch stack, the GPU through CDI (d_gpu) and its host setup on
-  amd64 and the arm64 DGX Spark, nested podman 4.9 limits and shellcheck 0.9.0. Use when
-  changing anything under container/nvidia/ or the GPU/CDI setup.
+  packages on NGC's pinned torch/jax stacks, the GPU through CDI (d_gpu) and its host
+  setup on amd64 and the arm64 DGX Spark, nested podman 4.9 limits and shellcheck 0.9.0.
+  Use when changing anything under container/nvidia/ or the GPU/CDI setup.
 ---
 
 # NVIDIA NGC distros
@@ -52,14 +52,21 @@ follows `self-contained-layer`.
   and 26.04 .debs apart by file name). `d_build` passes the name as `DISTRO` to any
   Containerfile that declares `ARG DISTRO` (deb, nvidia).
 
-## Adding a base (nvjax, nvcdl)
-1. A table block in `container/nvidia/env.rc` like nvpt's
-   (`d_aptcache_names[<key>]=ubuntu`: no new cache directory); ports reserved: nvjax
-   VNC 7650 / noVNC 6830, nvcdl 7700 / 6730 (clear of the other ranges and of SSH's 7900+).
-2. A `FROM nvidia AS <key>` stage; `USER root` … `USER ${USERID}`.
-3. `tests/test_env.sh` has a fake second distro (`nvfake`) built from tables only: copy
-   the nvpt test for the real one. Docs: `docs/README.md` NVIDIA paragraph, `AGENTS.md`
-   bullet, the port table in `runtime-and-env`, `README.md`.
+## Adding another NGC base
+1. Add `<key>` to `d_nvidia_distros` (the loop below registers it in `d_ssh_distros` too)
+   and add a table block in `container/nvidia/env.rc` like `nvpt`'s
+   (`d_aptcache_names[<key>]=ubuntu`: no new cache directory), picking an unused VNC /
+   noVNC port range clear of existing ranges and SSH's +1000 ports (see the port table in
+   `runtime-and-env`).
+2. Add a `FROM nvidia AS <key>` stage in `container/nvidia/Containerfile` (`USER root` …
+   `USER ${USERID}`), plus stage aliases in `container/lxqt/Containerfile` (from
+   `lxqt-ubuntu24`), `container/gnome/Containerfile` (from `ubuntu`), and
+   `container/antigravity/Containerfile` (from `app-ngc`).
+3. `tests/test_env.sh` has a synthetic distro (`nvfake`) built from tables only: add
+   build/run/port assertions for the real distro alongside `nvpt`/`nvjax`/`nvcdl`, and
+   add it to `.github/workflows/release-nvidia-images.yml` if publishing to GHCR. Docs:
+   `docs/README.md` NVIDIA section, `AGENTS.md` bullet, the port table in
+   `runtime-and-env`, `README.md`, and this skill.
 
 ## New NGC release
 Change `d_bases[<key>]` and `d_versions[<key>]` together. The short distro carries the

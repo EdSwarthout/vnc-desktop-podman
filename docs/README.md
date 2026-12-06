@@ -42,7 +42,7 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `user_files/` | Your files for new homes (`common/` + `<distro>/`, not in git; overlaid by `d_build_user_files`, see [below](#run-an-instance)) |
 | `chrome/`       | Chrome automation: `env.rc` (`d_chrome`, `d_chrome_mcp`, `d_devtools`, sourced by the top-level `env.rc`), `search_screenshot.py`, [playwright.md](../chrome/playwright.md), and a [README](../chrome/README.md) of the options |
 | `tests/`        | `tests.sh` (nested podman checks), `screenshot.sh` (desktop screenshot), `lock.sh` (the screen can't be locked), `wayvnc_pointer.sh` / `rfb_pointer.py` (Wayland pointer updates), `shellcheck.sh` (ShellCheck lint), `doc_paths.sh` (doc path/link check), `test_env.sh` (`env.rc` unit tests) |
-| `docs/`         | This guide; [screenshots](Desktop-Screenshot-Examples.md) of each desktop; [article](Advantages-article.md) on the advantages |
+| `docs/`         | This guide; [NVIDIA NGC getting started](NVIDIA-NGC-Getting-Started.md); [screenshots](Desktop-Screenshot-Examples.md) of each desktop; [article](Advantages-article.md) on the advantages |
 | `env.rc`        | Shell helpers (`d_0`, `d_pull`, `d_build`, `d_build_fresh`, `d_select`, `d_run_new`, `d_run`, `d_run_cmd`, `d_vnc`, `d_novnc`, `d_rdp`, `d_ssh`, `d_ssh_enroll`, `d_logs`, `d_exec`, `d_commit`, `d_commit_watch`, `d_uncommit`, `d_all`, `d_screenshots`, `d_test`, `d_rm`; see [Quick reference](#quick-reference)) |
 | `.containerignore` | Keeps `d_build`'s context (the repo root) to the files the Containerfiles copy |
 | `.env`          | Your VNC password and local settings (not in git)             |
@@ -407,7 +407,8 @@ websockify aren't packaged, so they come from noVNC's release tarball and PyPI
 of Arch's symlink, as a host with AppArmor profiles for passt and pasta (Ubuntu)
 otherwise confines it with the wrong one and nested containers get no network.
 
-**NVIDIA NGC** (`container/nvidia/`; Ubuntu 24.04; amd64 and arm64): one distro per
+**NVIDIA NGC** (`container/nvidia/`; Ubuntu 24.04; amd64 and arm64; see the step-by-step
+[NVIDIA NGC Getting Started guide](NVIDIA-NGC-Getting-Started.md)): one distro per
 NGC image: `nvpt` (`nvcr.io/nvidia/pytorch:26.11-py3`), `nvjax`
 (`nvcr.io/nvidia/jax:26.11-py3`), and `nvcdl`
 (`nvcr.io/nvidia/cuda-dl-base:26.11-cuda13.5-devel-ubuntu24.04`).
