@@ -234,6 +234,7 @@ ENV DISPLAY=:1 \
 # dejavu-sans-fonts, xorg-x11-fonts-misc: a TrueType default, and the "fixed" bitmap
 # font xterm wants
 # openssl: start.sh's self-signed certificate for noVNC over HTTPS
+# xclip: X11 clipboard tool for CLI apps (e.g. multiline paste in coding-agent prompts)
 # xdotool: keys, clicks and window queries for tests (env.rc's d_test, tests/lock.sh)
 # keep list sorted
 RUN dnf -y install \
@@ -244,6 +245,7 @@ RUN dnf -y install \
     python3-websockify \
     tigervnc \
     tigervnc-x11-server \
+    xclip \
     xdotool \
     xorg-x11-fonts-misc \
     xorg-x11-xauth \

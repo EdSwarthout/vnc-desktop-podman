@@ -48,8 +48,9 @@ ARG USER_GID
 COPY --chmod=644 container/labwc/labwc-no-file-caps.hook /etc/pacman.d/hooks/
 
 # foot: the terminal; fuzzel: launcher (Super+R); grim: screenshots (tests/screenshot.sh);
-# hyprland; labwc: Hyprland's headless parent; wayvnc: the VNC server; wlr-randr: output
-# size; wtype: typing (tests/lock.sh); xorg-xwayland: X11 apps
+# hyprland; labwc: Hyprland's headless parent; wayvnc: the VNC server; wl-clipboard:
+# Wayland clipboard for CLI apps; wlr-randr: output size; wtype: typing (tests/lock.sh);
+# xorg-xwayland: X11 apps
 # keep list sorted
 RUN pacman -Syu --noconfirm --needed \
     foot \
@@ -58,6 +59,7 @@ RUN pacman -Syu --noconfirm --needed \
     hyprland \
     labwc \
     wayvnc \
+    wl-clipboard \
     wlr-randr \
     wtype \
     xorg-xwayland \

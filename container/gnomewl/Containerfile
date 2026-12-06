@@ -30,7 +30,7 @@ ARG USER_GID
 # gnome-keyring: grd's credentials; pipewire, wireplumber: grd's screen cast;
 # python3-dbus, python3-gi: the mock logind and session manager; scrot:
 # tests/screenshot.sh on :1 (gnome-screenshot hangs on the Shell's screenshot
-# interface); xwayland: X11 apps on the Shell
+# interface); wl-clipboard: Wayland clipboard for CLI apps; xwayland: X11 apps on the Shell
 # keep list sorted
 RUN apt-get update && apt-get install -y --no-install-recommends \
     freerdp3-x11 \
@@ -46,6 +46,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-gi \
     scrot \
     wireplumber \
+    wl-clipboard \
     xwayland \
     && { mountpoint -q /var/cache/apt-ubuntu || apt-get clean; } \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin \

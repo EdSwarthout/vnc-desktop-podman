@@ -27,8 +27,8 @@ ARG USER_UID
 ARG USER_GID
 
 # foot: the terminal; grim: screenshots (tests/screenshot.sh); swaybg: background colour;
-# wayvnc: the VNC server; wlr-randr: output size; wtype: typing (tests/lock.sh);
-# xwayland: X11 apps (labwc starts it on demand)
+# wayvnc: the VNC server; wl-clipboard: Wayland clipboard for CLI apps; wlr-randr: output
+# size; wtype: typing (tests/lock.sh); xwayland: X11 apps (labwc starts it on demand)
 # keep list sorted
 RUN apt-get update && apt-get install -y --no-install-recommends \
     foot \
@@ -36,6 +36,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     labwc \
     swaybg \
     wayvnc \
+    wl-clipboard \
     wlr-randr \
     wtype \
     xwayland \
@@ -102,6 +103,7 @@ RUN pacman -Syu --noconfirm --needed \
     labwc \
     swaybg \
     wayvnc \
+    wl-clipboard \
     wlr-randr \
     wtype \
     xorg-xwayland \
