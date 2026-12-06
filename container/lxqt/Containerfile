@@ -4,8 +4,9 @@ ARG BASE=localhost/vnc-desktop-ubuntu:browser-2604
 # TigerVNC/noVNC, nested podman). One stage per distro that has it; d_build picks the
 # stage named like d_distro, with BASE=localhost/vnc-desktop-<distro>:browser[-<version>],
 # and tags the image vnc-desktop-<distro>:lxqt[-<version>]. The build context is the repo root.
-#   ubuntu - Ubuntu 26.04 + LXQt
-#   fedora - Fedora 45 + LXQt
+#   ubuntu            - Ubuntu 26.04 + LXQt 2.x (Qt 6)
+#   fedora            - Fedora 45 + LXQt
+#   nvpt, nvjax, nvcdl - NVIDIA NGC (Ubuntu 24.04) + LXQt 1.4 (Qt 5) + scrot
 
 # ---------------------------------------------------------------------------------------
 # Stage "ubuntu"
@@ -99,3 +100,50 @@ RUN printf '#!/bin/sh\nexec startlxqt\n' > /usr/local/bin/vnc-session \
     && ! grep -q '^plugins=.*volume' /etc/xdg/lxqt/panel.conf
 
 USER ${USERID}
+
+# ---------------------------------------------------------------------------------------
+# Stage "lxqt-ubuntu24" (NVIDIA NGC distros on Ubuntu 24.04: LXQt 1.4 / Qt 5 + scrot)
+FROM ${BASE} AS lxqt-ubuntu24
+USER root
+
+ARG USERID
+ARG USER_UID
+ARG USER_GID
+
+# LXQt 1.4 (Qt 5 on Ubuntu 24.04). Not pulled in without recommends: breeze-icon-theme
+# (LXQt's default icon theme; else no icons), libqt5svg5 (SVG icons, e.g. the menu
+# button's), lxqt-menu-data (the application menu), openbox (the window manager).
+# featherpad: a GUI text editor; screengrab: interactive screenshots; scrot: non-GUI
+# screenshots for tests/screenshot.sh (Ubuntu 24.04's screengrab lacks -n/--nongui).
+# keep list sorted
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    breeze-icon-theme \
+    featherpad \
+    libqt5svg5 \
+    lxqt-core \
+    lxqt-menu-data \
+    openbox \
+    qterminal \
+    screengrab \
+    scrot \
+    && { mountpoint -q /var/cache/apt-ubuntu || apt-get clean; } \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+
+# Panel without the volume plugin: there's no sound device in the container, so it only
+# shows a red X. /etc/xdg comes before /usr/share in LXQt's XDG_CONFIG_DIRS, and homes'
+# panel.conf don't store the plugin list. The greps fail the build if a new lxqt-panel
+# changes the default list or the edit didn't take.
+RUN printf '#!/bin/sh\nexec startlxqt\n' > /usr/local/bin/vnc-session \
+    && chmod +x /usr/local/bin/vnc-session \
+    && grep -q '^plugins=.*volume' /usr/share/lxqt/panel.conf \
+    && mkdir -p /etc/xdg/lxqt \
+    && sed -e '/^plugins=/s/,volume\b//' -e '/^plugins=/s/=volume,/=/' \
+        /usr/share/lxqt/panel.conf > /etc/xdg/lxqt/panel.conf \
+    && grep -q '^plugins=' /etc/xdg/lxqt/panel.conf \
+    && ! grep -q '^plugins=.*volume' /etc/xdg/lxqt/panel.conf
+
+USER ${USERID}
+
+FROM lxqt-ubuntu24 AS nvpt
+FROM lxqt-ubuntu24 AS nvjax
+FROM lxqt-ubuntu24 AS nvcdl

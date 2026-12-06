@@ -714,27 +714,26 @@ else
     fail "d_build user_files hook" "lines=$uf_bld_lines | all=$out_bld"
 fi
 
-# NVIDIA (container/nvidia/env.rc): nvpt and nvjax are distros of their own (stages nvidia
-# + <distro> of the shared Containerfile on the NGC image), with lxqt-antigravity layered
-# on top via container/antigravity/Containerfile, Dropbear SSH via d_ssh=1, 8g shm, ulimits
-# and (d_gpu=1) the GPU; the ubuntu apt cache, mounted once; safe on re-source; other
-# distros' d_run unchanged; unsupported targets refused; a third NVIDIA distro needs only
-# tables.
+# NVIDIA (container/nvidia/env.rc): nvpt, nvjax, and nvcdl build their browser stage from
+# container/nvidia/Containerfile on the NGC image, then layer desktops (lxqt, gnome) and
+# agent desktops (lxqt-antigravity, gnome-antigravity) via env.rc's standard Layer 2 / 3
+# resolution; Dropbear SSH via d_ssh=1, 8g shm, ulimits and (d_gpu=1) the GPU; the ubuntu
+# apt cache, mounted once; safe on re-source; other distros' d_run unchanged; unsupported
+# targets refused; another NVIDIA distro needs only tables.
 mkdir -p "$tmp/nv/apt-cache-ubuntu/archives"
 out=$(run_env "VNC_PASSWORD=secret container=; source '$repo/env.rc'; source '$repo/env.rc'; d_dir='$tmp/nv'
     getent() { [ \"\$1 \$2\" = 'group render' ] && echo render:x:991:; }
     d_distro=nvpt; d_select 1; d_build; d_gpu=1 d_ssh=1 d_run; d_distro=ubuntu d_run" 2>&1)
-nv_build=$(grep -F '[podman build ' <<< "$out" || true)
+nv_brw=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvpt:browser-2611' || true)
+nv_lxqt=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvpt:lxqt-2611' || true)
 nv_run=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvpt2611-lxqt-7601' || true)
 u_run=$(grep -F '[podman run ' <<< "$out" | grep -F 'u26-lxqt-6901' || true)
 nv_exec=$(grep -F '[podman exec -u root ' <<< "$out" || true)
-if grep -Fq -- '-t vnc-desktop-nvpt:lxqt-2611' <<< "$nv_build" \
-   && grep -Fq -- 'container/nvidia/Containerfile --target nvpt' <<< "$nv_build" \
-   && grep -Fq -- '--build-arg BASE=nvcr.io/nvidia/pytorch:26.11-py3 --build-arg DISTRO=ubuntu' <<< "$nv_build" \
-   && grep -Fq -- "$tmp/nv/apt-cache-ubuntu/archives:/var/cache/apt-ubuntu" <<< "$nv_build" \
+if grep -Fq -- 'container/nvidia/Containerfile --target nvpt --build-arg BASE=nvcr.io/nvidia/pytorch:26.11-py3 --build-arg DISTRO=ubuntu' <<< "$nv_brw" \
+   && grep -Fq -- "$tmp/nv/apt-cache-ubuntu/archives:/var/cache/apt-ubuntu" <<< "$nv_brw" \
+   && grep -Fq -- 'container/lxqt/Containerfile --target nvpt --build-arg BASE=localhost/vnc-desktop-nvpt:browser-2611' <<< "$nv_lxqt" \
    && [ "$(grep -o -- ':/var/cache/apt-ubuntu ' <<< "$nv_run" | wc -l)" -eq 1 ] \
    && ! grep -Fq -- 'apt-nvpt' <<< "$out" \
-   && [ "$(grep -c . <<< "$nv_build")" -eq 1 ] \
    && grep -Fq -- '--shm-size=8g --ulimit memlock=-1 --ulimit stack=67108864 --device nvidia.com/gpu=all' <<< "$nv_run" \
    && [ "$(grep -o -- '--device nvidia.com/gpu=all' <<< "$nv_run" | wc -l)" -eq 1 ] \
    && grep -Fq -- '-p 8601:2222' <<< "$nv_run" \
@@ -743,59 +742,71 @@ if grep -Fq -- '-t vnc-desktop-nvpt:lxqt-2611' <<< "$nv_build" \
    && [ -n "$u_run" ] && ! grep -Fq -- 'nvidia.com/gpu' <<< "$u_run" && ! grep -Fq -- '--shm-size=8g' <<< "$u_run" \
    && [ "$(grep -c . <<< "$nv_exec")" -eq 1 ] && grep -Fq -- 'nvpt2611-lxqt-7601 sh -c' <<< "$nv_exec" \
    && grep -q -- ' sh 991]$' <<< "$nv_exec"; then
-    pass "nvpt: one d_build of stage nvpt on NGC with ubuntu apt cache, nvpt2611-lxqt-7601 with shm/ulimits/GPU, SSH 8601:2222 and render GID named (safe on re-source), ubuntu d_run unchanged"
+    pass "nvpt: d_build builds browser then lxqt with ubuntu apt cache, nvpt2611-lxqt-7601 with shm/ulimits/GPU, SSH 8601:2222 and render GID named (safe on re-source), ubuntu d_run unchanged"
 else
-    fail "nvpt distro" "build=$nv_build | run=$nv_run | ubuntu=$u_run"
+    fail "nvpt distro" "brw=$nv_brw | lxqt=$nv_lxqt | run=$nv_run | ubuntu=$u_run"
 fi
 
-# nvjax + lxqt-antigravity (abbreviated lxqt-agy) on nvpt and nvjax, with SSH and GPU
+# nvpt gnome-antigravity + nvjax lxqt-antigravity + nvcdl gnome-antigravity (3-stage builds, GPU + SSH)
 out=$(run_env "VNC_PASSWORD=secret container=; source '$repo/env.rc'; source '$repo/env.rc'; d_dir='$tmp/nv'
-    d_distro=nvpt; d_target=lxqt-agy; d_select 1; d_build; d_gpu=1 d_ssh=1 d_run
-    d_distro=nvjax; d_target=lxqt-agy; d_select 2; d_build; d_gpu=1 d_ssh=1 d_run" 2>&1)
-nvpt_agy_b=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvpt:lxqt-antigravity-2611' || true)
-nvpt_agy_p=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvpt:lxqt-2611' || true)
-nvpt_agy_r=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvpt2611-lxqt-agy-7201' || true)
-nvjax_agy_b=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvjax:lxqt-antigravity-2611' || true)
-nvjax_agy_p=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvjax:lxqt-2611' || true)
-nvjax_agy_r=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvjax2611-lxqt-agy-7202' || true)
-if grep -Fq -- 'container/nvidia/Containerfile --target nvpt' <<< "$nvpt_agy_p" \
-   && grep -Fq -- 'container/antigravity/Containerfile --target nvpt --build-arg BASE=localhost/vnc-desktop-nvpt:lxqt-2611' <<< "$nvpt_agy_b" \
-   && grep -Fq -- '--shm-size=8g --ulimit memlock=-1 --ulimit stack=67108864 --device nvidia.com/gpu=all' <<< "$nvpt_agy_r" \
-   && grep -Fq -- '-p 8201:2222' <<< "$nvpt_agy_r" \
-   && grep -Fq -- '-p 7201:5901 -p 6381:6080 vnc-desktop-nvpt:lxqt-antigravity-2611' <<< "$nvpt_agy_r" \
-   && grep -Fq -- 'container/nvidia/Containerfile --target nvjax --build-arg BASE=nvcr.io/nvidia/jax:26.11-py3 --build-arg DISTRO=ubuntu' <<< "$nvjax_agy_p" \
-   && grep -Fq -- 'container/antigravity/Containerfile --target nvjax --build-arg BASE=localhost/vnc-desktop-nvjax:lxqt-2611' <<< "$nvjax_agy_b" \
-   && grep -Fq -- '--shm-size=8g --ulimit memlock=-1 --ulimit stack=67108864 --device nvidia.com/gpu=all' <<< "$nvjax_agy_r" \
-   && grep -Fq -- '-p 8202:2222' <<< "$nvjax_agy_r" \
-   && grep -Fq -- '-p 7202:5901 -p 6382:6080 vnc-desktop-nvjax:lxqt-antigravity-2611' <<< "$nvjax_agy_r"; then
-    pass "nvpt and nvjax build/run lxqt-antigravity (via lxqt-agy) on top of lxqt with GPU, 8g shm, ulimits, and SSH 8201/8202"
+    d_distro=nvpt; d_target=gnome-agy; d_select 1; d_build; d_gpu=1 d_ssh=1 d_run
+    d_distro=nvjax; d_target=lxqt-agy; d_select 2; d_build; d_gpu=1 d_ssh=1 d_run
+    d_distro=nvcdl; d_target=gnome-agy; d_select 5; d_build; d_gpu=1 d_ssh=1 d_run" 2>&1)
+nvpt_g=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvpt:gnome-2611' || true)
+nvpt_ga=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvpt:gnome-antigravity-2611' || true)
+nvpt_gar=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvpt2611-gnome-agy-7201' || true)
+nvjax_b=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvjax:browser-2611' || true)
+nvjax_l=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvjax:lxqt-2611' || true)
+nvjax_la=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvjax:lxqt-antigravity-2611' || true)
+nvjax_lar=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvjax2611-lxqt-agy-7202' || true)
+nvcdl_b=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvcdl:browser-2611' || true)
+nvcdl_g=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvcdl:gnome-2611' || true)
+nvcdl_ga=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvcdl:gnome-antigravity-2611' || true)
+nvcdl_gar=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvcdl2611-gnome-agy-7205' || true)
+if grep -Fq -- 'container/gnome/Containerfile --target nvpt --build-arg BASE=localhost/vnc-desktop-nvpt:browser-2611' <<< "$nvpt_g" \
+   && grep -Fq -- 'container/antigravity/Containerfile --target nvpt --build-arg BASE=localhost/vnc-desktop-nvpt:gnome-2611' <<< "$nvpt_ga" \
+   && grep -Fq -- '--shm-size=8g --ulimit memlock=-1 --ulimit stack=67108864 --device nvidia.com/gpu=all' <<< "$nvpt_gar" \
+   && grep -Fq -- '-p 8201:2222' <<< "$nvpt_gar" \
+   && grep -Fq -- '-p 7201:5901 -p 6381:6080 vnc-desktop-nvpt:gnome-antigravity-2611' <<< "$nvpt_gar" \
+   && grep -Fq -- 'container/nvidia/Containerfile --target nvjax --build-arg BASE=nvcr.io/nvidia/jax:26.11-py3 --build-arg DISTRO=ubuntu' <<< "$nvjax_b" \
+   && grep -Fq -- 'container/lxqt/Containerfile --target nvjax --build-arg BASE=localhost/vnc-desktop-nvjax:browser-2611' <<< "$nvjax_l" \
+   && grep -Fq -- 'container/antigravity/Containerfile --target nvjax --build-arg BASE=localhost/vnc-desktop-nvjax:lxqt-2611' <<< "$nvjax_la" \
+   && grep -Fq -- '-p 8202:2222' <<< "$nvjax_lar" \
+   && grep -Fq -- 'container/nvidia/Containerfile --target nvcdl --build-arg BASE=nvcr.io/nvidia/cuda-dl-base:26.11-cuda13.5-devel-ubuntu24.04 --build-arg DISTRO=ubuntu' <<< "$nvcdl_b" \
+   && grep -Fq -- 'container/gnome/Containerfile --target nvcdl --build-arg BASE=localhost/vnc-desktop-nvcdl:browser-2611' <<< "$nvcdl_g" \
+   && grep -Fq -- 'container/antigravity/Containerfile --target nvcdl --build-arg BASE=localhost/vnc-desktop-nvcdl:gnome-2611' <<< "$nvcdl_ga" \
+   && grep -Fq -- '-p 8205:2222' <<< "$nvcdl_gar" \
+   && grep -Fq -- '-p 7205:5901 -p 6385:6080 vnc-desktop-nvcdl:gnome-antigravity-2611' <<< "$nvcdl_gar"; then
+    pass "nvpt, nvjax, and nvcdl build/run lxqt-antigravity and gnome-antigravity (3-stage browser -> desktop -> antigravity) with GPU, 8g shm, ulimits, and SSH"
 else
-    fail "nvpt/nvjax lxqt-antigravity" "nvpt_b=$nvpt_agy_b | nvpt_r=$nvpt_agy_r | nvjax_b=$nvjax_agy_b | nvjax_r=$nvjax_agy_r"
+    fail "nvpt/nvjax/nvcdl agent builds" "nvpt_g=$nvpt_g | nvpt_ga=$nvpt_ga | nvjax_l=$nvjax_l | nvcdl_g=$nvcdl_g | nvcdl_ga=$nvcdl_ga"
 fi
 
-# nvjax and nvcdl plain lxqt ports + SSH (7650+N / 6830+N / 8650+N and 7700+N / 6730+N / 8700+N)
-# plus nvcdl lxqt-antigravity build/run
+# nvjax gnome and nvcdl lxqt ports + SSH (7650+N / 6830+N / 8650+N and 7700+N / 6730+N / 8700+N)
 out=$(run_env "VNC_PASSWORD=secret container=; source '$repo/env.rc'; d_dir='$tmp/nv'
-    d_distro=nvjax; d_select 3; d_gpu=1 d_ssh=1 d_run
-    d_distro=nvcdl; d_select 4; d_gpu=1 d_ssh=1 d_run
-    d_distro=nvcdl; d_target=lxqt-agy; d_select 5; d_build; d_gpu=1 d_ssh=1 d_run" 2>&1)
-nvjax_r=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvjax2611-lxqt-7653' || true)
+    d_distro=nvjax; d_target=gnome; d_select 3; d_gpu=1 d_ssh=1 d_run
+    d_distro=nvcdl; d_target=lxqt; d_select 4; d_gpu=1 d_ssh=1 d_run" 2>&1)
+nvjax_r=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvjax2611-gnome-7653' || true)
 nvcdl_r=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvcdl2611-lxqt-7704' || true)
-nvcdl_agy_p=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvcdl:lxqt-2611' || true)
-nvcdl_agy_b=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvcdl:lxqt-antigravity-2611' || true)
-nvcdl_agy_r=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvcdl2611-lxqt-agy-7205' || true)
 if grep -Fq -- '-p 8653:2222' <<< "$nvjax_r" \
-   && grep -Fq -- '-p 7653:5901 -p 6833:6080 vnc-desktop-nvjax:lxqt-2611' <<< "$nvjax_r" \
+   && grep -Fq -- '-p 7653:5901 -p 6833:6080 vnc-desktop-nvjax:gnome-2611' <<< "$nvjax_r" \
    && grep -Fq -- '-p 8704:2222' <<< "$nvcdl_r" \
-   && grep -Fq -- '-p 7704:5901 -p 6734:6080 vnc-desktop-nvcdl:lxqt-2611' <<< "$nvcdl_r" \
-   && grep -Fq -- 'container/nvidia/Containerfile --target nvcdl --build-arg BASE=nvcr.io/nvidia/cuda-dl-base:26.11-cuda13.5-devel-ubuntu24.04 --build-arg DISTRO=ubuntu' <<< "$nvcdl_agy_p" \
-   && grep -Fq -- 'container/antigravity/Containerfile --target nvcdl --build-arg BASE=localhost/vnc-desktop-nvcdl:lxqt-2611' <<< "$nvcdl_agy_b" \
-   && grep -Fq -- '--shm-size=8g --ulimit memlock=-1 --ulimit stack=67108864 --device nvidia.com/gpu=all' <<< "$nvcdl_agy_r" \
-   && grep -Fq -- '-p 8205:2222' <<< "$nvcdl_agy_r" \
-   && grep -Fq -- '-p 7205:5901 -p 6385:6080 vnc-desktop-nvcdl:lxqt-antigravity-2611' <<< "$nvcdl_agy_r"; then
-    pass "nvjax/nvcdl lxqt ports + SSH (8653/8704) and nvcdl lxqt-antigravity build/run with GPU and SSH 8205"
+   && grep -Fq -- '-p 7704:5901 -p 6734:6080 vnc-desktop-nvcdl:lxqt-2611' <<< "$nvcdl_r"; then
+    pass "nvjax gnome (7653/6833/SSH 8653) and nvcdl lxqt (7704/6734/SSH 8704) ports and SSH match"
 else
-    fail "nvjax/nvcdl ports/build" "nvjax=$nvjax_r | nvcdl=$nvcdl_r | nvcdl_agy_b=$nvcdl_agy_b | nvcdl_agy_r=$nvcdl_agy_r"
+    fail "nvjax/nvcdl ports" "nvjax=$nvjax_r | nvcdl=$nvcdl_r"
+fi
+
+# Stale d_targets_nvpt / d_targets_nvjax from an older shell session are refreshed on re-source
+out=$(run_env "container=; d_targets_nvpt=(lxqt); d_targets_nvjax=(lxqt lxqt-antigravity)
+    source '$repo/env.rc'
+    echo \"nvpt=\${d_targets_nvpt[*]}\"
+    echo \"nvjax=\${d_targets_nvjax[*]}\"" 2>&1)
+if grep -Fxq -- 'nvpt=browser lxqt gnome lxqt-antigravity gnome-antigravity' <<< "$out" \
+   && grep -Fxq -- 'nvjax=browser lxqt gnome lxqt-antigravity gnome-antigravity' <<< "$out"; then
+    pass "re-sourcing env.rc refreshes stale d_targets_nvpt and d_targets_nvjax"
+else
+    fail "stale d_targets refresh" "got: $out"
 fi
 
 # Nested d_gpu=auto prints nested CPU-only note (not host systemctl hint)
@@ -807,24 +818,24 @@ else
     fail "nested d_gpu=auto message" "got: $out"
 fi
 
-if run_env "container=; source '$repo/env.rc'; d_dir='$tmp/nv'; d_distro=nvpt d_target=gnome d_build" >/dev/null 2>&1 \
+if run_env "container=; source '$repo/env.rc'; d_dir='$tmp/nv'; d_distro=nvpt d_target=kde d_build" >/dev/null 2>&1 \
+   || run_env "container=; source '$repo/env.rc'; d_dir='$tmp/nv'; d_distro=nvpt d_target=base d_build" >/dev/null 2>&1 \
    || run_env "container=; source '$repo/env.rc'; d_dir='$tmp/nv'; d_distro=nvpt d_target=lxqt-oc d_build" >/dev/null 2>&1 \
-   || run_env "container=; source '$repo/env.rc'; d_dir='$tmp/nv'; d_distro=nvjax d_target=gnome d_build" >/dev/null 2>&1 \
-   || run_env "container=; source '$repo/env.rc'; d_dir='$tmp/nv'; d_distro=nvcdl d_target=gnome d_build" >/dev/null 2>&1; then
-    fail "nvpt/nvjax/nvcdl targets" "expected nvpt/nvjax/nvcdl gnome and nvpt lxqt-oc to fail"
+   || run_env "container=; source '$repo/env.rc'; d_dir='$tmp/nv'; d_distro=nvcdl d_target=gnome-claude d_build" >/dev/null 2>&1; then
+    fail "nvpt/nvjax/nvcdl targets" "expected nvpt kde/base/lxqt-oc and nvcdl gnome-claude to fail"
 else
-    pass "nvpt, nvjax, and nvcdl refuse unsupported targets (gnome, lxqt-oc)"
+    pass "nvpt, nvjax, and nvcdl refuse unsupported targets (kde, base, lxqt-oc, gnome-claude)"
 fi
 out=$(run_env "VNC_PASSWORD=secret container=; source '$repo/env.rc'; d_dir='$tmp/nv'
     d_nvidia_distros+=(nvfake); d_bases[nvfake]=nvcr.io/nvidia/fake:26.11-py3; d_versions[nvfake]=2611
     d_images[nvfake]=vnc-desktop-nvfake; d_dirs[nvfake]=nvidia; d_short_distros[nvfake]=nvfake2611
     d_aptcache_names[nvfake]=ubuntu
-    d_targets_nvfake=(lxqt); d_vnc_ports0[nvfake]=7750; d_novnc_ports0[nvfake]=6880
-    d_distro=nvfake; d_select 2; _d_distro; echo \"stage \$_d_image:\$_d_tag \$_d_cf \$_d_stage \$_d_base \$_d_aptcache\"
+    d_targets_nvfake=(browser lxqt gnome); d_vnc_ports0[nvfake]=7750; d_novnc_ports0[nvfake]=6880
+    d_distro=nvfake; d_target=browser; d_select 2; _d_distro; echo \"stage \$_d_image:\$_d_tag \$_d_cf \$_d_stage \$_d_base \$_d_aptcache\"
     d_gpu=1 _d_run_args; echo \"args \${_d_run_args[*]}\"" 2>&1)
 # (the build itself needs a FROM nvidia AS nvfake stage, which d_build checks for)
-if grep -Fxq -- "stage vnc-desktop-nvfake:lxqt-2611 $repo/container/nvidia/Containerfile nvfake nvcr.io/nvidia/fake:26.11-py3 $tmp/nv/apt-cache-ubuntu/archives" <<< "$out" \
-   && grep -Fq -- 'nvfake2611-lxqt-7752' <<< "$out" \
+if grep -Fxq -- "stage vnc-desktop-nvfake:browser-2611 $repo/container/nvidia/Containerfile nvfake nvcr.io/nvidia/fake:26.11-py3 $tmp/nv/apt-cache-ubuntu/archives" <<< "$out" \
+   && grep -Fq -- 'nvfake2611-browser-7752' <<< "$out" \
    && grep '^args ' <<< "$out" | grep -Fq -- '--shm-size=8g --ulimit memlock=-1 --ulimit stack=67108864 --device nvidia.com/gpu=all'; then
     pass "another NVIDIA distro needs only table entries (and its stage): image, Containerfile, ports, GPU"
 else

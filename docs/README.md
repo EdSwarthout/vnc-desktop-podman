@@ -33,7 +33,7 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `container/cli-installers/` | `install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`, in every `browser` stage (see [CLI installers](#cli-installers)) |
 | `container/start.sh` | Container entrypoint (all images): first-boot setup, starts the VNC session if the stage has one |
 | `container/sshd/` | User SSH server (Dropbear on port 2222, keys only, in every `base` stage): `sshd-start.sh`, `sshd-setup`, `session-env.sh`, and `env.rc` (`d_ssh`, `d_ssh_enroll`) |
-| `container/nvidia/` | NVIDIA NGC distros (`d_distro=nvpt`, `nvjax`, `nvcdl`): a `Containerfile` (stage `nvidia`: LXQt, Chrome, Dropbear SSH, `uv`, nested podman and `vnc-pkg` on any NGC image; then `nvpt`: PyTorch/torchaudio/torchcodec/transformers/Keras, `nvjax`: JAX/JupyterLab, `nvcdl`: CUDA 13.5/cuDNN/CuPy/JupyterLab) and `env.rc` (tables, `d_gpu`, `d_nvidia_shm_size`); see [Distros](#distros) |
+| `container/nvidia/` | NVIDIA NGC distros (`d_distro=nvpt`, `nvjax`, `nvcdl`): a `Containerfile` building each distro's `browser` base (stage `nvidia`: TigerVNC/noVNC, Chrome, Dropbear SSH, `uv`, nested podman and `vnc-pkg`; then `nvpt`, `nvjax`, `nvcdl`) and `env.rc` (tables, `d_gpu`, `d_nvidia_shm_size`); `lxqt`, `gnome` and `*-antigravity` layer on top; see [Distros](#distros) |
 | `container/user-files/` | Generic `user_files.tar` overlay stage (`Containerfile` and `env.rc`: `d_build_user_files`, `d_user_files=1\|PATH`) for customizing pulled or built images without rebuilding |
 | `container/vnc-pkg` | `/usr/local/sbin/vnc-pkg` (sudo-allowed) + `/usr/local/bin/vnc-pkg` wrapper: upgrade, install, or remove repo packages inside an instance |
 | `container/vncserver-wrapper` | `/usr/local/bin/vncserver` in every `vnc` stage: runs the VNC X server and the session in the foreground |
@@ -399,12 +399,11 @@ otherwise confines it with the wrong one and nested containers get no network.
 NGC image: `nvpt` (`nvcr.io/nvidia/pytorch:26.11-py3`), `nvjax`
 (`nvcr.io/nvidia/jax:26.11-py3`), and `nvcdl`
 (`nvcr.io/nvidia/cuda-dl-base:26.11-cuda13.5-devel-ubuntu24.04`).
-Each builds its `lxqt` target in one step from `container/nvidia/Containerfile` on
-NVIDIA's image, not from the `base` → `vnc` → `browser` stages: stage `nvidia` (LXQt 1.4
-over TigerVNC/noVNC, Chrome, Dropbear SSH, user-writable `/opt/uv` with `uv`, the CLI
-installers, nested rootless podman with Ubuntu 24.04's podman 4.9 and CNI, `vnc-pkg`, and
-the full shared development toolset: build-essential, git, graphviz, shellcheck, gh,
-ripgrep, tmux, …, but no npm), then the distro's own stage:
+Each builds its `browser` base in one step from `container/nvidia/Containerfile` on
+NVIDIA's image (stage `nvidia`: TigerVNC/noVNC, Chrome, Dropbear SSH, user-writable
+`/opt/uv` with `uv`, the CLI installers, nested rootless podman with Ubuntu 24.04's podman
+4.9 and CNI, `vnc-pkg`, and the full shared development toolset: build-essential, git,
+graphviz, shellcheck, gh, ripgrep, tmux, …, but no npm), then the distro's own stage:
 - `nvpt`: `ffmpeg`, `torchaudio` built against NGC's torch, `torchcodec`, and the latest
   transformers, datasets, diffusers, accelerate, sentence-transformers, Keras 3
   (`KERAS_BACKEND=torch`), visualkeras, netron, librosa and openai, with NGC's torch stack
@@ -416,12 +415,12 @@ ripgrep, tmux, …, but no npm), then the distro's own stage:
 - `nvcdl`: CUDA 13.5 + cuDNN + NCCL + TensorRT (no PyTorch or JAX), mirroring `nvpt`/`nvjax`
   JupyterLab/`jupytext` support plus `nvidia-cudnn-frontend` and `cupy-cuda13x`.
 
-Agent desktops layer on top of `lxqt` (currently `lxqt-antigravity` / `lxqt-agy`, whose
-`/opt/venv` uses `--system-site-packages` and `-c /etc/pip/constraint.txt` when present so
-NGC's GPU Python stack stays visible alongside the Antigravity SDK). Images are
-`vnc-desktop-nv{pt,jax,cdl}:lxqt-2611` (and `*:lxqt-antigravity-2611`),
-instances `nvpt2611-lxqt-<7600+N>`, `nvjax2611-lxqt-<7650+N>`, `nvcdl2611-lxqt-<7700+N>`
-(or `*-lxqt-agy-<7200+N>`):
+Desktops (`lxqt` via `container/lxqt/`, `gnome` Flashback via `container/gnome/`) and
+agent desktops (`lxqt-antigravity`, `gnome-antigravity` via `container/antigravity/`,
+whose `/opt/venv` uses `--system-site-packages` and `-c /etc/pip/constraint.txt` when
+present) layer on top of `browser` without rebuilding the ML stack. Images are
+`vnc-desktop-nv{pt,jax,cdl}:<target>-2611`, instances `nvpt2611-<desktop>-<7600+N>`,
+`nvjax2611-<desktop>-<7650+N>`, `nvcdl2611-<desktop>-<7700+N>` (or `*-<desktop>-agy-<7200+N>`):
 the short distro name carries the NGC release, so a new release gets new instances and
 homes. They share the `ubuntu` apt cache (their os-release ID; Ubuntu's one pool gives
 24.04's and 26.04's .debs different names). `d_run` adds the GPU (`d_gpu`: `auto` passes

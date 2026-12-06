@@ -8,7 +8,7 @@ Packaging notes for existing agent desktops under `container/<agent>/`:
   --password-store=basic`), patches `.desktop` files, symlinks `opencode` to
   `/opt/OpenCode/resources/opencode-cli`. App copies CLI (~240 MB) to
   `~/.config/ai.opencode.desktop/cli/<ver>/` on start; updater can't run without root.
-- **`antigravity`** (`lxqt-antigravity`, `gnome-antigravity`; Ubuntu, Fedora, `nvpt`, `nvjax`, `nvcdl`):
+- **`antigravity`** (`lxqt-antigravity`, `gnome-antigravity`; Ubuntu, `nvpt`, `nvjax`, `nvcdl`; plus Fedora `lxqt-antigravity`):
   Shared `app-bin` stage (tarball from hub updater `/releases` JSON,
   `ANTIGRAVITY_VERSION`/`ANTIGRAVITY_TGZ` override, `linux-x64`/`linux-arm`, `ldd` check,
   wrapper + `antigravity.desktop`); `app` stage (Ubuntu, Fedora) creates an isolated

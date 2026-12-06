@@ -6,21 +6,21 @@ and nested rootless podman, in three layers:
 - **distros** (`base` → `vnc` → `browser`): `ubuntu` (26.04), `debian` (13 trixie),
   `fedora` (45), `archlinux` (rolling, amd64 only) under `container/{deb,fedora,archlinux}/`.
 - **NVIDIA NGC distros** (`container/nvidia/`, its `env.rc` sourced by the top-level one):
-  `nvpt` (PyTorch), `nvjax` (JAX), and `nvcdl` (CUDA-DL base), targets `lxqt` and
-  `lxqt-antigravity`, built on the NGC image (Ubuntu 24.04) as stages `nvidia` + `<distro>`,
-  with the GPU (`d_gpu`), Dropbear SSH (`d_ssh=1`), `uv` (`/opt/uv`), persistent
-  `/etc/pip/constraint.txt` pins (`nvpt`/`nvjax`), and nested podman; instances
-  `nvpt2611-lxqt-N` / `nvjax2611-lxqt-N` / `nvcdl2611-lxqt-N` (and `*-lxqt-agy-N`); no
-  GHCR images.
+  `nvpt` (PyTorch), `nvjax` (JAX), and `nvcdl` (CUDA-DL base), building `browser` on the
+  NGC image (Ubuntu 24.04) as stages `nvidia` + `<distro>`, with `lxqt`, `gnome`
+  (Flashback), `lxqt-antigravity`, and `gnome-antigravity` layered on top; GPU (`d_gpu`),
+  Dropbear SSH (`d_ssh=1`), `uv` (`/opt/uv`), persistent `/etc/pip/constraint.txt` pins
+  (`nvpt`/`nvjax`), and nested podman; no GHCR images.
 - **desktops** on `browser`: `container/<desktop>/Containerfile` (one stage per `<distro>`):
   Ubuntu `xfce`, `lxqt`, `gnome` (Flashback), `kde`, `mate`, `cinnamon`, Wayland `labwc`
   and `gnomewl`; Debian `gnome` (Shell); Fedora `xfce`, `lxqt`; Arch `openbox`, Wayland
-  `labwc`, `hyprland` (GPU only).
+  `labwc`, `hyprland` (GPU only); NVIDIA NGC (`nvpt`, `nvjax`, `nvcdl`) `lxqt`, `gnome`
+  (Flashback).
 - **agent desktops** `<desktop>-<agent>`: `container/<agent>/Containerfile`:
   `lxqt-opencode` (Ubuntu, Fedora), `lxqt-antigravity` (Ubuntu, Fedora, `nvpt`, `nvjax`,
-  `nvcdl`), `gnome-opencode`, `gnome-antigravity`, `gnome-claude` (Ubuntu),
-  `lxqt-codex` (Ubuntu, Fedora), `gnome-codex` (Ubuntu, Debian); plus `devtools`
-  (`container/chrome/` on Ubuntu's `gnome`).
+  `nvcdl`), `gnome-opencode` (Ubuntu), `gnome-antigravity` (Ubuntu, `nvpt`, `nvjax`,
+  `nvcdl`), `gnome-claude` (Ubuntu), `lxqt-codex` (Ubuntu, Fedora), `gnome-codex` (Ubuntu,
+  Debian); plus `devtools` (`container/chrome/` on Ubuntu's `gnome`).
 
 Images are tagged `vnc-desktop-<distro>:<target>[-<version>]` (`2604`, `13`, `45`, or none
 for Arch). Build sources live under `container/` (build context is always the repo root,

@@ -11,38 +11,39 @@ description: >-
 
 # NVIDIA NGC distros
 
-One distro per NGC image, each with `lxqt` plus layered agent desktops (currently
-`lxqt-antigravity`). Today:
-- `nvpt` (`nvcr.io/nvidia/pytorch:26.11-py3`), image `vnc-desktop-nvpt:lxqt-2611`,
-  instance `nvpt2611-lxqt-<7600+N>`, noVNC `6780+N`, SSH `8600+N`.
-- `nvjax` (`nvcr.io/nvidia/jax:26.11-py3`), image `vnc-desktop-nvjax:lxqt-2611`,
-  instance `nvjax2611-lxqt-<7650+N>`, noVNC `6830+N`, SSH `8650+N`.
-- `nvcdl` (`nvcr.io/nvidia/cuda-dl-base:26.11-cuda13.5-devel-ubuntu24.04`), image
-  `vnc-desktop-nvcdl:lxqt-2611`, instance `nvcdl2611-lxqt-<7700+N>`, noVNC `6730+N`,
-  SSH `8700+N`.
+One distro per NGC image, each building `browser` in `container/nvidia/Containerfile` and
+layering desktops (`lxqt`, `gnome` Flashback) and agent desktops (`lxqt-antigravity`,
+`gnome-antigravity`) on top via `env.rc`'s standard Layer 2 / Layer 3 resolution. Today:
+- `nvpt` (`nvcr.io/nvidia/pytorch:26.11-py3`), images `vnc-desktop-nvpt:<target>-2611`,
+  instance `nvpt2611-<desktop>-<7600+N>`, noVNC `6780+N`, SSH `8600+N`.
+- `nvjax` (`nvcr.io/nvidia/jax:26.11-py3`), images `vnc-desktop-nvjax:<target>-2611`,
+  instance `nvjax2611-<desktop>-<7650+N>`, noVNC `6830+N`, SSH `8650+N`.
+- `nvcdl` (`nvcr.io/nvidia/cuda-dl-base:26.11-cuda13.5-devel-ubuntu24.04`), images
+  `vnc-desktop-nvcdl:<target>-2611`, instance `nvcdl2611-<desktop>-<7700+N>`, noVNC
+  `6730+N`, SSH `8700+N`.
 NGC bases only (no vllm). Dropbear SSH (`d_ssh=1`) is enabled; no GHCR images. The layer
 follows `self-contained-layer`.
 
 ## Layout
 - `container/nvidia/Containerfile`: stage `nvidia` (`FROM ${BASE}`, any NGC image) is the
-  complete common base: apt cache config, `apt-get upgrade` (Ubuntu's fixes; NGC's CUDA
-  packages come from no configured repo and stay as shipped), full shared development tools
-  (explicitly listed so leaner NGC bases match `pytorch`), Dropbear SSH (`../sshd`,
-  `CMD ["/usr/local/bin/sshd-start.sh"]`), LXQt 1.4 over TigerVNC/noVNC, Chrome, CLI
-  installers, user-writable `/opt/uv/bin` (`uv`), nested rootless podman, `vnc-pkg`, and
-  UID/GID 1000-safe user creation (removing pre-existing non-system users like `ubuntu`).
-  Then `FROM nvidia AS <distro>`, one stage per distro (`nvpt`, `nvjax`, `nvcdl`). A change in stage
-  `nvidia` rebuilds the distro stages (nvpt: torchaudio from source): the accepted price of
-  one shared stage.
+  complete common `browser` base (no desktop): apt cache config, `apt-get upgrade`, full
+  shared development tools, Dropbear SSH (`../sshd`, `CMD ["/usr/local/bin/sshd-start.sh"]`),
+  TigerVNC/noVNC (`xterm` session), Chrome, CLI installers, user-writable `/opt/uv/bin`
+  (`uv` + `/etc/skel/.config/uv/uv-receipt.json`), nested rootless podman, `vnc-pkg`, and
+  UID/GID 1000-safe user creation. Then `FROM nvidia AS <distro>`, one stage per distro
+  (`nvpt`, `nvjax`, `nvcdl`), tagged `vnc-desktop-<distro>:browser-<ver>`. Desktops
+  (`container/lxqt/` `lxqt-ubuntu24`, `container/gnome/` `ubuntu`) and agent desktops
+  (`container/antigravity/` `app-ngc`) layer on top without rebuilding the ML stack.
 - `container/nvidia/env.rc` (sourced last by the top-level `env.rc`, after `.env`):
   - `d_nvidia_distros` (guarded append), `d_ssh_distros` (guarded append of all NVIDIA
     distros), and a `${…:-}`-guarded table block per distro (`nvpt`, `nvjax`, `nvcdl`):
     `d_bases`, `d_versions`, `d_images`, `d_dirs` (=nvidia), `d_aptcache_names` (=ubuntu),
     `d_short_distros` (key + version, e.g. `nvpt2611`), `d_desc_distros`,
-    `d_descs[<key>:lxqt]`, `d_targets_<key>=(lxqt lxqt-antigravity)`, ports.
+    `d_descs[<key>:{browser,lxqt,gnome}]`, `d_targets_<key>=(browser lxqt gnome
+    lxqt-antigravity gnome-antigravity)`, ports.
   - `eval` wrappers (each guarded against double wrapping): `_d_distro` (intercepts only
-    non-layer targets like `lxqt` so `<desktop>-<agent>` targets pass through to Layer 3
-    `container/<agent>/Containerfile`), `_d_run_args` (`--shm-size=$d_nvidia_shm_size`, 8g;
+    `browser` so desktops and `<desktop>-<agent>` targets use `env.rc`'s standard Layer 2
+    / Layer 3 resolution), `_d_run_args` (`--shm-size=$d_nvidia_shm_size`, 8g;
     memlock/stack ulimits; GPU per `d_gpu`), `d_run` (names the host's render GID, below).
 - Apt cache: named after the image's os-release ID, so every NGC distro uses the
   `ubuntu` distro's (`d_aptcache_names[<key>]=ubuntu`; Ubuntu's single pool keeps 24.04
