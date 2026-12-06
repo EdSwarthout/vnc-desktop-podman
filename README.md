@@ -6,10 +6,11 @@ a full developer toolbox, nested podman and installers for coding-agent CLIs, so
 works as a sandbox where an AI agent (or you) can browse, build, run containers and
 use GUI apps without access to the host.
 
-**Documentation:** the [user guide](docs/README.md) has setup, every image and option,
-and day-to-day use; [NVIDIA NGC getting started](docs/NVIDIA-NGC-Getting-Started.md)
-walks through GPU desktops and Antigravity; [screenshots](docs/Desktop-Screenshot-Examples.md)
-show each desktop as it first comes up.
+**Documentation:** browse on [GitHub Pages](https://edswarthout.github.io/vnc-desktop-podman/), or read the
+[user guide](docs/README.md) (setup, every image and option, and day-to-day use),
+[NVIDIA NGC getting started](docs/NVIDIA-NGC-Getting-Started.md) (GPU desktops and
+Antigravity), and [screenshots](docs/Desktop-Screenshot-Examples.md) (each desktop as
+it first comes up).
 
 ## Pick a distro, pick a desktop
 

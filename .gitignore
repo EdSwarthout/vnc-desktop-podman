@@ -3,3 +3,5 @@ logs
 *~
 user_files
 .claude/worktrees/
+_site_docs/
+site/

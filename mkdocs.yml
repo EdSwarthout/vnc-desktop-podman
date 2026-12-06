@@ -1,0 +1,70 @@
+site_name: vnc-desktop-podman
+site_description: Rootless-podman Linux desktops over VNC/noVNC and SSH, with Chrome, coding-agent CLIs, and nested podman
+site_url: https://edswarthout.github.io/vnc-desktop-podman/
+repo_url: https://github.com/EdSwarthout/vnc-desktop-podman
+repo_name: EdSwarthout/vnc-desktop-podman
+
+# Populated by .github/workflows/pages.yml (gitignored) so only docs and screenshots
+# are staged, never .env or user_files/.
+docs_dir: _site_docs
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.tracking
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - toc.follow
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - tables
+  - toc:
+      permalink: true
+
+plugins:
+  - search
+
+validation:
+  links:
+    # Links to non-doc repo files (LICENSE, Containerfile, env.rc, workflows) work on GitHub
+    not_found: info
+    unrecognized_links: ignore
+
+nav:
+  - Overview: README.md
+  - User Guide: docs/README.md
+  - NVIDIA NGC Getting Started: docs/NVIDIA-NGC-Getting-Started.md
+  - Desktop Screenshots: docs/Desktop-Screenshot-Examples.md
+  - Why Use It: docs/Advantages-article.md
+  - Agent Desktops:
+      - OpenCode: container/opencode/README.md
+      - Google Antigravity: container/antigravity/README.md
+      - Claude Desktop: container/claude/README.md
+      - Codex (ChatGPT): container/codex/README.md
+  - Chrome Automation:
+      - Overview: chrome/README.md
+      - Playwright Guide: chrome/playwright.md
