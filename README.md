@@ -21,15 +21,15 @@ Images build in three layers: a **distro** (`base` → `vnc` → `browser`), a
 | Debian 13 | GNOME Shell 48 | — |
 | Fedora 45 | XFCE, LXQt | — |
 | Arch Linux | Openbox | labwc, Hyprland |
-| NVIDIA NGC PyTorch & JAX (Ubuntu 24.04) | LXQt (+ Antigravity), with PyTorch/JAX and the GPU | — |
+| NVIDIA NGC PyTorch, JAX & CUDA-DL (Ubuntu 24.04) | LXQt (+ Antigravity), with GPU | — |
 
 Pick one with two variables: `d_distro=fedora d_target=lxqt d_run`. Every
 distro/desktop pair gets its own image tag, instance name, ports and home directory,
 so you can run several side by side and trying a new one doesn't touch the others.
 Ubuntu, Debian, Fedora and NVIDIA's build for amd64 and arm64. The NVIDIA ones build
-straight on NVIDIA's NGC PyTorch (`d_distro=nvpt`) and JAX (`d_distro=nvjax`) images,
-with Dropbear SSH, `uv`, and the `lxqt-antigravity` agent desktop; a CUDA-DL base
-(`nvcdl`) is planned.
+straight on NVIDIA's NGC PyTorch (`d_distro=nvpt`), JAX (`d_distro=nvjax`), and CUDA-DL
+(`d_distro=nvcdl`) images, with Dropbear SSH, `uv`, and the `lxqt-antigravity` agent
+desktop.
 
 ## Wayland, too, even without a GPU
 

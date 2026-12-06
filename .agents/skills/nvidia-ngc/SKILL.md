@@ -17,8 +17,9 @@ One distro per NGC image, each with `lxqt` plus layered agent desktops (currentl
   instance `nvpt2611-lxqt-<7600+N>`, noVNC `6780+N`, SSH `8600+N`.
 - `nvjax` (`nvcr.io/nvidia/jax:26.11-py3`), image `vnc-desktop-nvjax:lxqt-2611`,
   instance `nvjax2611-lxqt-<7650+N>`, noVNC `6830+N`, SSH `8650+N`.
-- Planned: `nvcdl` (`nvcr.io/nvidia/cuda-dl-base:<YY.MM>-cuda13.x-devel-ubuntu24.04`),
-  ports reserved `7700+N` / `6730+N` / SSH `8700+N`.
+- `nvcdl` (`nvcr.io/nvidia/cuda-dl-base:26.11-cuda13.5-devel-ubuntu24.04`), image
+  `vnc-desktop-nvcdl:lxqt-2611`, instance `nvcdl2611-lxqt-<7700+N>`, noVNC `6730+N`,
+  SSH `8700+N`.
 NGC bases only (no vllm). Dropbear SSH (`d_ssh=1`) is enabled; no GHCR images. The layer
 follows `self-contained-layer`.
 
@@ -30,12 +31,12 @@ follows `self-contained-layer`.
   `CMD ["/usr/local/bin/sshd-start.sh"]`), LXQt 1.4 over TigerVNC/noVNC, Chrome, CLI
   installers, user-writable `/opt/uv/bin` (`uv`), nested rootless podman, `vnc-pkg`, and
   UID/GID 1000-safe user creation (removing pre-existing non-system users like `ubuntu`).
-  Then `FROM nvidia AS <distro>`, one stage per distro (`nvpt`, `nvjax`). A change in stage
+  Then `FROM nvidia AS <distro>`, one stage per distro (`nvpt`, `nvjax`, `nvcdl`). A change in stage
   `nvidia` rebuilds the distro stages (nvpt: torchaudio from source): the accepted price of
   one shared stage.
 - `container/nvidia/env.rc` (sourced last by the top-level `env.rc`, after `.env`):
   - `d_nvidia_distros` (guarded append), `d_ssh_distros` (guarded append of all NVIDIA
-    distros), and a `${…:-}`-guarded table block per distro (`nvpt`, `nvjax`):
+    distros), and a `${…:-}`-guarded table block per distro (`nvpt`, `nvjax`, `nvcdl`):
     `d_bases`, `d_versions`, `d_images`, `d_dirs` (=nvidia), `d_aptcache_names` (=ubuntu),
     `d_short_distros` (key + version, e.g. `nvpt2611`), `d_desc_distros`,
     `d_descs[<key>:lxqt]`, `d_targets_<key>=(lxqt lxqt-antigravity)`, ports.
@@ -129,5 +130,6 @@ The apt cache stays `ubuntu`'s, also when NGC moves to a newer Ubuntu.
 `bash tests/doc_paths.sh`. `d_test` runs `tests/nvidia.sh` inside NGC instances (checking
 `/dev/shm`, `/opt/uv`, `/etc/pip/constraint.txt`, framework imports, agent SDK + NGC
 visibility, and GPU/CUDA when `/dev/nvidiactl` is present). Real build:
-`d_distro=nvpt d_target=lxqt-agy d_build` and `d_distro=nvjax d_target=lxqt-agy d_build`
-(nested works, no GPU), then `d_run` / `d_test` on the host for CUDA.
+`d_distro=nvpt d_target=lxqt-agy d_build`, `d_distro=nvjax d_target=lxqt-agy d_build`, and
+`d_distro=nvcdl d_target=lxqt-agy d_build` (nested works, no GPU), then `d_run` / `d_test`
+on the host for CUDA.

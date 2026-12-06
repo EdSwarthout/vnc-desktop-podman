@@ -1,5 +1,5 @@
 #!/bin/bash
-# NVIDIA NGC instance checks (nvpt, nvjax, and their agent desktops). Run inside an
+# NVIDIA NGC instance checks (nvpt, nvjax, nvcdl, and their agent desktops). Run inside an
 # instance by env.rc's d_test (or directly: bash tests/nvidia.sh <distro> <target>).
 # Prints ok/skip/FAIL per check and exits non-zero if any check fails.
 set -u
@@ -9,6 +9,7 @@ target=${2:-lxqt}
 if [ -z "$distro" ]; then
     if [ "${NVIDIA_PRODUCT_NAME:-}" = PyTorch ]; then distro=nvpt
     elif [ "${NVIDIA_PRODUCT_NAME:-}" = JAX ]; then distro=nvjax
+    elif [ "${NVIDIA_PRODUCT_NAME:-}" = CUDA ]; then distro=nvcdl
     else distro=nvpt; fi
 fi
 
@@ -32,7 +33,7 @@ uv_ok() {
 }
 check "uv on PATH in user-writable /opt/uv" uv_ok
 
-# 3. Persistent /etc/pip/constraint.txt protecting NGC core packages (both pip and uv)
+# 3. Persistent /etc/pip/constraint.txt protecting NGC core packages (nvpt and nvjax)
 pins_ok() {
     [ "${PIP_CONSTRAINT:-}" = /etc/pip/constraint.txt ] || return 1
     [ "${UV_CONSTRAINT:-}" = /etc/pip/constraint.txt ] || return 1
@@ -43,7 +44,9 @@ pins_ok() {
         *)     return 0 ;;
     esac
 }
-check "/etc/pip/constraint.txt pins NGC stack (PIP_CONSTRAINT + UV_CONSTRAINT)" pins_ok
+case $distro in
+    nvpt|nvjax) check "/etc/pip/constraint.txt pins NGC stack (PIP_CONSTRAINT + UV_CONSTRAINT)" pins_ok ;;
+esac
 
 # 4. Framework + JupyterLab imports (CPU-safe, works nested and on host)
 case $distro in
@@ -54,6 +57,10 @@ case $distro in
     nvjax)
         check "nvjax Python imports (jax, jaxlib, jupyterlab, jupytext, pytest, matplotlib)" \
             python3 -c 'import jax, jaxlib, jupyterlab, jupytext, pytest, matplotlib; print("jax", jax.__version__, "jaxlib", jaxlib.__version__, "jupyterlab", jupyterlab.__version__)'
+        ;;
+    nvcdl)
+        check "nvcdl nvcc and Python imports (cudnn, cupy, jupyterlab, jupytext)" \
+            sh -c 'nvcc --version && python3 -c "import cudnn, cupy, jupyterlab, jupytext; print(\"cudnn\", cudnn.__version__, \"cupy\", cupy.__version__, \"jupyterlab\", jupyterlab.__version__)"'
         ;;
 esac
 
@@ -89,6 +96,16 @@ assert val > 0
 print("JAX GPU ok:", gpus)
 '
             ;;
+        nvcdl)
+            check "CuPy and cuDNN frontend work on GPU" python3 -c '
+import cudnn, cupy as cp
+assert cp.cuda.runtime.getDeviceCount() >= 1
+x = cp.arange(1024, dtype=cp.float32)
+val = float((x * 2.0 + 1.0).sum())
+assert val > 0
+print("CuPy/cuDNN GPU ok:", cp.cuda.runtime.getDeviceProperties(0)["name"].decode(), "cudnn", cudnn.backend_version())
+'
+            ;;
     esac
 else
     echo "skip GPU/CUDA checks (no /dev/nvidiactl: nested or CPU-only instance)"
@@ -101,6 +118,7 @@ case $target in
         case $distro in
             nvpt)  fw=torch ;;
             nvjax) fw=jax ;;
+            nvcdl) fw=cupy ;;
             *)     fw='' ;;
         esac
         check "Antigravity SDK + NGC system site-packages visible together" \

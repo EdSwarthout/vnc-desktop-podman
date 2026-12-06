@@ -8,12 +8,14 @@
 #          torchcodec, Hugging Face / Keras 3 stack, persistent /etc/pip/constraint.txt
 #   nvjax  nvcr.io/nvidia/jax: JupyterLab (mirroring nvpt), JAX test/dev stack,
 #          persistent /etc/pip/constraint.txt
-# Planned: nvcdl (nvcr.io/nvidia/cuda-dl-base), a `FROM nvidia AS nvcdl` stage.
+#   nvcdl  nvcr.io/nvidia/cuda-dl-base: CUDA 13.5 + cuDNN + NCCL + TensorRT + CuPy,
+#          nvidia-cudnn-frontend, and JupyterLab (no PyTorch or JAX)
 # Agent desktops (e.g. ../antigravity: lxqt-antigravity) layer on top of each distro stage.
 # https://catalog.ngc.nvidia.com/orgs/nvidia/containers/pytorch
 # https://catalog.ngc.nvidia.com/orgs/nvidia/containers/jax
+# https://catalog.ngc.nvidia.com/orgs/nvidia/containers/cuda-dl-base
 # Runtime pieces are ../sshd/sshd-start.sh (Dropbear SSH, then ../start.sh) and
-# ../vncserver-wrapper. Built by the top-level env.rc's d_build (d_distro=nvpt|nvjax …):
+# ../vncserver-wrapper. Built by the top-level env.rc's d_build (d_distro=nvpt|nvjax|nvcdl):
 # the build context is the repo root, BASE the NGC image (d_bases[<distro>]), DISTRO the
 # apt cache name (ubuntu), and USERID/USER_UID/USER_GID the builder's, so with
 # --userns=keep-id the container user is the host user and owns the home volume.
@@ -412,5 +414,38 @@ RUN mkdir -p /etc/pip \
     && python3 -m pip list --format=freeze 2>/dev/null | grep -iE '^(jax|jaxlib|jax[-_]cuda[^=]*|numpy)==' \
         | diff /etc/pip/constraint.txt - \
     && python3 -c 'import jax, jaxlib, jupyterlab, jupytext, matplotlib, pytest; print("jax", jax.__version__, "jaxlib", jaxlib.__version__, "jupyterlab", jupyterlab.__version__)'
+
+USER ${USERID}
+
+# ---------------------------------------------------------------------------------------
+# nvcdl: NVIDIA's CUDA Deep Learning Base image (CUDA 13.5, cuDNN, NCCL, TensorRT, no
+# PyTorch or JAX). Mirrors nvpt/nvjax JupyterLab support and adds nvidia-cudnn-frontend
+# and cupy-cuda13x (like dgx-spark-dockerfiles/cudadl-jp). No NGC Python framework to pin.
+FROM nvidia AS nvcdl
+USER root
+
+ENV CUDA_HOME=/usr/local/cuda \
+    PIP_BREAK_SYSTEM_PACKAGES=1 \
+    PIP_ROOT_USER_ACTION=ignore
+# --ignore-installed: cuda-dl-base uses Ubuntu's apt-installed Python where packages like
+# typing_extensions live in /usr/lib/python3/dist-packages without pip RECORD files;
+# wheels install into /usr/local/lib/python3.12/dist-packages, which wins on sys.path.
+RUN python3 -m pip install --no-cache-dir --ignore-installed \
+        cupy-cuda13x \
+        ipykernel \
+        ipython \
+        ipywidgets \
+        jupyter_client \
+        jupyter_core \
+        'jupyter_server>=2.21.1' \
+        jupyterlab \
+        jupyterlab_execute_time \
+        jupytext \
+        notebook \
+        nvidia-cudnn-frontend \
+        pydot \
+    && jupyter labextension disable "@jupyterlab/apputils-extension:announcements" \
+    && nvcc --version \
+    && python3 -c 'import cudnn, cupy, jupyterlab, jupytext; print("cudnn", cudnn.__version__, "cupy", cupy.__version__, "jupyterlab", jupyterlab.__version__)'
 
 USER ${USERID}

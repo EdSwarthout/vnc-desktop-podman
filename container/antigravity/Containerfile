@@ -7,9 +7,9 @@ ARG BASE=localhost/vnc-desktop-ubuntu:lxqt-2604
 # it; d_build picks the stage named like d_distro, with
 # BASE=localhost/vnc-desktop-<distro>:<desktop>[-<version>], and tags the image
 # vnc-desktop-<distro>:<desktop>-antigravity[-<version>]. The build context is the repo root.
-#   ubuntu, fedora - Antigravity App (Electron tarball) and Python SDK in an isolated /opt/venv
-#   nvpt, nvjax    - the same app, with /opt/venv created using --system-site-packages and
-#                    -c /etc/pip/constraint.txt so NGC's PyTorch/JAX CUDA stacks stay visible
+#   ubuntu, fedora       - Antigravity App (Electron tarball) and Python SDK in an isolated /opt/venv
+#   nvpt, nvjax, nvcdl   - the same app, with /opt/venv created using --system-site-packages and
+#                          -c /etc/pip/constraint.txt (when present) so NGC's Python/CUDA stacks stay visible
 # See README.md here.
 
 # ---------------------------------------------------------------------------------------
@@ -99,8 +99,8 @@ RUN { command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | e
     && rm -rf ~/.cache ~/.config/uv ~/.local/share/uv
 
 # ---------------------------------------------------------------------------------------
-# Stage "app-ngc" (nvpt, nvjax): as "app", but /opt/venv uses --system-site-packages so
-# NGC's CUDA PyTorch/JAX stack in /usr/local/lib/python3.12/dist-packages stays importable
+# Stage "app-ngc" (nvpt, nvjax, nvcdl): as "app", but /opt/venv uses --system-site-packages so
+# NGC's CUDA/PyTorch/JAX/CuPy stack in /usr/local/lib/python3.12/dist-packages stays importable
 # from `python3`, and passes -c /etc/pip/constraint.txt (when present) so uv cannot shadow
 # NGC's pinned torch/jax/numpy packages.
 FROM app-bin AS app-ngc
@@ -117,6 +117,7 @@ RUN { command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | e
     && python3 -c 'import sys; from google.antigravity import Agent, LocalAgentConfig; assert any("dist-packages" in p for p in sys.path), sys.path' \
     && if grep -iq '^torch==' /etc/pip/constraint.txt 2>/dev/null; then python3 -c 'import torch; print("torch", torch.__version__)'; fi \
     && if grep -iq '^jax==' /etc/pip/constraint.txt 2>/dev/null; then python3 -c 'import jax; print("jax", jax.__version__)'; fi \
+    && if [ "${NVIDIA_PRODUCT_NAME:-}" = CUDA ]; then python3 -c 'import cudnn, cupy; print("cudnn", cudnn.__version__, "cupy", cupy.__version__)'; fi \
     && rm -rf ~/.cache ~/.config/uv ~/.local/share/uv
 
 # ---------------------------------------------------------------------------------------
@@ -125,3 +126,4 @@ FROM app AS ubuntu
 FROM app AS fedora
 FROM app-ngc AS nvpt
 FROM app-ngc AS nvjax
+FROM app-ngc AS nvcdl

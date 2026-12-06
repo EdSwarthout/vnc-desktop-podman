@@ -51,7 +51,7 @@ description: >-
   | `codex` | 7500 | 6630 |
   | `nvpt` | 7600 | 6780 |
   | `nvjax` | 7650 | 6830 |
-  | *(reserved: nvcdl)* | *7700* | *6730* |
+  | `nvcdl` | 7700 | 6730 |
 - **RDP** (`d_rdp_ports0`): `gnomewl` 7450+N → 3389, published by `d_run` only with `d_rdp=1`,
   on `d_bind`.
 - **SSH** (every distro and stage, including NVIDIA NGC): `<VNC port> + d_ssh_offset` (1000, so 7900–8749) → 2222,
