@@ -7,13 +7,14 @@ ARG BASE=localhost/vnc-desktop-ubuntu:lxqt-2604
 # it; d_build picks the stage named like d_distro, with
 # BASE=localhost/vnc-desktop-<distro>:<desktop>[-<version>], and tags the image
 # vnc-desktop-<distro>:<desktop>-antigravity[-<version>]. The build context is the repo root.
-#   ubuntu, fedora - Antigravity App (Electron tarball) and Python SDK: the same for both
-#            (no package manager involved), so both are the stage "app" under their name
+#   ubuntu, fedora - Antigravity App (Electron tarball) and Python SDK in an isolated /opt/venv
+#   nvpt, nvjax    - the same app, with /opt/venv created using --system-site-packages and
+#                    -c /etc/pip/constraint.txt so NGC's PyTorch/JAX CUDA stacks stay visible
 # See README.md here.
 
 # ---------------------------------------------------------------------------------------
-# Stage "app", the same on every distro; the distros' stages, at the end, are this one
-FROM ${BASE} AS app
+# Stage "app-bin": Antigravity App binary, wrapper and desktop entry (same on every distro)
+FROM ${BASE} AS app-bin
 USER root
 
 # d_build passes these to every Containerfile. The user itself comes with the base image
@@ -74,22 +75,23 @@ RUN printf '#!/bin/sh\nexec /opt/Antigravity/antigravity --no-sandbox --password
         'Terminal=false' 'Categories=Development;' 'StartupWMClass=Antigravity' \
         > /usr/share/applications/antigravity.desktop
 
-# Antigravity SDK for Python (google-antigravity from PyPI; its wheels carry the
-# compiled runtime, google/antigravity/bin/localharness, so the GitHub repo alone isn't
-# enough). As in ../chrome/Containerfile: uv and a virtual environment, both owned by
-# the user and outside the home (a volume, which would hide them): /opt/uv/bin/uv and
-# /opt/venv. The venv is first on PATH and is uv's default target (VIRTUAL_ENV), so
-# `python3` finds the SDK, and the user adds or upgrades packages without root:
+# ---------------------------------------------------------------------------------------
+# Stage "app" (ubuntu, fedora): Antigravity SDK for Python (google-antigravity from PyPI;
+# its wheels carry the compiled runtime, google/antigravity/bin/localharness, so the
+# GitHub repo alone isn't enough). Reuses /opt/uv/bin/uv seeded in each distro's base
+# stage and installs the SDK into a user-owned /opt/venv outside the home volume.
+# The venv is first on PATH and is uv's default target (VIRTUAL_ENV), so `python3` finds
+# the SDK, and the user adds or upgrades packages without root:
 # `uv pip install -U google-antigravity` (lost when the instance is replaced; rebuild to
 # keep it). ANTIGRAVITY_SDK_VERSION pins a version (empty: the newest). The system's
-# /usr/bin/python3 is untouched. UV_UNMANAGED_INSTALL: just the binaries, no changes to
-# shell profiles; to update uv, rebuild. UV_NO_CACHE: nothing left in the build-time home.
+# /usr/bin/python3 is untouched. UV_NO_CACHE: nothing left in the build-time home.
+FROM app-bin AS app
 ARG ANTIGRAVITY_SDK_VERSION=
-RUN install -d -o "${USERID}" -g "$(id -gn "${USERID}")" /opt/uv /opt/venv
+RUN install -d -o "${USERID}" -g "$(id -gn "${USERID}")" /opt/uv /opt/uv/bin /opt/venv
 USER ${USERID}
 ENV VIRTUAL_ENV=/opt/venv \
-    PATH=/opt/venv/bin:/opt/uv/bin:${PATH}
-RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL=/opt/uv/bin sh \
+    PATH=/opt/venv/bin:${PATH}
+RUN { command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL=/opt/uv/bin sh; } \
     && UV_NO_CACHE=1 uv venv --python /usr/bin/python3 /opt/venv \
     && UV_NO_CACHE=1 uv pip install \
         "google-antigravity${ANTIGRAVITY_SDK_VERSION:+==${ANTIGRAVITY_SDK_VERSION}}" \
@@ -97,6 +99,29 @@ RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL=/opt/u
     && rm -rf ~/.cache ~/.config/uv ~/.local/share/uv
 
 # ---------------------------------------------------------------------------------------
+# Stage "app-ngc" (nvpt, nvjax): as "app", but /opt/venv uses --system-site-packages so
+# NGC's CUDA PyTorch/JAX stack in /usr/local/lib/python3.12/dist-packages stays importable
+# from `python3`, and passes -c /etc/pip/constraint.txt (when present) so uv cannot shadow
+# NGC's pinned torch/jax/numpy packages.
+FROM app-bin AS app-ngc
+ARG ANTIGRAVITY_SDK_VERSION=
+RUN install -d -o "${USERID}" -g "$(id -gn "${USERID}")" /opt/uv /opt/uv/bin /opt/venv
+USER ${USERID}
+ENV VIRTUAL_ENV=/opt/venv \
+    PATH=/opt/venv/bin:${PATH}
+RUN { command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL=/opt/uv/bin sh; } \
+    && UV_NO_CACHE=1 uv venv --system-site-packages --python /usr/bin/python3 /opt/venv \
+    && set -- "google-antigravity${ANTIGRAVITY_SDK_VERSION:+==${ANTIGRAVITY_SDK_VERSION}}" \
+    && if [ -s /etc/pip/constraint.txt ]; then set -- -c /etc/pip/constraint.txt "$@"; fi \
+    && UV_NO_CACHE=1 uv pip install "$@" \
+    && python3 -c 'import sys; from google.antigravity import Agent, LocalAgentConfig; assert any("dist-packages" in p for p in sys.path), sys.path' \
+    && if grep -iq '^torch==' /etc/pip/constraint.txt 2>/dev/null; then python3 -c 'import torch; print("torch", torch.__version__)'; fi \
+    && if grep -iq '^jax==' /etc/pip/constraint.txt 2>/dev/null; then python3 -c 'import jax; print("jax", jax.__version__)'; fi \
+    && rm -rf ~/.cache ~/.config/uv ~/.local/share/uv
+
+# ---------------------------------------------------------------------------------------
 # The distros' stages
 FROM app AS ubuntu
 FROM app AS fedora
+FROM app-ngc AS nvpt
+FROM app-ngc AS nvjax

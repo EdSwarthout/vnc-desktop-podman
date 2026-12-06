@@ -15,7 +15,7 @@ if command -v grim >/dev/null && [ -S "$wl_dir/$wl_disp" ]; then
     XDG_RUNTIME_DIR=$wl_dir WAYLAND_DISPLAY=$wl_disp grim "$out"
 elif command -v xfce4-screenshooter >/dev/null; then
     xfce4-screenshooter -f -s "$out"
-elif command -v screengrab >/dev/null; then
+elif command -v screengrab >/dev/null && screengrab --help 2>&1 | grep -q -- ' -n,'; then
     stamp=$(mktemp)
     screengrab -f -n
     shot=$(find ~ /tmp -maxdepth 3 -name '*.png' -newer "$stamp" -printf '%T@ %p\n' 2>/dev/null \

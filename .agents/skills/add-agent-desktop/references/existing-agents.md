@@ -8,11 +8,13 @@ Packaging notes for existing agent desktops under `container/<agent>/`:
   --password-store=basic`), patches `.desktop` files, symlinks `opencode` to
   `/opt/OpenCode/resources/opencode-cli`. App copies CLI (~240 MB) to
   `~/.config/ai.opencode.desktop/cli/<ver>/` on start; updater can't run without root.
-- **`antigravity`** (`lxqt-antigravity`, `gnome-antigravity`; Ubuntu, Fedora):
-  Shared `app` stage (tarball from hub updater `/releases` JSON,
+- **`antigravity`** (`lxqt-antigravity`, `gnome-antigravity`; Ubuntu, Fedora, `nvpt`, `nvjax`):
+  Shared `app-bin` stage (tarball from hub updater `/releases` JSON,
   `ANTIGRAVITY_VERSION`/`ANTIGRAVITY_TGZ` override, `linux-x64`/`linux-arm`, `ldd` check,
-  wrapper + `antigravity.desktop`, Python SDK `google-antigravity` in user-owned `/opt/venv`
-  with `uv` in `/opt/uv`); `ubuntu` and `fedora` are `FROM app`.
+  wrapper + `antigravity.desktop`); `app` stage (Ubuntu, Fedora) creates an isolated
+  `/opt/venv` reusing `/opt/uv/bin/uv` from `base`; `app-ngc` stage (`nvpt`, `nvjax`)
+  creates `/opt/venv` with `--system-site-packages` and `-c /etc/pip/constraint.txt` so
+  NGC's PyTorch/JAX CUDA stacks remain importable alongside `google-antigravity`.
 - **`claude`** (`gnome-claude`; Ubuntu on `gnome` only, beta):
   Anthropic apt repo + `gnome-keyring` + wrapper seeding a passwordless plaintext keyring
   when `~/.local/share/keyrings/default` is absent.

@@ -1,18 +1,22 @@
 # LXQt desktops over TigerVNC/noVNC on NVIDIA's NGC images (Ubuntu 24.04), one distro of
 # the top-level env.rc per image (see ./env.rc). Stage nvidia, on whichever NGC image BASE
-# names, has what they share, as ../deb's base and browser stages do: nested rootless
-# podman (../nested-subids), vnc-pkg, development tools, LXQt, Google Chrome and the CLI
-# installers. Then one stage per distro, named after it, adds what is particular to its
-# image:
-#   nvpt   nvcr.io/nvidia/pytorch: torchaudio (built against the image's torch), torchcodec
-# Planned: nvjax (nvcr.io/nvidia/jax), nvcdl (nvcr.io/nvidia/cuda-dl-base), each a
-# `FROM nvidia AS <distro>` stage (empty if the image needs nothing more).
+# names, is the common base they share (as ../deb's base and browser stages do): nested
+# rootless podman (../nested-subids), Dropbear SSH (../sshd), vnc-pkg, development tools,
+# user-writable /opt/uv (uv), LXQt 1.4, Google Chrome and the CLI installers. Then one
+# stage per distro, named after it, adds what is particular to its image:
+#   nvpt   nvcr.io/nvidia/pytorch: ffmpeg, torchaudio (built against the image's torch),
+#          torchcodec, Hugging Face / Keras 3 stack, persistent /etc/pip/constraint.txt
+#   nvjax  nvcr.io/nvidia/jax: JupyterLab (mirroring nvpt), JAX test/dev stack,
+#          persistent /etc/pip/constraint.txt
+# Planned: nvcdl (nvcr.io/nvidia/cuda-dl-base), a `FROM nvidia AS nvcdl` stage.
+# Agent desktops (e.g. ../antigravity: lxqt-antigravity) layer on top of each distro stage.
 # https://catalog.ngc.nvidia.com/orgs/nvidia/containers/pytorch
-# Runtime pieces are the shared ../start.sh (first-boot home setup, VNC
-# password, xstartup, noVNC) and ../vncserver-wrapper. Built by the top-level env.rc's
-# d_build (d_distro=nvpt …): the build context is the repo root, BASE the NGC image
-# (d_bases[<distro>]), DISTRO the distro, and USERID/USER_UID/USER_GID the builder's, so
-# with --userns=keep-id the container user is the host user and owns the home volume.
+# https://catalog.ngc.nvidia.com/orgs/nvidia/containers/jax
+# Runtime pieces are ../sshd/sshd-start.sh (Dropbear SSH, then ../start.sh) and
+# ../vncserver-wrapper. Built by the top-level env.rc's d_build (d_distro=nvpt|nvjax …):
+# the build context is the repo root, BASE the NGC image (d_bases[<distro>]), DISTRO the
+# apt cache name (ubuntu), and USERID/USER_UID/USER_GID the builder's, so with
+# --userns=keep-id the container user is the host user and owns the home volume.
 
 ARG BASE=nvcr.io/nvidia/pytorch:26.11-py3
 FROM ${BASE} AS nvidia
@@ -47,7 +51,7 @@ RUN rm -f /etc/apt/apt.conf.d/docker-clean \
 # catatonit, fuse-overlayfs, libcap2-bin (setcap), passt, sudo: nested rootless podman
 # (sudo only for nested-subids and vnc-pkg, below)
 # dbus-x11: xstartup runs the session under dbus-launch (desktops use the bus)
-# ffmpeg: torchcodec's decoders (torchaudio.load/save)
+# dropbear-bin, openssh-sftp-server: the user's SSH server (../sshd)
 # openssl: start.sh's self-signed certificate for noVNC over HTTPS
 # xdotool: keys, clicks and window queries for tests
 # keep list sorted
@@ -56,8 +60,8 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     catatonit \
     curl \
     dbus-x11 \
+    dropbear-bin \
     emacs-nox \
-    ffmpeg \
     fuse-overlayfs \
     iproute2 \
     iputils-ping \
@@ -65,6 +69,7 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     less \
     libcap2-bin \
     novnc \
+    openssh-sftp-server \
     openssl \
     passt \
     podman \
@@ -82,39 +87,62 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
 
-# Development and debug tools for the user and coding agents, as ../deb's base stage has
-# (the user has no root, so what's needed at runtime has to be here). The NGC image
-# already has build-essential, bzip2, curl, file, git, gnupg, jq, nano, nodejs,
-# openssh-client, patch, python3-pip/-venv, unzip, wget and xz-utils. Left out of deb's
-# list: dropbear-bin and openssh-sftp-server (no SSH server here), freerdp3-x11,
-# btrfs-progs, iperf3, gitg (GNOME; gitk is here), npm (24.04's pulls in hundreds of
-# node-* packages: vnc-pkg install npm when needed).
+# Complete common development and debug tools for every NGC base (as ../deb's base stage
+# has; apt-get treats packages already present in a given NGC image as no-ops, so leaner
+# NGC bases like jax or cuda-dl-base get the same toolset as pytorch). Left out of deb's
+# list: freerdp3-x11 (not in Ubuntu 24.04), btrfs-progs, iperf3, gitg (GNOME; gitk is
+# here), npm (24.04's pulls in hundreds of node-* packages: vnc-pkg install npm when
+# needed). graphviz: visualkeras / pydot graphs.
 # keep list sorted
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bc \
     bind9-dnsutils \
+    build-essential \
+    bzip2 \
     fd-find \
+    file \
     fzf \
     gh \
+    git \
     gitk \
+    gnupg \
+    graphviz \
     inotify-tools \
     lsof \
+    nano \
     netcat-openbsd \
+    nodejs \
+    openssh-client \
+    patch \
+    python3 \
+    python3-pip \
+    python3-venv \
     ripgrep \
     rsync \
     shellcheck \
     strace \
     tmux \
     tree \
+    unzip \
+    wget \
+    xz-utils \
     zip \
     zstd \
     && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
 
+# The user's SSH server (../sshd): Dropbear as the container user on port 2222, keys only
+# (-s -w -g: no password logins, no root), its host key made in the home on first boot
+# (sshd-start.sh, the CMD); d_run publishes it with d_ssh=1. sshd-setup checks sftp-server,
+# scp, no baked host keys, installs session-env.sh's PATH fix and starts dropbear once.
+COPY --chmod=755 container/sshd/sshd-setup container/sshd/session-env.sh /usr/local/share/vnc-sshd/
+RUN /usr/local/share/vnc-sshd/sshd-setup
+
 # LXQt 1.4 (Qt 5 on Ubuntu 24.04). Not pulled in without recommends: breeze-icon-theme
 # (LXQt's default icon theme; else no icons), libqt5svg5 (SVG icons, e.g. the menu
 # button's), lxqt-menu-data (the application menu), openbox (the window manager).
-# featherpad: a GUI text editor; screengrab: screenshots
+# featherpad: a GUI text editor; screengrab: interactive screenshots; scrot: non-GUI
+# screenshots for tests/screenshot.sh (Ubuntu 24.04's screengrab lacks -n/--nongui)
 # keep list sorted
 RUN apt-get update && apt-get install -y --no-install-recommends \
     breeze-icon-theme \
@@ -125,6 +153,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     openbox \
     qterminal \
     screengrab \
+    scrot \
     && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
 
@@ -165,15 +194,15 @@ RUN printf '#!/bin/sh\nexec /usr/bin/google-chrome-stable --no-sandbox --no-firs
            || { echo "$f.desktop: Exec= not pointed at the wrapper" >&2; exit 1; }; \
        done
 
-# The container user, with the builder's UID/GID. The image's own "ubuntu" (1000) stays:
-# if the UID or GID is already someone else's, fail rather than replace them.
-RUN if getent passwd "${USER_UID}" >/dev/null; then \
-        echo "UID ${USER_UID} is taken by $(getent passwd "${USER_UID}" | cut -d: -f1); build with another USER_UID" >&2; exit 1; \
+# The container user, with the builder's UID/GID. As in ../deb's base stage, a non-system
+# user the base image ships with that UID (Ubuntu's "ubuntu" is 1000) makes way so UID 1000
+# hosts (default Ubuntu workstations and DGX Spark) build cleanly; system UIDs (< 1000) fail.
+RUN if [ "${USER_UID}" -lt 1000 ]; then \
+        echo "USER_UID ${USER_UID} is a system UID (< 1000)" >&2; exit 1; \
     fi \
-    && if getent group "${USER_GID}" >/dev/null; then \
-        echo "GID ${USER_GID} is taken by $(getent group "${USER_GID}" | cut -d: -f1); build with another USER_GID" >&2; exit 1; \
-    fi \
-    && groupadd -g "${USER_GID}" "${USERID}" \
+    && old=$(getent passwd "${USER_UID}" | cut -d: -f1) \
+    && { [ -z "$old" ] || userdel -r "$old"; } \
+    && { getent group "${USER_GID}" >/dev/null || groupadd -g "${USER_GID}" "${USERID}"; } \
     && useradd -m -s /bin/bash -u "${USER_UID}" -g "${USER_GID}" "${USERID}"
 
 # No general root: sudoers allows only the boot-time nested-subids (no arguments) and
@@ -198,6 +227,7 @@ RUN printf '%s:1:%d\n%s:%d:%d\n' "${USERID}" $((USER_UID - 1)) "${USERID}" $((US
     && chmod u-s /usr/bin/newuidmap /usr/bin/newgidmap \
     && setcap cap_setuid=ep /usr/bin/newuidmap \
     && setcap cap_setgid=ep /usr/bin/newgidmap \
+    && setcap cap_net_raw=ep /usr/bin/ping \
     && mkdir -p /etc/containers/containers.conf.d && printf '%s\n' \
         '[containers]' \
         'cgroups = "disabled"' \
@@ -236,8 +266,9 @@ RUN ! grep -q '\.local/bin' /etc/skel/.bashrc \
 # vncserver: the shared front end (../vncserver-wrapper) that runs Xtigervnc and the
 # session in the foreground; it shadows the package's perl /usr/bin/vncserver on PATH.
 # start.sh: first-boot home setup, then the VNC server and noVNC.
+# sshd-start.sh, the CMD: the user's Dropbear SSH server, then start.sh.
 COPY --chmod=755 container/vncserver-wrapper /usr/local/bin/vncserver
-COPY --chmod=755 container/start.sh /usr/local/bin/start.sh
+COPY --chmod=755 container/start.sh container/sshd/sshd-start.sh /usr/local/bin/
 
 # The session (~/.config/tigervnc/xstartup runs it): logging out stops the container.
 # Panel without the volume plugin: there's no sound device in the container, so it only
@@ -253,16 +284,37 @@ RUN printf '#!/bin/sh\nexec startlxqt\n' > /usr/local/bin/vnc-session \
     && grep -q '^plugins=' /etc/xdg/lxqt/panel.conf \
     && ! grep -q '^plugins=.*volume' /etc/xdg/lxqt/panel.conf
 
+# uv (Python package/venv manager) in a user-writable /opt/uv outside the home volume, so
+# it is seeded at build time and can be updated by the user without root (`uv self update`).
+# XDG_CONFIG_HOME=/etc/skel/.config places uv-receipt.json in /etc/skel for fresh homes.
+RUN install -d -o "${USERID}" -g "$(id -gn "${USERID}")" /opt/uv /opt/uv/bin \
+    && mkdir -p /etc/skel/.config/uv \
+    && curl -LsSf https://astral.sh/uv/install.sh \
+        | env UV_INSTALL_DIR=/opt/uv/bin UV_NO_MODIFY_PATH=1 XDG_CONFIG_HOME=/etc/skel/.config sh \
+    && chown -R "${USERID}:$(id -gn "${USERID}")" /opt/uv \
+    && test -s /etc/skel/.config/uv/uv-receipt.json \
+    && /opt/uv/bin/uv --version \
+    && rm -rf /root/.cache /root/.config/uv /root/.local/share/uv
+
 USER ${USERID}
+ENV PATH=/opt/uv/bin:${PATH}
 WORKDIR /home/${USERID}
 EXPOSE 5901 6080
-# NGC's ENTRYPOINT (nvidia_entrypoint.sh: the banner, then exec of the command) stays.
-CMD ["/usr/local/bin/start.sh"]
+# NGC's ENTRYPOINT (nvidia_entrypoint.sh: the banner + CUDA compat init, then exec) stays.
+CMD ["/usr/local/bin/sshd-start.sh"]
 
+# ---------------------------------------------------------------------------------------
 # nvpt: NVIDIA's PyTorch image. After the shared stage, so a change there rebuilds
 # torchaudio too: the price of one shared stage. USER ${USERID}: the ENV set above.
 FROM nvidia AS nvpt
 USER root
+ARG DISTRO=ubuntu
+
+# ffmpeg: torchcodec's decoders (torchaudio.load/save)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg \
+    && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
 
 # torchaudio, built against the image's own torch (NGC's build isn't on PyPI), and
 # torchcodec (torchaudio.load/save since 2.9) from PyPI without deps, so pip leaves NGC's
@@ -280,17 +332,22 @@ RUN ! python -c 'import torchaudio' 2>/dev/null \
 # Hugging Face transformers, diffusers, accelerate and sentence-transformers, Keras 3 (on
 # the torch backend: no TensorFlow here) with visualkeras, netron, librosa and openai, all
 # the latest from PyPI (--upgrade: also over NGC's own copies; d_build_fresh for newer
-# ones). NGC's PIP_CONSTRAINT file is empty, so a constraint file of the image's own
-# torch stack and numpy keeps pip from replacing them: a package that needs another
-# version fails the build instead. datasets: NGC's own (4.7) needs huggingface-hub<2,
-# which the latest transformers outgrew; the latest datasets in turn is newer than
-# NGC's torchtitan declares (<4.8), a conflict pip reports and the build accepts.
+# ones). NGC sets PIP_CONSTRAINT=/etc/pip/constraint.txt (empty in the base image): write
+# the image's own torch stack and numpy pins there and keep the file in the image so both
+# this build and runtime `pip install --user` cannot replace or shadow NGC's CUDA stack
+# (users who want a different stack in a venv can override with PIP_CONSTRAINT=).
+# datasets: NGC's own (4.7) needs huggingface-hub<2, which the latest transformers outgrew;
+# the latest datasets in turn is newer than NGC's torchtitan declares (<4.8), a conflict
+# pip reports and the build accepts.
 # keep list sorted
-ENV KERAS_BACKEND=torch
-RUN pip list --format=freeze 2>/dev/null \
-        | grep -iE '^(numpy|torch|torchaudio|torchcodec|torchvision|triton)==' > /tmp/ngc-pins.txt \
-    && [ "$(wc -l < /tmp/ngc-pins.txt)" -eq 6 ] \
-    && pip install --no-cache-dir --upgrade -c /tmp/ngc-pins.txt \
+ENV KERAS_BACKEND=torch \
+    PIP_CONSTRAINT=/etc/pip/constraint.txt \
+    UV_CONSTRAINT=/etc/pip/constraint.txt
+RUN mkdir -p /etc/pip \
+    && pip list --format=freeze 2>/dev/null \
+        | grep -iE '^(numpy|torch|torchaudio|torchcodec|torchvision|triton)==' > /etc/pip/constraint.txt \
+    && [ "$(wc -l < /etc/pip/constraint.txt)" -eq 6 ] \
+    && pip install --no-cache-dir --upgrade -c /etc/pip/constraint.txt \
         accelerate \
         datasets \
         diffusers \
@@ -302,8 +359,58 @@ RUN pip list --format=freeze 2>/dev/null \
         transformers \
         visualkeras \
     && pip list --format=freeze 2>/dev/null | grep -iE '^(numpy|torch|torchaudio|torchcodec|torchvision|triton)==' \
-        | diff /tmp/ngc-pins.txt - \
-    && rm /tmp/ngc-pins.txt \
+        | diff /etc/pip/constraint.txt - \
     && python -c 'import transformers, diffusers, accelerate, sentence_transformers, keras, visualkeras, librosa, netron, openai; print("transformers", transformers.__version__, "keras", keras.__version__, keras.backend.backend())'
+
+USER ${USERID}
+
+# ---------------------------------------------------------------------------------------
+# nvjax: NVIDIA's JAX image. Mirrors nvpt's JupyterLab support and adds JAX test/dev
+# packages, pinning NGC's jax/jaxlib/numpy (and jax-cuda* plugins) in /etc/pip/constraint.txt
+# so neither the build nor runtime `pip install --user` can replace NGC's GPU JAX stack.
+FROM nvidia AS nvjax
+USER root
+
+ENV PIP_CONSTRAINT=/etc/pip/constraint.txt \
+    UV_CONSTRAINT=/etc/pip/constraint.txt \
+    PIP_BREAK_SYSTEM_PACKAGES=1 \
+    PIP_ROOT_USER_ACTION=ignore
+RUN mkdir -p /etc/pip \
+    && python3 -m pip list --format=freeze 2>/dev/null \
+        | grep -iE '^(jax|jaxlib|jax[-_]cuda[^=]*|numpy)==' > /etc/pip/constraint.txt \
+    && [ "$(wc -l < /etc/pip/constraint.txt)" -ge 3 ] \
+    && grep -iq '^jax==' /etc/pip/constraint.txt \
+    && grep -iq '^jaxlib==' /etc/pip/constraint.txt \
+    && grep -iq '^numpy==' /etc/pip/constraint.txt \
+    && python3 -m pip install --no-cache-dir --upgrade -c /etc/pip/constraint.txt \
+        absl-py \
+        auditwheel \
+        cloudpickle \
+        filelock \
+        flatbuffers \
+        hypothesis \
+        ipykernel \
+        ipython \
+        ipywidgets \
+        jupyter_client \
+        jupyter_core \
+        'jupyter_server>=2.21.1' \
+        jupyterlab \
+        jupyterlab_execute_time \
+        jupytext \
+        matplotlib \
+        mpmath \
+        notebook \
+        'pillow>=11.3' \
+        portpicker \
+        pydot \
+        pytest \
+        pytest-xdist \
+        rich \
+        scipy-stubs \
+    && jupyter labextension disable "@jupyterlab/apputils-extension:announcements" \
+    && python3 -m pip list --format=freeze 2>/dev/null | grep -iE '^(jax|jaxlib|jax[-_]cuda[^=]*|numpy)==' \
+        | diff /etc/pip/constraint.txt - \
+    && python3 -c 'import jax, jaxlib, jupyterlab, jupytext, matplotlib, pytest; print("jax", jax.__version__, "jaxlib", jaxlib.__version__, "jupyterlab", jupyterlab.__version__)'
 
 USER ${USERID}

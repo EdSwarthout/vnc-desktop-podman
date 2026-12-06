@@ -25,6 +25,7 @@ bash_scripts=(
     tests/tests.sh
     tests/screenshot.sh
     tests/lock.sh
+    tests/nvidia.sh
     tests/test_env.sh
     tests/wayvnc_pointer.sh
     tests/shellcheck.sh

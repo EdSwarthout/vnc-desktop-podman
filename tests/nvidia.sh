@@ -1,0 +1,112 @@
+#!/bin/bash
+# NVIDIA NGC instance checks (nvpt, nvjax, and their agent desktops). Run inside an
+# instance by env.rc's d_test (or directly: bash tests/nvidia.sh <distro> <target>).
+# Prints ok/skip/FAIL per check and exits non-zero if any check fails.
+set -u
+
+distro=${1:-}
+target=${2:-lxqt}
+if [ -z "$distro" ]; then
+    if [ "${NVIDIA_PRODUCT_NAME:-}" = PyTorch ]; then distro=nvpt
+    elif [ "${NVIDIA_PRODUCT_NAME:-}" = JAX ]; then distro=nvjax
+    else distro=nvpt; fi
+fi
+
+fails=0
+check() {
+    local name=$1; shift
+    if "$@" >&2; then echo "ok   $name"; else echo "FAIL $name"; fails=$((fails + 1)); fi
+}
+
+# 1. /dev/shm sized for ML workloads (>= 7 GiB for the 8g default)
+shm_ok() {
+    local kb
+    kb=$(df -Pk /dev/shm | awk 'NR==2 { print $2 }')
+    [ -n "$kb" ] && [ "$kb" -ge 7340032 ]
+}
+check "/dev/shm >= 7 GiB" shm_ok
+
+# 2. User-writable /opt/uv seeded with uv on PATH
+uv_ok() {
+    command -v uv >/dev/null && [ -w /opt/uv ] && [ -w /opt/uv/bin ] && uv --version
+}
+check "uv on PATH in user-writable /opt/uv" uv_ok
+
+# 3. Persistent /etc/pip/constraint.txt protecting NGC core packages (both pip and uv)
+pins_ok() {
+    [ "${PIP_CONSTRAINT:-}" = /etc/pip/constraint.txt ] || return 1
+    [ "${UV_CONSTRAINT:-}" = /etc/pip/constraint.txt ] || return 1
+    [ -s /etc/pip/constraint.txt ] || return 1
+    case $distro in
+        nvpt)  grep -iq '^torch==' /etc/pip/constraint.txt && grep -iq '^numpy==' /etc/pip/constraint.txt ;;
+        nvjax) grep -iq '^jax==' /etc/pip/constraint.txt && grep -iq '^jaxlib==' /etc/pip/constraint.txt && grep -iq '^numpy==' /etc/pip/constraint.txt ;;
+        *)     return 0 ;;
+    esac
+}
+check "/etc/pip/constraint.txt pins NGC stack (PIP_CONSTRAINT + UV_CONSTRAINT)" pins_ok
+
+# 4. Framework + JupyterLab imports (CPU-safe, works nested and on host)
+case $distro in
+    nvpt)
+        check "nvpt Python imports (torch, torchaudio, torchcodec, transformers, keras, jupyterlab)" \
+            python3 -c 'import torch, torchaudio, torchcodec, transformers, diffusers, accelerate, sentence_transformers, keras, visualkeras, librosa, netron, openai, jupyterlab; print("torch", torch.__version__, "keras", keras.__version__, keras.backend.backend())'
+        ;;
+    nvjax)
+        check "nvjax Python imports (jax, jaxlib, jupyterlab, jupytext, pytest, matplotlib)" \
+            python3 -c 'import jax, jaxlib, jupyterlab, jupytext, pytest, matplotlib; print("jax", jax.__version__, "jaxlib", jaxlib.__version__, "jupyterlab", jupyterlab.__version__)'
+        ;;
+esac
+
+# 5. GPU / CUDA checks when running on a GPU host (nested containers have no /dev/nvidiactl)
+if [ -e /dev/nvidiactl ]; then
+    check "nvidia-smi sees GPU" nvidia-smi -L
+    case $distro in
+        nvpt)
+            check "PyTorch CUDA matmul + torchaudio CUDA + torchcodec I/O" python3 -c '
+import os, tempfile, torch, torchaudio, torchcodec
+assert torch.cuda.is_available(), "CUDA not available"
+x = torch.randn(512, 512, device="cuda")
+_ = (x @ x).mean().item()
+wav = torch.sin(torch.linspace(0, 100, 16000)).unsqueeze(0)
+spec = torchaudio.transforms.Spectrogram().cuda()(wav.cuda())
+assert spec.is_cuda
+with tempfile.TemporaryDirectory() as d:
+    p = os.path.join(d, "t.wav")
+    torchaudio.save(p, wav, 16000)
+    loaded, sr = torchaudio.load(p)
+    assert sr == 16000 and loaded.shape == wav.shape
+print("CUDA ok:", torch.cuda.get_device_name(0))
+'
+            ;;
+        nvjax)
+            check "JAX sees GPU device and runs JIT op" python3 -c '
+import jax, jax.numpy as jnp
+gpus = [d for d in jax.devices() if d.platform == "gpu"]
+assert gpus, f"no GPU devices: {jax.devices()}"
+f = jax.jit(lambda a: (a * 2.0 + 1.0).sum())
+val = float(f(jnp.ones((256, 256))))
+assert val > 0
+print("JAX GPU ok:", gpus)
+'
+            ;;
+    esac
+else
+    echo "skip GPU/CUDA checks (no /dev/nvidiactl: nested or CPU-only instance)"
+fi
+
+# 6. Agent desktop checks when built on an NGC distro
+case $target in
+    *-antigravity|*-agy)
+        check "Antigravity binary and wrapper" sh -c 'test -x /usr/local/bin/antigravity && test -x /opt/Antigravity/antigravity'
+        case $distro in
+            nvpt)  fw=torch ;;
+            nvjax) fw=jax ;;
+            *)     fw='' ;;
+        esac
+        check "Antigravity SDK + NGC system site-packages visible together" \
+            python3 -c "import sys; from google.antigravity import Agent, LocalAgentConfig; fw='$fw'; (fw and __import__(fw)); print('sdk+ngc ok:', sys.executable)"
+        ;;
+esac
+
+echo "$fails failed"
+[ "$fails" -eq 0 ]

@@ -3,11 +3,14 @@
 [Google Antigravity](https://antigravity.google), Google's agentic coding platform: the
 desktop App, its Python SDK, and an installer for its CLI (`agy`), on LXQt (with
 Google Chrome, TigerVNC/noVNC, nested podman and the CLI installers). The
-[`Containerfile`](Containerfile) here has the same stage for Ubuntu and Fedora (no
-package manager involved), built on `vnc-desktop-<distro>:lxqt-<version>` and tagged
-`vnc-desktop-<distro>:lxqt-antigravity-<version>`. It builds on amd64 and arm64: Google
-publishes the App, the CLI and the SDK's wheels for both, and it runs on an arm64 DGX
-Spark as well as on amd64.
+[`Containerfile`](Containerfile) here builds the same App binary across Ubuntu, Fedora,
+`nvpt` (NVIDIA NGC PyTorch) and `nvjax` (NVIDIA NGC JAX), on top of
+`vnc-desktop-<distro>:lxqt-<version>` and tagged
+`vnc-desktop-<distro>:lxqt-antigravity-<version>`. On NGC distros (`nvpt`, `nvjax`),
+`/opt/venv` is created with `--system-site-packages` and `-c /etc/pip/constraint.txt` so
+NGC's CUDA PyTorch/JAX stacks remain importable from `python3` alongside the SDK. It builds
+on amd64 and arm64: Google publishes the App, the CLI and the SDK's wheels for both, and it
+runs on an arm64 DGX Spark as well as on amd64.
 
 ![The Antigravity App in an instance on arm64, and in a nested instance inside it](../../docs/antigravity/lxqt-nested.png)
 
@@ -18,6 +21,8 @@ d_select 1; d_target=lxqt-agy d_run        # u26-lxqt-agy-7201
 d_target=lxqt-agy d_vnc                    # VNC 7201 (needs vncviewer)
 d_target=lxqt-agy d_novnc                  # or noVNC on 6381, in a browser
 d_distro=fedora d_target=lxqt-agy d_run    # Fedora's: f45-lxqt-agy-7201, same ports
+d_distro=nvpt d_target=lxqt-agy d_build    # NVIDIA PyTorch + Antigravity (GPU): nvpt2611-lxqt-agy-7201
+d_distro=nvjax d_target=lxqt-agy d_build   # NVIDIA JAX + Antigravity (GPU): nvjax2611-lxqt-agy-7201
 ```
 
 On Ubuntu it also comes on GNOME Flashback: `d_target=gnome-antigravity` (or `gnome-agy`,
@@ -34,6 +39,8 @@ each line (or set it in your shell or `.env`): the instance's name, home and por
 |--------|--------|----------------------------------------|-----|-------|
 | ubuntu | `lxqt-antigravity`, `gnome-antigravity` | `u26-<desktop>-agy-<VNC port>` | 7200+N | 6380+N |
 | fedora | `lxqt-antigravity` | `f45-lxqt-agy-<VNC port>` | 7200+N | 6380+N |
+| nvpt   | `lxqt-antigravity` | `nvpt2611-lxqt-agy-<VNC port>` | 7200+N | 6380+N |
+| nvjax  | `lxqt-antigravity` | `nvjax2611-lxqt-agy-<VNC port>` | 7200+N | 6380+N |
 
 Nested (from inside an instance) it prefixes the parent's VNC port: `<parent port>-<that name>`.
 

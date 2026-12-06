@@ -35,9 +35,14 @@ case $cmd in
     install|remove)
         [ $# -ge 1 ] || { echo "vnc-pkg: $cmd requires at least one package name" >&2; exit 2; }
         # Allow only repository package names (optional :arch suffix for apt). Reject
-        # leading '-', '/', URLs, local package files, and option injection.
+        # leading '-', '/', URLs, local package files (.rpm/.deb), trailing '-' (apt
+        # `install pkg-` removes pkg), trailing single '+' on remove (apt `remove pkg+`
+        # installs pkg; g++ / gcc-c++ stay valid), and option injection.
         for pkg in "$@"; do
-            if [[ ! $pkg =~ ^[a-zA-Z0-9][a-zA-Z0-9.+_-]*(:[a-z0-9]+)?$ ]]; then
+            if [[ ! $pkg =~ ^[a-zA-Z0-9][a-zA-Z0-9.+_-]*(:[a-z0-9]+)?$ ]] \
+               || [[ ${pkg,,} =~ \.(rpm|deb)$ ]] \
+               || [[ $pkg == *- ]] \
+               || { [ "$cmd" = remove ] && [[ $pkg =~ [^+]+\+$ ]]; }; then
                 echo "vnc-pkg: invalid package name '$pkg'" >&2
                 exit 2
             fi
@@ -101,6 +106,10 @@ cleanup() {
     esac
 }
 trap cleanup EXIT
+
+# Run from / so package managers (especially dnf) can never resolve a bare name against a
+# local file in the caller's working directory.
+cd /
 
 case "$pm:$cmd" in
     apt:upgrade)

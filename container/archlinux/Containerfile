@@ -184,12 +184,25 @@ RUN printf '%s\n' '#!/bin/sh' \
         > /usr/local/bin/vnc-pkg \
     && chmod 755 /usr/local/bin/vnc-pkg
 
+# uv (Python package/venv manager) in a user-writable /opt/uv outside the home volume, so
+# it is seeded at build time and can be updated by the user without root (`uv self update`).
+# XDG_CONFIG_HOME=/etc/skel/.config places uv-receipt.json in /etc/skel for fresh homes.
+RUN install -d -o "${USERID}" -g "$(id -gn "${USERID}")" /opt/uv /opt/uv/bin \
+    && mkdir -p /etc/skel/.config/uv \
+    && curl -LsSf https://astral.sh/uv/install.sh \
+        | env UV_INSTALL_DIR=/opt/uv/bin UV_NO_MODIFY_PATH=1 XDG_CONFIG_HOME=/etc/skel/.config sh \
+    && chown -R "${USERID}:$(id -gn "${USERID}")" /opt/uv \
+    && test -s /etc/skel/.config/uv/uv-receipt.json \
+    && /opt/uv/bin/uv --version \
+    && rm -rf /root/.cache /root/.config/uv /root/.local/share/uv
+
 # start.sh: first-boot home setup and nested-subids; then the VNC session if the stage
 # has one, otherwise it just waits (use `podman exec -it <name> bash`, or SSH).
 # sshd-start.sh, the CMD of every stage: the user's SSH server, then start.sh.
 COPY --chmod=755 container/start.sh container/sshd/sshd-start.sh /usr/local/bin/
 
 USER ${USERID}
+ENV PATH=/opt/uv/bin:${PATH}
 WORKDIR /home/${USERID}
 CMD ["/usr/local/bin/sshd-start.sh"]
 

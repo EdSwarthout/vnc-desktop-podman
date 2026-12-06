@@ -11,29 +11,37 @@ description: >-
 
 # NVIDIA NGC distros
 
-One distro per NGC image, each with one target, `lxqt`. Today: `nvpt`
-(`nvcr.io/nvidia/pytorch:26.11-py3`), image `vnc-desktop-nvpt:lxqt-2611`, instance
-`nvpt2611-lxqt-<7600+N>`, noVNC 6780+N. Planned: `nvjax` (`nvcr.io/nvidia/jax`), `nvcdl`
-(`nvcr.io/nvidia/cuda-dl-base:<YY.MM>-cuda13.x-devel-ubuntu24.04`). NGC bases only (no
-vllm). No SSH server, no GHCR images. The layer follows `self-contained-layer`.
+One distro per NGC image, each with `lxqt` plus layered agent desktops (currently
+`lxqt-antigravity`). Today:
+- `nvpt` (`nvcr.io/nvidia/pytorch:26.11-py3`), image `vnc-desktop-nvpt:lxqt-2611`,
+  instance `nvpt2611-lxqt-<7600+N>`, noVNC `6780+N`, SSH `8600+N`.
+- `nvjax` (`nvcr.io/nvidia/jax:26.11-py3`), image `vnc-desktop-nvjax:lxqt-2611`,
+  instance `nvjax2611-lxqt-<7650+N>`, noVNC `6830+N`, SSH `8650+N`.
+- Planned: `nvcdl` (`nvcr.io/nvidia/cuda-dl-base:<YY.MM>-cuda13.x-devel-ubuntu24.04`),
+  ports reserved `7700+N` / `6730+N` / SSH `8700+N`.
+NGC bases only (no vllm). Dropbear SSH (`d_ssh=1`) is enabled; no GHCR images. The layer
+follows `self-contained-layer`.
 
 ## Layout
-- `container/nvidia/Containerfile`: stage `nvidia` (`FROM ${BASE}`, any NGC image) has
-  everything shared: apt cache config, `apt-get upgrade` (Ubuntu's fixes; NGC's CUDA
-  packages come from no configured repo and stay as shipped), development tools, LXQt
-  1.4 over TigerVNC/noVNC, Chrome, the CLI installers, nested rootless podman, `vnc-pkg`,
-  the builder's user beside the image's `ubuntu` (1000), and the shared `../start.sh` and
-  `../vncserver-wrapper`. Then `FROM nvidia AS <distro>`, one short stage per distro (may
-  be empty). A change in stage `nvidia` rebuilds the distro stages (nvpt: torchaudio from
-  source): the accepted price of one shared stage.
+- `container/nvidia/Containerfile`: stage `nvidia` (`FROM ${BASE}`, any NGC image) is the
+  complete common base: apt cache config, `apt-get upgrade` (Ubuntu's fixes; NGC's CUDA
+  packages come from no configured repo and stay as shipped), full shared development tools
+  (explicitly listed so leaner NGC bases match `pytorch`), Dropbear SSH (`../sshd`,
+  `CMD ["/usr/local/bin/sshd-start.sh"]`), LXQt 1.4 over TigerVNC/noVNC, Chrome, CLI
+  installers, user-writable `/opt/uv/bin` (`uv`), nested rootless podman, `vnc-pkg`, and
+  UID/GID 1000-safe user creation (removing pre-existing non-system users like `ubuntu`).
+  Then `FROM nvidia AS <distro>`, one stage per distro (`nvpt`, `nvjax`). A change in stage
+  `nvidia` rebuilds the distro stages (nvpt: torchaudio from source): the accepted price of
+  one shared stage.
 - `container/nvidia/env.rc` (sourced last by the top-level `env.rc`, after `.env`):
-  - `d_nvidia_distros` (guarded append) and a `${…:-}`-guarded table block per distro:
-    `d_bases`, `d_versions`, `d_images`, `d_dirs` (=nvidia), `d_aptcache_names`
-    (=ubuntu), `d_short_distros`
-    (key + version, e.g. `nvpt2611`), `d_desc_distros`, `d_descs[<key>:lxqt]`,
-    `d_targets_<key>=(lxqt)`, ports.
-  - `eval` wrappers (each guarded against double wrapping): `_d_distro` (stage = distro,
-    this Containerfile, no parent), `_d_run_args` (`--shm-size=$d_nvidia_shm_size`, 8g;
+  - `d_nvidia_distros` (guarded append), `d_ssh_distros` (guarded append of all NVIDIA
+    distros), and a `${…:-}`-guarded table block per distro (`nvpt`, `nvjax`):
+    `d_bases`, `d_versions`, `d_images`, `d_dirs` (=nvidia), `d_aptcache_names` (=ubuntu),
+    `d_short_distros` (key + version, e.g. `nvpt2611`), `d_desc_distros`,
+    `d_descs[<key>:lxqt]`, `d_targets_<key>=(lxqt lxqt-antigravity)`, ports.
+  - `eval` wrappers (each guarded against double wrapping): `_d_distro` (intercepts only
+    non-layer targets like `lxqt` so `<desktop>-<agent>` targets pass through to Layer 3
+    `container/<agent>/Containerfile`), `_d_run_args` (`--shm-size=$d_nvidia_shm_size`, 8g;
     memlock/stack ulimits; GPU per `d_gpu`), `d_run` (names the host's render GID, below).
 - Apt cache: named after the image's os-release ID, so every NGC distro uses the
   `ubuntu` distro's (`d_aptcache_names[<key>]=ubuntu`; Ubuntu's single pool keeps 24.04
@@ -55,10 +63,17 @@ release (like `u26`), so it means new instance names and homes, not an upgrade i
 The apt cache stays `ubuntu`'s, also when NGC moves to a newer Ubuntu.
 
 ## Python packages on NGC
-- NGC's `PIP_CONSTRAINT` file is empty: pip will happily replace NGC's torch. Pin the
-  image's own `numpy torch torchaudio torchcodec torchvision triton` in a constraint file
-  read from `pip list` (assert the count), and `diff` it after the install so a changed
-  pin fails the build.
+- NGC's `PIP_CONSTRAINT` file (`/etc/pip/constraint.txt`) is empty by default: pip and uv
+  will happily replace NGC's torch/jax. Write the image's own pins (`nvpt`: `numpy torch
+  torchaudio torchcodec torchvision triton`; `nvjax`: `jax jaxlib jax-cuda* numpy`) into
+  `/etc/pip/constraint.txt`, export both `PIP_CONSTRAINT=/etc/pip/constraint.txt` and
+  `UV_CONSTRAINT=/etc/pip/constraint.txt`, assert the count, `diff` after install so a
+  changed pin fails the build, and **keep `/etc/pip/constraint.txt` in the image** so
+  runtime `pip install --user` and `uv pip install` are protected too (override with
+  `PIP_CONSTRAINT= UV_CONSTRAINT=` when intentionally using another stack).
+- Agent desktops with `/opt/venv` (e.g. `container/antigravity/Containerfile`'s `app-ngc`
+  stage) MUST create `/opt/venv` with `--system-site-packages` and pass `-c
+  /etc/pip/constraint.txt` so NGC's GPU stack stays visible from `python3`.
 - torchaudio isn't in NGC's image and NGC's torch isn't on PyPI: build torchaudio from its
   git tag (`USE_CUDA=1 --no-build-isolation --no-deps`); torchcodec from PyPI `--no-deps`.
 - `--upgrade` for "the latest" (without it pip keeps NGC's copies). `KERAS_BACKEND=torch`
@@ -70,9 +85,11 @@ The apt cache stays `ubuntu`'s, also when NGC moves to a newer Ubuntu.
 ## Ubuntu 24.04 limits
 - podman 4.9, nested on **CNI** with pasta: stays so until the NGC base moves to 26.04
   (podman 5). Don't propose netavark before then; `TODO.md` has the experiment's notes.
-- Development tools come from `../deb`'s base list minus what NGC has; deliberately out:
-  npm (hundreds of node-* packages; `vnc-pkg install npm`), gitg, dropbear/sftp-server,
-  freerdp3-x11, btrfs-progs, iperf3.
+- Development tools are listed explicitly in stage `nvidia` (from `../deb`'s base list +
+  `graphviz`; `apt-get` treats already-installed packages as no-ops); deliberately out:
+  npm (hundreds of node-* packages; `vnc-pkg install npm`), gitg, freerdp3-x11 (not in
+  24.04), btrfs-progs, iperf3. Dropbear SSH (`dropbear-bin`, `openssh-sftp-server`) and
+  user-writable `/opt/uv/bin` (`uv`) are included.
 - shellcheck is 0.9.0 in these images, newer elsewhere: code must pass both. Avoid
   `A && B || C` (SC2015; use one `[[ … && … ]]` or an `if`); 0.9's SC2317 is newer
   versions' SC2329; a directive covers only the next command.
@@ -109,5 +126,8 @@ The apt cache stays `ubuntu`'s, also when NGC moves to a newer Ubuntu.
 
 ## Checks
 `bash tests/shellcheck.sh` (with 0.9.0 when possible), `bash tests/test_env.sh`,
-`bash tests/doc_paths.sh`. Real build: `d_distro=nvpt d_build` (~20 GB; nested works, no
-GPU), then `d_distro=nvpt d_run` on the host for CUDA.
+`bash tests/doc_paths.sh`. `d_test` runs `tests/nvidia.sh` inside NGC instances (checking
+`/dev/shm`, `/opt/uv`, `/etc/pip/constraint.txt`, framework imports, agent SDK + NGC
+visibility, and GPU/CUDA when `/dev/nvidiactl` is present). Real build:
+`d_distro=nvpt d_target=lxqt-agy d_build` and `d_distro=nvjax d_target=lxqt-agy d_build`
+(nested works, no GPU), then `d_run` / `d_test` on the host for CUDA.

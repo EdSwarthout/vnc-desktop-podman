@@ -6,16 +6,18 @@ and nested rootless podman, in three layers:
 - **distros** (`base` → `vnc` → `browser`): `ubuntu` (26.04), `debian` (13 trixie),
   `fedora` (45), `archlinux` (rolling, amd64 only) under `container/{deb,fedora,archlinux}/`.
 - **NVIDIA NGC distros** (`container/nvidia/`, its `env.rc` sourced by the top-level one):
-  `nvpt` (PyTorch; `nvjax`, `nvcdl` planned), one target, `lxqt`, built on the NGC image
-  (Ubuntu 24.04) as stages `nvidia` + `<distro>`, with the GPU (`d_gpu`) and nested podman;
-  instance `nvpt2611-lxqt-N`; no SSH, no GHCR images.
+  `nvpt` (PyTorch) and `nvjax` (JAX; `nvcdl` planned), targets `lxqt` and
+  `lxqt-antigravity`, built on the NGC image (Ubuntu 24.04) as stages `nvidia` + `<distro>`,
+  with the GPU (`d_gpu`), Dropbear SSH (`d_ssh=1`), `uv` (`/opt/uv`), persistent
+  `/etc/pip/constraint.txt` pins, and nested podman; instances `nvpt2611-lxqt-N` /
+  `nvjax2611-lxqt-N` (and `*-lxqt-agy-N`); no GHCR images.
 - **desktops** on `browser`: `container/<desktop>/Containerfile` (one stage per `<distro>`):
   Ubuntu `xfce`, `lxqt`, `gnome` (Flashback), `kde`, `mate`, `cinnamon`, Wayland `labwc`
   and `gnomewl`; Debian `gnome` (Shell); Fedora `xfce`, `lxqt`; Arch `openbox`, Wayland
   `labwc`, `hyprland` (GPU only).
 - **agent desktops** `<desktop>-<agent>`: `container/<agent>/Containerfile`:
-  `lxqt-opencode`, `lxqt-antigravity` (Ubuntu, Fedora), `gnome-opencode`,
-  `gnome-antigravity`, `gnome-claude` (Ubuntu),
+  `lxqt-opencode` (Ubuntu, Fedora), `lxqt-antigravity` (Ubuntu, Fedora, `nvpt`, `nvjax`),
+  `gnome-opencode`, `gnome-antigravity`, `gnome-claude` (Ubuntu),
   `lxqt-codex` (Ubuntu, Fedora), `gnome-codex` (Ubuntu, Debian); plus `devtools`
   (`container/chrome/` on Ubuntu's `gnome`).
 
@@ -42,7 +44,7 @@ your task):
 | `add-agent-desktop` | Adding/modifying `<desktop>-<agent>` images, Electron wrappers, SDK venvs, keyrings (`references/existing-agents.md`) |
 | `add-user-sshd` | Dropbear user SSH server (`container/sshd/`), `d_ssh`/`d_ssh_enroll`, SFTP/SCP, SSH session PATH/env |
 | `automating-chrome` | `d_chrome`/`d_devtools`/`d_chrome_mcp`, `devtools` image (`container/chrome/`), Playwright/Puppeteer/Lighthouse |
-| `nvidia-ngc` | NVIDIA NGC distros (`container/nvidia/`: `nvpt`, planned `nvjax`/`nvcdl`), NGC Python pins, GPU via CDI (`d_gpu`) and its host setup, Ubuntu 24.04 limits |
+| `nvidia-ngc` | NVIDIA NGC distros (`container/nvidia/`: `nvpt`, `nvjax`, planned `nvcdl`), NGC Python pins, Agent Desktops on NGC, Dropbear SSH, GPU via CDI (`d_gpu`) and host setup |
 | `nested-testing` | Building, running, screenshotting, `shellcheck`, `tests/test_env.sh`, and `d_test` inside nested podman |
 
 ## Where you are probably running

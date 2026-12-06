@@ -555,8 +555,8 @@ fi
 
 # 10. container/vnc-pkg argument validation (dry-run mode)
 if [ "$(VNC_PKG_DRY_RUN=1 bash "$repo/container/vnc-pkg" upgrade)" = "dry-run: upgrade " ] \
-   && [ "$(VNC_PKG_DRY_RUN=1 bash "$repo/container/vnc-pkg" install htop gcc-c++ libc6:amd64)" = "dry-run: install htop gcc-c++ libc6:amd64" ] \
-   && [ "$(VNC_PKG_DRY_RUN=1 bash "$repo/container/vnc-pkg" remove htop)" = "dry-run: remove htop" ]; then
+   && [ "$(VNC_PKG_DRY_RUN=1 bash "$repo/container/vnc-pkg" install htop g++ gcc-c++ libc6:amd64)" = "dry-run: install htop g++ gcc-c++ libc6:amd64" ] \
+   && [ "$(VNC_PKG_DRY_RUN=1 bash "$repo/container/vnc-pkg" remove htop gcc-c++)" = "dry-run: remove htop gcc-c++" ]; then
     pass "vnc-pkg accepts valid upgrade/install/remove invocations"
 else
     fail "vnc-pkg valid args" "unexpected dry-run output"
@@ -569,6 +569,12 @@ for bad in \
     "remove" \
     "install -oAPT::Update::Pre-Invoke::=id" \
     "install /tmp/evil.deb" \
+    "install evil.rpm" \
+    "install EVIL.RPM" \
+    "install evil.deb" \
+    "install foo-" \
+    "remove foo-" \
+    "remove foo+" \
     "install https://example.com/a.rpm" \
     "install foo;id" \
     "shell"; do
@@ -578,7 +584,7 @@ for bad in \
         bad_ok=0
     fi
 done
-[ "$bad_ok" -eq 1 ] && pass "vnc-pkg rejects invalid commands, flags, paths, and URLs"
+[ "$bad_ok" -eq 1 ] && pass "vnc-pkg rejects invalid commands, flags, paths, local package files, action suffixes, and URLs"
 
 # 11. d_pull: pulls from GHCR and retags locally, or tells user a local d_build is required
 out=$(run_env "STUB_INSPECT=ed container=; source '$repo/env.rc'; d_target=gnome-agy d_pull" 2>&1)
@@ -708,14 +714,16 @@ else
     fail "d_build user_files hook" "lines=$uf_bld_lines | all=$out_bld"
 fi
 
-# NVIDIA (container/nvidia/env.rc): nvpt is a distro of its own, stages nvidia + nvpt of
-# the shared Containerfile on the NGC image, nvpt2611-lxqt-<7600+N>; d_run adds 8g shm,
-# ulimits and (d_gpu=1) the GPU; the ubuntu apt cache, mounted once; safe on re-source; other distros' d_run unchanged; other
-# targets refused; a second NVIDIA distro needs only tables.
+# NVIDIA (container/nvidia/env.rc): nvpt and nvjax are distros of their own (stages nvidia
+# + <distro> of the shared Containerfile on the NGC image), with lxqt-antigravity layered
+# on top via container/antigravity/Containerfile, Dropbear SSH via d_ssh=1, 8g shm, ulimits
+# and (d_gpu=1) the GPU; the ubuntu apt cache, mounted once; safe on re-source; other
+# distros' d_run unchanged; unsupported targets refused; a third NVIDIA distro needs only
+# tables.
 mkdir -p "$tmp/nv/apt-cache-ubuntu/archives"
 out=$(run_env "VNC_PASSWORD=secret container=; source '$repo/env.rc'; source '$repo/env.rc'; d_dir='$tmp/nv'
     getent() { [ \"\$1 \$2\" = 'group render' ] && echo render:x:991:; }
-    d_distro=nvpt; d_select 1; d_build; d_gpu=1 d_run; d_distro=ubuntu d_run" 2>&1)
+    d_distro=nvpt; d_select 1; d_build; d_gpu=1 d_ssh=1 d_run; d_distro=ubuntu d_run" 2>&1)
 nv_build=$(grep -F '[podman build ' <<< "$out" || true)
 nv_run=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvpt2611-lxqt-7601' || true)
 u_run=$(grep -F '[podman run ' <<< "$out" | grep -F 'u26-lxqt-6901' || true)
@@ -729,34 +737,83 @@ if grep -Fq -- '-t vnc-desktop-nvpt:lxqt-2611' <<< "$nv_build" \
    && [ "$(grep -c . <<< "$nv_build")" -eq 1 ] \
    && grep -Fq -- '--shm-size=8g --ulimit memlock=-1 --ulimit stack=67108864 --device nvidia.com/gpu=all' <<< "$nv_run" \
    && [ "$(grep -o -- '--device nvidia.com/gpu=all' <<< "$nv_run" | wc -l)" -eq 1 ] \
+   && grep -Fq -- '-p 8601:2222' <<< "$nv_run" \
+   && [ "$(grep -o -- ':2222' <<< "$nv_run" | wc -l)" -eq 1 ] \
    && grep -Fq -- '-p 7601:5901 -p 6781:6080 vnc-desktop-nvpt:lxqt-2611' <<< "$nv_run" \
    && [ -n "$u_run" ] && ! grep -Fq -- 'nvidia.com/gpu' <<< "$u_run" && ! grep -Fq -- '--shm-size=8g' <<< "$u_run" \
    && [ "$(grep -c . <<< "$nv_exec")" -eq 1 ] && grep -Fq -- 'nvpt2611-lxqt-7601 sh -c' <<< "$nv_exec" \
    && grep -q -- ' sh 991]$' <<< "$nv_exec"; then
-    pass "nvpt: one d_build of stage nvpt on NGC with the ubuntu apt cache, nvpt2611-lxqt-7601 with shm/ulimits/GPU and the host render GID named (safe on re-source), ubuntu d_run unchanged"
+    pass "nvpt: one d_build of stage nvpt on NGC with ubuntu apt cache, nvpt2611-lxqt-7601 with shm/ulimits/GPU, SSH 8601:2222 and render GID named (safe on re-source), ubuntu d_run unchanged"
 else
     fail "nvpt distro" "build=$nv_build | run=$nv_run | ubuntu=$u_run"
 fi
-if run_env "container=; source '$repo/env.rc'; d_dir='$tmp/nv'; d_distro=nvpt d_target=gnome d_build" >/dev/null 2>&1 \
-   || run_env "container=; source '$repo/env.rc'; d_dir='$tmp/nv'; d_distro=nvpt d_target=lxqt-oc d_build" >/dev/null 2>&1; then
-    fail "nvpt targets" "expected nvpt gnome and lxqt-oc to fail"
+
+# nvjax + lxqt-antigravity (abbreviated lxqt-agy) on nvpt and nvjax, with SSH and GPU
+out=$(run_env "VNC_PASSWORD=secret container=; source '$repo/env.rc'; source '$repo/env.rc'; d_dir='$tmp/nv'
+    d_distro=nvpt; d_target=lxqt-agy; d_select 1; d_build; d_gpu=1 d_ssh=1 d_run
+    d_distro=nvjax; d_target=lxqt-agy; d_select 2; d_build; d_gpu=1 d_ssh=1 d_run" 2>&1)
+nvpt_agy_b=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvpt:lxqt-antigravity-2611' || true)
+nvpt_agy_p=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvpt:lxqt-2611' || true)
+nvpt_agy_r=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvpt2611-lxqt-agy-7201' || true)
+nvjax_agy_b=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvjax:lxqt-antigravity-2611' || true)
+nvjax_agy_p=$(grep -F '[podman build ' <<< "$out" | grep -F 'vnc-desktop-nvjax:lxqt-2611' || true)
+nvjax_agy_r=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvjax2611-lxqt-agy-7202' || true)
+if grep -Fq -- 'container/nvidia/Containerfile --target nvpt' <<< "$nvpt_agy_p" \
+   && grep -Fq -- 'container/antigravity/Containerfile --target nvpt --build-arg BASE=localhost/vnc-desktop-nvpt:lxqt-2611' <<< "$nvpt_agy_b" \
+   && grep -Fq -- '--shm-size=8g --ulimit memlock=-1 --ulimit stack=67108864 --device nvidia.com/gpu=all' <<< "$nvpt_agy_r" \
+   && grep -Fq -- '-p 8201:2222' <<< "$nvpt_agy_r" \
+   && grep -Fq -- '-p 7201:5901 -p 6381:6080 vnc-desktop-nvpt:lxqt-antigravity-2611' <<< "$nvpt_agy_r" \
+   && grep -Fq -- 'container/nvidia/Containerfile --target nvjax --build-arg BASE=nvcr.io/nvidia/jax:26.11-py3 --build-arg DISTRO=ubuntu' <<< "$nvjax_agy_p" \
+   && grep -Fq -- 'container/antigravity/Containerfile --target nvjax --build-arg BASE=localhost/vnc-desktop-nvjax:lxqt-2611' <<< "$nvjax_agy_b" \
+   && grep -Fq -- '--shm-size=8g --ulimit memlock=-1 --ulimit stack=67108864 --device nvidia.com/gpu=all' <<< "$nvjax_agy_r" \
+   && grep -Fq -- '-p 8202:2222' <<< "$nvjax_agy_r" \
+   && grep -Fq -- '-p 7202:5901 -p 6382:6080 vnc-desktop-nvjax:lxqt-antigravity-2611' <<< "$nvjax_agy_r"; then
+    pass "nvpt and nvjax build/run lxqt-antigravity (via lxqt-agy) on top of lxqt with GPU, 8g shm, ulimits, and SSH 8201/8202"
 else
-    pass "nvpt refuses targets other than lxqt"
+    fail "nvpt/nvjax lxqt-antigravity" "nvpt_b=$nvpt_agy_b | nvpt_r=$nvpt_agy_r | nvjax_b=$nvjax_agy_b | nvjax_r=$nvjax_agy_r"
+fi
+
+# nvjax plain lxqt ports + SSH (7650+N / 6830+N / 8650+N)
+out=$(run_env "VNC_PASSWORD=secret container=; source '$repo/env.rc'; d_dir='$tmp/nv'
+    d_distro=nvjax; d_select 3; d_gpu=1 d_ssh=1 d_run" 2>&1)
+nvjax_r=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvjax2611-lxqt-7653' || true)
+if grep -Fq -- '-p 8653:2222' <<< "$nvjax_r" \
+   && grep -Fq -- '-p 7653:5901 -p 6833:6080 vnc-desktop-nvjax:lxqt-2611' <<< "$nvjax_r"; then
+    pass "nvjax lxqt uses ports 7653/6833 and SSH 8653"
+else
+    fail "nvjax lxqt ports" "run=$nvjax_r"
+fi
+
+# Nested d_gpu=auto prints nested CPU-only note (not host systemctl hint)
+out=$(run_env "container=podman D_NAME=nvpt2611-lxqt-7604; source '$repo/env.rc'; d_distro=nvpt; d_select 1; _d_run_args" 2>&1)
+if grep -Fq -- 'nested instance: CPU only' <<< "$out" \
+   && ! grep -Fq -- 'systemctl' <<< "$out"; then
+    pass "nested d_gpu=auto prints nested CPU-only note without host systemctl hint"
+else
+    fail "nested d_gpu=auto message" "got: $out"
+fi
+
+if run_env "container=; source '$repo/env.rc'; d_dir='$tmp/nv'; d_distro=nvpt d_target=gnome d_build" >/dev/null 2>&1 \
+   || run_env "container=; source '$repo/env.rc'; d_dir='$tmp/nv'; d_distro=nvpt d_target=lxqt-oc d_build" >/dev/null 2>&1 \
+   || run_env "container=; source '$repo/env.rc'; d_dir='$tmp/nv'; d_distro=nvjax d_target=gnome d_build" >/dev/null 2>&1; then
+    fail "nvpt/nvjax targets" "expected nvpt gnome, nvpt lxqt-oc, and nvjax gnome to fail"
+else
+    pass "nvpt and nvjax refuse unsupported targets (gnome, lxqt-oc)"
 fi
 out=$(run_env "VNC_PASSWORD=secret container=; source '$repo/env.rc'; d_dir='$tmp/nv'
     d_nvidia_distros+=(nvfake); d_bases[nvfake]=nvcr.io/nvidia/fake:26.11-py3; d_versions[nvfake]=2611
     d_images[nvfake]=vnc-desktop-nvfake; d_dirs[nvfake]=nvidia; d_short_distros[nvfake]=nvfake2611
     d_aptcache_names[nvfake]=ubuntu
-    d_targets_nvfake=(lxqt); d_vnc_ports0[nvfake]=7650; d_novnc_ports0[nvfake]=6830
+    d_targets_nvfake=(lxqt); d_vnc_ports0[nvfake]=7700; d_novnc_ports0[nvfake]=6730
     d_distro=nvfake; d_select 2; _d_distro; echo \"stage \$_d_image:\$_d_tag \$_d_cf \$_d_stage \$_d_base \$_d_aptcache\"
     d_gpu=1 _d_run_args; echo \"args \${_d_run_args[*]}\"" 2>&1)
 # (the build itself needs a FROM nvidia AS nvfake stage, which d_build checks for)
 if grep -Fxq -- "stage vnc-desktop-nvfake:lxqt-2611 $repo/container/nvidia/Containerfile nvfake nvcr.io/nvidia/fake:26.11-py3 $tmp/nv/apt-cache-ubuntu/archives" <<< "$out" \
-   && grep -Fq -- 'nvfake2611-lxqt-7652' <<< "$out" \
+   && grep -Fq -- 'nvfake2611-lxqt-7702' <<< "$out" \
    && grep '^args ' <<< "$out" | grep -Fq -- '--shm-size=8g --ulimit memlock=-1 --ulimit stack=67108864 --device nvidia.com/gpu=all'; then
-    pass "a second NVIDIA distro needs only table entries (and its stage): image, Containerfile, ports, GPU"
+    pass "another NVIDIA distro needs only table entries (and its stage): image, Containerfile, ports, GPU"
 else
-    fail "second NVIDIA distro" "got: $out"
+    fail "third NVIDIA distro" "got: $out"
 fi
 
 echo "$fails failed"

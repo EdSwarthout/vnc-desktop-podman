@@ -35,23 +35,14 @@ When the base moves to 26.04: homes used with the 24.04 image have `cni` in
 `defaultNetworkBackend`, which podman 5 can't use. Check whether it switches to netavark
 by itself, or whether the file has to go (and `podman system reset` for old networks).
 
-## `vnc-pkg`: local package files on Fedora (probably root for the user)
+## nvidia: host `render` GID (e.g. 993) not added to container groups on podman 4.9
 
-`container/vnc-pkg` checks names with `^[a-zA-Z0-9][a-zA-Z0-9.+_-]*(:[a-z0-9]+)?$`, which
-allows dots, so `foo.rpm` gets through. dnf most likely treats an argument ending in
-`.rpm` as a local package file even without a `/`. sudo keeps the caller's working
-directory, and dnf doesn't check signatures on local packages by default
-(`localpkg_gpgcheck`). So `cd ~; vnc-pkg install evil.rpm` would install a package the
-user built, as root. Not confirmed yet: no Fedora image was available to test.
-
-- Check: in a throwaway Fedora instance, `cd ~ && touch x.rpm && vnc-pkg install x.rpm`.
-  An error about an invalid rpm file (not "No match for argument") confirms it.
-- Fix: reject names ending in `.rpm` or `.deb`, and `cd /` before running the package
-  manager. apt needs a `/` before it treats an argument as a file, so it is safe today,
-  but the same rule covers it.
-- While there: the pattern also allows a trailing `-` or `+`, and for apt
-  `install foo-` means *remove* foo. Reject both.
-- Add the bad names to the rejection list in `tests/test_env.sh`.
+With `NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS=no-additional-gids-for-device-nodes` (required
+so Ubuntu 24.04's older podman 4.9 CDI parser can resolve `nvidia.com/gpu=all`, e.g. on
+the DGX Spark), the host's `render` GID (e.g. 993) is not added to the container user's
+supplementary groups. `d_run_nvidia` in `container/nvidia/env.rc` still adds `render` to
+`/etc/group` unconditionally when GPU is enabled, which is harmless. Revisit once the host
+and NGC images move past podman 4.9.
 
 ## `vnc-pkg` and the "no root for the user" decision
 

@@ -104,11 +104,11 @@ RUN mkdir -p /etc/skel/.config/cd4a \
 # UV_UNMANAGED_INSTALL: just the binaries, no changes to shell profiles and no receipt
 # in the home; to update uv, rebuild (d_build_fresh). UV_NO_CACHE: nothing left in the
 # build-time home, which the volume hides anyway.
-RUN install -d -o "${USERID}" -g "$(id -gn "${USERID}")" /opt/uv /opt/venv
+RUN install -d -o "${USERID}" -g "$(id -gn "${USERID}")" /opt/uv /opt/uv/bin /opt/venv
 USER ${USERID}
 ENV VIRTUAL_ENV=/opt/venv \
-    PATH=/opt/venv/bin:/opt/uv/bin:${PATH}
-RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL=/opt/uv/bin sh \
+    PATH=/opt/venv/bin:${PATH}
+RUN { command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL=/opt/uv/bin sh; } \
     && UV_NO_CACHE=1 uv venv --python /usr/bin/python3 /opt/venv \
     && UV_NO_CACHE=1 uv pip install playwright \
     && python3 -c 'import playwright' \
