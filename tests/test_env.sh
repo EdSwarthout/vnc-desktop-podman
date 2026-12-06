@@ -191,6 +191,28 @@ else
     fail "d_dotenv" "out=$out | missing=$out_missing"
 fi
 
+# 4.3 d_info: works without a selected instance, lists $d_home by default or $d_home/$d_info_dir when set, never leaks VNC_PASSWORD
+mkdir -p "$tmp/info/u26-lxqt-6902/Projects/demo-proj"
+touch "$tmp/info/u26-lxqt-6902/plain-file"
+out_none=$(run_env "VNC_PASSWORD=topsecret container=; source '$repo/env.rc'; d_dir='$tmp/info'; d_info")
+out_new=$(run_env "VNC_PASSWORD=topsecret container=; source '$repo/env.rc'; d_dir='$tmp/info'; d_select 1 >/dev/null; d_ssh=1 d_info")
+out_default=$(run_env "VNC_PASSWORD=topsecret container=; source '$repo/env.rc'; d_dir='$tmp/info'; d_info 2")
+out_sub=$(run_env "VNC_PASSWORD=topsecret container=; source '$repo/env.rc'; d_dir='$tmp/info'; d_info_dir=Projects d_info 2")
+if grep -Fq -- 'instance: (none selected' <<< "$out_none" \
+   && grep -Fq -- 'distro:   ubuntu  target: lxqt  image: vnc-desktop-ubuntu:lxqt-2604' <<< "$out_none" \
+   && grep -Fq -- 'instance: u26-lxqt-6901 (N=1, not created)' <<< "$out_new" \
+   && grep -Fq -- 'ports:    VNC 6901  noVNC 6081  SSH 7901' <<< "$out_new" \
+   && grep -Fq -- '(new — does not exist yet)' <<< "$out_new" \
+   && grep -Fq -- "listing $tmp/info/u26-lxqt-6902)" <<< "$out_default" \
+   && grep -Fq -- 'plain-file' <<< "$out_default" \
+   && grep -Fq -- "listing $tmp/info/u26-lxqt-6902/Projects)" <<< "$out_sub" \
+   && grep -Fq -- 'demo-proj' <<< "$out_sub" \
+   && ! grep -Fq 'topsecret' <<< "$out_none$out_new$out_default$out_sub"; then
+    pass "d_info shows selection/paths/ports/home (d_info_dir optional) and never leaks VNC_PASSWORD"
+else
+    fail "d_info" "none=$out_none | new=$out_new | default=$out_default | sub=$out_sub"
+fi
+
 out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/cache'; d_distro=debian d_target=gnome d_build")
 if grep -Fq -- '--build-arg DISTRO=debian' <<< "$out" \
    && ! grep -Fq -- 'USER_FILES_GLOB' <<< "$out" \
@@ -494,12 +516,23 @@ else
     fail "d_screenshots port collision" "sentinel file was deleted!"
 fi
 
-# 6. d_exec handles -- end-of-options
+# 6. d_exec handles -- end-of-options and -u USER (skipping setpriv and session)
 out=$(run_env "container=; source '$repo/env.rc'; d_select 1; d_exec -d -- -foo bar")
 if grep -Fq -- '[podman exec -d u26-lxqt-6901 setpriv --inh-caps=-all --ambient-caps=-all -foo bar]' <<< "$out"; then
     pass "d_exec handles -- option terminator"
 else
     fail "d_exec --" "got: $out"
+fi
+
+out_u1=$(run_env "container=; source '$repo/env.rc'; d_select 1; d_exec -it -u root -s -- bash -c 'echo hi'")
+out_u2=$(run_env "container=; source '$repo/env.rc'; d_select 1; d_exec -u=0 id")
+if grep -Fq -- '[podman exec -it -u root u26-lxqt-6901 bash -c echo hi]' <<< "$out_u1" \
+   && ! grep -Fq 'setpriv' <<< "$out_u1$out_u2" \
+   && grep -Fq -- '[podman exec -u=0 u26-lxqt-6901 id]' <<< "$out_u2" \
+   && ! run_env "container=; source '$repo/env.rc'; d_select 1; d_exec -u" >/dev/null 2>&1; then
+    pass "d_exec -u USER/UID skips setpriv and -s and passes remaining args unchanged"
+else
+    fail "d_exec -u" "u1=$out_u1 | u2=$out_u2"
 fi
 
 # 7. chrome/env.rc: set -u safety, flags, connection overrides, and shell-safe quoting in d_chrome_mcp

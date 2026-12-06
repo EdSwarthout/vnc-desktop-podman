@@ -11,7 +11,7 @@ description: >-
 # Runtime Scripts and `env.rc` Reference
 
 ## 1. Top-level `env.rc` conventions
-- Top-level helpers: `d_0`, `d_pull`, `d_build`, `d_build_fresh`, `d_select`, `d_run_new`,
+- Top-level helpers: `d_0`, `d_pull`, `d_build`, `d_build_fresh`, `d_select`, `d_info`, `d_run_new`,
   `d_run`, `d_run_cmd`, `d_vnc`, `d_novnc`, `d_logs`, `d_commit`, `d_commit_watch`,
   `d_uncommit`, `d_exec`, `d_rdp`, `d_all`, `d_screenshots`, `d_test`, `d_rm`.
 - Build podman commands as bash arrays, `echo` then run; quote expansions; functions needing

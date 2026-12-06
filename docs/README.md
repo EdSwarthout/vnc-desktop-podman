@@ -43,7 +43,7 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `chrome/`       | Chrome automation: `env.rc` (`d_chrome`, `d_chrome_mcp`, `d_devtools`, sourced by the top-level `env.rc`), `search_screenshot.py`, [playwright.md](../chrome/playwright.md), and a [README](../chrome/README.md) of the options |
 | `tests/`        | `tests.sh` (nested podman checks), `screenshot.sh` (desktop screenshot), `lock.sh` (the screen can't be locked), `wayvnc_pointer.sh` / `rfb_pointer.py` (Wayland pointer updates), `shellcheck.sh` (ShellCheck lint), `doc_paths.sh` (doc path/link check), `test_env.sh` (`env.rc` unit tests) |
 | `docs/`         | This guide; [NVIDIA NGC getting started](NVIDIA-NGC-Getting-Started.md); [screenshots](Desktop-Screenshot-Examples.md) of each desktop; [article](Advantages-article.md) on the advantages |
-| `env.rc`        | Shell helpers (`d_0`, `d_pull`, `d_build`, `d_build_fresh`, `d_select`, `d_run_new`, `d_run`, `d_run_cmd`, `d_vnc`, `d_novnc`, `d_rdp`, `d_ssh`, `d_ssh_enroll`, `d_logs`, `d_exec`, `d_commit`, `d_commit_watch`, `d_uncommit`, `d_all`, `d_screenshots`, `d_test`, `d_rm`; see [Quick reference](#quick-reference)) |
+| `env.rc`        | Shell helpers (`d_0`, `d_pull`, `d_build`, `d_build_fresh`, `d_select`, `d_info`, `d_run_new`, `d_run`, `d_run_cmd`, `d_vnc`, `d_novnc`, `d_rdp`, `d_ssh`, `d_ssh_enroll`, `d_logs`, `d_exec`, `d_commit`, `d_commit_watch`, `d_uncommit`, `d_all`, `d_screenshots`, `d_test`, `d_rm`; see [Quick reference](#quick-reference)) |
 | `.containerignore` | Keeps `d_build`'s context (the repo root) to the files the Containerfiles copy |
 | `.env`          | Your VNC password and local settings (not in git)             |
 
@@ -911,6 +911,7 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_build_fresh [OPTS...]` | `d_build --pull=newer --no-cache` (refresh base image, packages, and Chrome) |
 | `d_build_user_files [SOURCE] [OPTS...]` | Overlay `/usr/local/share/user_files.tar` onto the current built or pulled image |
 | `d_select N` | Select instance number `N` (`1..49`) |
+| `d_info [N]` | Show current distro/target/image, paths, options, ports, status, and `$d_home` (or `$d_home/$d_info_dir`) listing |
 | `d_run_new` | Select the next unused instance number for `$d_distro`/`$d_target` |
 | `d_run` | Create/replace and start the selected instance (`--replace`, keeps home) |
 | `d_run_cmd [CMD...]` | Run `CMD` (default `bash`) interactively in a throwaway container on the selected home |
@@ -920,7 +921,7 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_ssh_enroll [KEY\|FILE]` | Authorize the key ssh would offer (`~/.ssh/config` `IdentityFile`, else `~/.ssh/id_*`; or `KEY`/`FILE`) in an instance; forget its old host key |
 | `d_ssh [ARGS...]` | `ssh` into the selected instance (`d_ssh=1 d_run`), port VNC + 1000 |
 | `d_logs` | Follow `podman logs -f` for the selected instance |
-| `d_exec [-s] [-d\|-i\|-t\|-it] CMD...` | Run `CMD` in the selected instance without ambient caps (`-s` loads session env) |
+| `d_exec [-s] [-d\|-i\|-t\|-it] [-u USER] CMD...` | Run `CMD` in the selected instance without ambient caps (`-s` loads session env; `-u USER` skips `setpriv`/`-s`) |
 | `d_commit [IMAGE[:TAG]]` | Commit the selected container (default: `$d_commit_image`, preferred by `d_run`) |
 | `d_commit_watch [IMAGE[:TAG]]` | Auto-commit whenever `vnc-pkg` writes `commit-requested` |
 | `d_uncommit` | Untag `$d_commit_image` so the next `d_run` uses the built image |
@@ -958,6 +959,7 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_gpu` | `auto` | NVIDIA distros (`nvpt`, `nvjax`, `nvcdl`) only: GPU via CDI (`auto`: when the host has a spec; `0`; `1`) |
 | `d_nvidia_shm_size` | `8g` | NVIDIA distros only: `/dev/shm` size |
 | `d_all_cmd` | `d_vnc` | Command `d_all` runs once each desktop is ready (empty for none) |
+| `d_info_dir` | *(unset)* | Optional subdir of `$d_home` for `d_info` to list when it exists (e.g. `Projects`) |
 | `d_shot_wait` | `30` | Extra settle seconds before screenshots in `d_screenshots` / `d_test` |
 | `d_test_dir` / `d_test_keep` | `/tmp/d_test` / *(unset)* | `d_test` log directory; set `d_test_keep=1` to keep test instances |
 | `d_description` | *(from `d_descs`)* | Override `org.opencontainers.image.description` label on `d_build` |
