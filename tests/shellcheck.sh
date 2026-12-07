@@ -12,6 +12,7 @@ bash_scripts=(
     container/sshd/sshd-start.sh
     container/user-files/env.rc
     container/nvidia/env.rc
+    container/grok/env.rc
     container/start.sh
     container/vnc-pkg
     container/vncserver-wrapper
@@ -34,6 +35,7 @@ bash_scripts=(
 sh_scripts=(
     container/opencode/setup-opencode.sh
     container/codex/setup-chatgpt.sh
+    container/grok/setup-cursor.sh
     container/sshd/sshd-setup
     container/sshd/session-env.sh
 )

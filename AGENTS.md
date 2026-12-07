@@ -20,7 +20,7 @@ and nested rootless podman, in three layers:
   `lxqt-opencode` (Ubuntu, Fedora), `lxqt-antigravity` (Ubuntu, Fedora, `nvpt`, `nvjax`,
   `nvcdl`), `gnome-opencode` (Ubuntu), `gnome-antigravity` (Ubuntu, `nvpt`, `nvjax`,
   `nvcdl`), `gnome-claude` (Ubuntu), `lxqt-codex` (Ubuntu, Fedora), `gnome-codex` (Ubuntu,
-  Debian); plus `devtools` (`container/chrome/` on Ubuntu's `gnome`).
+  Debian), `gnome-grok` (Ubuntu); plus `devtools` (`container/chrome/` on Ubuntu's `gnome`).
 
 Images are tagged `vnc-desktop-<distro>:<target>[-<version>]` (`2604`, `13`, `45`, or none
 for Arch). Build sources live under `container/` (build context is always the repo root,

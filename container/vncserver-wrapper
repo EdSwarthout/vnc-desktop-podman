@@ -82,7 +82,7 @@ _graceful_stop() {
             esac
             wait_wins+=("$w")
             case "${comm,,} ${cmdline,,}" in
-                *chrome*|*chromium*|*firefox*|*antigravity*|*claude*|*opencode*|*chatgpt*|*electron*|*/code\ *)
+                *chrome*|*chromium*|*firefox*|*antigravity*|*claude*|*opencode*|*chatgpt*|*cursor*|*electron*|*/code\ *)
                     if [[ $p =~ ^[0-9]+$ ]]; then
                         if [ -z "${seen_pid[$p]:-}" ]; then
                             seen_pid[$p]=1

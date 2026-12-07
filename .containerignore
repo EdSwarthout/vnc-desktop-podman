@@ -9,6 +9,7 @@
 !container/gnomewl/mock-logind.py
 !container/gnomewl/mock-session-manager.py
 !container/gnomewl/vnc-session
+!container/grok/setup-cursor.sh
 !container/hyprland/hyprland.lua
 !container/hyprland/labwc-rc.xml
 !container/hyprland/vnc-session

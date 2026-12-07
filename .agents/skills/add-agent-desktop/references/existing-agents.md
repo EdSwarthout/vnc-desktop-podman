@@ -23,3 +23,8 @@ Packaging notes for existing agent desktops under `container/<agent>/`:
   `ubuntu`/`debian` `.deb` and `fedora` `.rpm` stages for OpenAI's ChatGPT desktop app with
   Codex (preview); shared `setup-chatgpt.sh` wraps Electron for rootless use. `install_codex`
   in `cli-installers/` installs the standalone Codex CLI.
+- **`grok`** (`gnome-grok`; Ubuntu on `gnome`, self-contained `container/grok/env.rc`):
+  Cursor editor `.deb` (`linux-x64-deb` / `linux-arm64-deb` via `api2.cursor.sh`, wrapped by
+  `setup-cursor.sh` with `--no-sandbox --password-store=basic`) plus Python `xai-sdk` in
+  user-owned `/opt/venv` via `uv`. `install_grok` in `cli-installers/` runs
+  `https://grok.com/product/build/install.sh` (unified `agent-host` + `cursor-agent` link).

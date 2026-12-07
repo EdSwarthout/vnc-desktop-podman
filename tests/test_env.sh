@@ -920,5 +920,42 @@ else
     fail "fourth NVIDIA distro" "got: $out"
 fi
 
+# 15. Grok agent desktop (container/grok/env.rc): naming, ports, SSH, d_build, and re-source idempotency
+out_long=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/h'; d_target=gnome-grok d_select 1")
+out_short=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/h'; d_target=gnome-grk d_select 1")
+if [[ $out_long == "u26-gnome-grk-7551 $tmp/h/u26-gnome-grk-7551 ports 7551 6681" ]] && [[ $out_short == "$out_long" ]]; then
+    pass "d_select gnome-grok and gnome-grk match (u26-gnome-grk-7551, ports 7551 6681)"
+else
+    fail "d_select gnome-grok" "long=$out_long | short=$out_short"
+fi
+
+out=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/cache'; d_target=gnome-grk d_build")
+gnome_line=$(grep -F '[podman build ' <<< "$out" | grep -F -- '-t vnc-desktop-ubuntu:gnome-2604' || true)
+grok_line=$(grep -F '[podman build ' <<< "$out" | grep -F -- '-t vnc-desktop-ubuntu:gnome-grok-2604' || true)
+if [ -n "$gnome_line" ] \
+   && grep -Fq -- 'container/grok/Containerfile' <<< "$grok_line" \
+   && grep -Fq -- '--target ubuntu' <<< "$grok_line" \
+   && grep -Fq -- 'BASE=localhost/vnc-desktop-ubuntu:gnome-2604' <<< "$grok_line" \
+   && grep -Fq 'Cursor editor' <<< "$grok_line"; then
+    pass "d_build gnome-grk builds gnome first and uses grok/Containerfile stage ubuntu on gnome"
+else
+    fail "d_build gnome-grk" "gnome=$gnome_line | grok=$grok_line"
+fi
+
+mkdir -p "$tmp/rdp/u26-gnome-grk-7551/.config/tigervnc"
+echo x > "$tmp/rdp/u26-gnome-grk-7551/.config/tigervnc/passwd"
+out=$(run_env "container=; source '$repo/env.rc'; source '$repo/env.rc'
+    printf 'agents=%d targets=%d\n' \
+        \"\$(printf '%s\n' \"\${d_agents[@]}\" | grep -cx grok)\" \
+        \"\$(printf '%s\n' \"\${d_targets_ubuntu[@]}\" | grep -cx gnome-grok)\"
+    d_dir='$tmp/rdp'; d_select 1 >/dev/null; d_ssh=1 d_target=gnome-grok d_run" 2>/dev/null)
+if grep -Fxq 'agents=1 targets=1' <<< "$out" \
+   && grep -F '[podman run ' <<< "$out" | grep -Fq -- '-p 8551:2222' \
+   && grep -F '[podman run ' <<< "$out" | grep -Fq -- '-p 7551:5901 -p 6681:6080 vnc-desktop-ubuntu:gnome-grok-2604'; then
+    pass "re-sourcing env.rc twice keeps grok idempotent and d_run publishes 7551/6681/SSH 8551"
+else
+    fail "grok re-source / d_run" "got: $out"
+fi
+
 echo "$fails failed"
 [ "$fails" -eq 0 ]

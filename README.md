@@ -51,6 +51,7 @@ Ready-made images add an AI agent's desktop app to a desktop:
 - **Google Antigravity** App and Python SDK
 - **ChatGPT desktop with Codex** (preview)
 - **Claude desktop app** (beta)
+- **Grok (`gnome-grok`)**: Cursor editor and xAI Python SDK (`xai-sdk`)
 
 Multi-arch builds of the Ubuntu GNOME agent desktops and the NVIDIA NGC (`nvpt`, `nvjax`,
 `nvcdl`) `gnome-antigravity` images are published to GHCR (`d_pull`). Every

@@ -22,13 +22,14 @@ description: >-
 - Sourced extensions at the end of `env.rc` (in order): `chrome/env.rc` (`d_chrome`,
   `d_chrome_mcp`, `d_devtools`), `container/sshd/env.rc` (`d_ssh`, `d_ssh_enroll`, plus
   `d_run` wrapper), `container/user-files/env.rc` (`d_build_user_files`, `d_user_files=1|PATH`,
-  plus `d_pull` and top-level `d_build` wrappers).
+  plus `d_pull` and top-level `d_build` wrappers), `container/nvidia/env.rc`, and
+  `container/grok/env.rc` (`gnome-grok` / `gnome-grk`).
 - Keep `bash tests/shellcheck.sh` (0 warnings), `bash tests/test_env.sh`, and
   `bash tests/doc_paths.sh` passing.
 
 ## 2. Port & instance naming scheme (N = 1..49)
 - Instance name: `<short_distro>-<short_target>-<VNC port>`
-  (`u26`, `d13`, `f45`, `arch`; agents abbreviated `agy`/`oc`/`cl`/`cx`, e.g.
+  (`u26`, `d13`, `f45`, `arch`; agents abbreviated `agy`/`oc`/`cl`/`cx`/`grk`, e.g.
   `u26-lxqt-6901`, `u26-gnome-agy-7201`).
 - Nested (`$container` set): prefixes the parent port chain from `$D_NAME` (e.g.
   `7201-u26-gnome-cl-7401`), switches `d_dir=/home/$d_user/Containers`, mounts
@@ -49,6 +50,7 @@ description: >-
   | `fedora` | 7350 | 6530 |
   | `claude` | 7400 | 6580 |
   | `codex` | 7500 | 6630 |
+  | `grok` | 7550 | 6680 |
   | `nvpt` | 7600 | 6780 |
   | `nvjax` | 7650 | 6830 |
   | `nvcdl` | 7700 | 6730 |

@@ -28,7 +28,7 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `container/`    | What the images are built from (you normally don't touch it): |
 | `container/deb/`, `fedora/`, `archlinux/` | `Containerfile` with the distro's stages `base` → `vnc` → `browser` (`deb/` is shared by Ubuntu and Debian; see [Images](#images)) |
 | `container/xfce/`, `lxqt/`, `gnome/`, `kde/`, `mate/`, `cinnamon/`, `openbox/`, `labwc/`, `gnomewl/`, `hyprland/` | Desktops: a `Containerfile` with one stage per distro that has the desktop, built on that distro's `browser` (`labwc/`, `gnomewl/`, and `hyprland/` also have their session scripts, configs, or hooks) |
-| `container/opencode/`, `antigravity/`, `claude/`, `codex/` | [Agent desktops](#agent-desktops): a `Containerfile` with one stage per distro, built on a desktop, and a README |
+| `container/opencode/`, `antigravity/`, `claude/`, `codex/`, `grok/` | [Agent desktops](#agent-desktops): a `Containerfile` with one stage per distro, built on a desktop, and a README |
 | `container/chrome/` | `devtools`: a `Containerfile` and `install_chrome_devtools`, Ubuntu's `gnome` + Chrome Canary and browser tools |
 | `container/cli-installers/` | `install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`, in every `browser` stage (see [CLI installers](#cli-installers)) |
 | `container/start.sh` | Container entrypoint (all images): first-boot setup, starts the VNC session if the stage has one |
@@ -304,6 +304,7 @@ run beside the distro's plain desktops. Every image also has the
 | `lxqt-antigravity`, `gnome-antigravity` | Google Antigravity App and its Python SDK (`install_agy` for the `agy` CLI) | LXQt (ubuntu, fedora), GNOME Flashback (ubuntu) | 7200+N / 6380+N | [container/antigravity](../container/antigravity/README.md) |
 | `gnome-claude` | the Claude desktop app (`claude-desktop`, beta) | GNOME Flashback (ubuntu) | 7400+N / 6580+N | [container/claude](../container/claude/README.md) |
 | `lxqt-codex`, `gnome-codex` | ChatGPT desktop app with Codex (preview) | LXQt (ubuntu, fedora), GNOME (ubuntu, debian) | 7500+N / 6630+N | [container/codex](../container/codex/README.md) |
+| `gnome-grok` | Cursor editor and xAI Python SDK (`xai-sdk`) (`install_grok` for the Grok Build CLI) | GNOME Flashback (ubuntu) | 7550+N / 6680+N | [container/grok](../container/grok/README.md) |
 
 ```bash
 d_target=lxqt-opencode d_build                  # builds vnc-desktop-ubuntu:lxqt-2604 first (lxqt-oc also works)
@@ -313,8 +314,8 @@ d_target=gnome-oc d_run                         # on Ubuntu's GNOME Flashback in
 d_target=lxqt-cx d_run                          # ChatGPT desktop with Codex
 ```
 
-`d_target` accepts either the full agent name (`opencode`, `antigravity`, `claude`, `codex`) or
-its short form (`oc`, `agy`, `cl`, `cx`), e.g. `gnome-agy` or `gnome-cl`. Image tags always use
+`d_target` accepts either the full agent name (`opencode`, `antigravity`, `claude`, `codex`, `grok`) or
+its short form (`oc`, `agy`, `cl`, `cx`, `grk`), e.g. `gnome-agy` or `gnome-cl`. Image tags always use
 the full name (`vnc-desktop-ubuntu:gnome-antigravity-2604`), while instance names use the
 short form (`u26-gnome-agy-7201`). Any `<desktop>-<agent>` pair whose desktop exists for
 `$d_distro` and whose agent `Containerfile` has a `<distro>` stage using `FROM ${BASE}`
@@ -506,15 +507,15 @@ the home, where the tool persists across rebuilds and updates itself.
 | `install_agy` | the [Antigravity](https://antigravity.google) CLI, `~/.local/bin/agy` | `agy` |
 | `install_opencode` | [OpenCode](https://opencode.ai)'s own build, `~/.opencode/bin` (first on PATH via `~/.bashrc`) | `opencode` |
 | `install_codex` | [OpenAI Codex CLI](https://github.com/openai/codex), `~/.local/bin/codex` | `codex` |
-| `install_grok` | xAI's [Grok Build](https://x.ai/cli) CLI, `~/.grok/bin` (first on PATH via `~/.bashrc`) | `grok`; `grok update` |
+| `install_grok` | xAI's [Grok Build](https://grok.com/product/build/install.sh) unified CLI (`agent-host`, `grok`, `agent`, `gork`, `cursor-agent` in `~/.local/bin`) | `grok`; `grok update` |
 | `install_t3code` | [T3 Code](https://t3.codes), a web GUI for coding agents: a release in `~/.t3/runtime/versions/<v>` (~500 MB) and `~/.local/bin/t3` | `t3`; `t3 update` |
 
 A new home's `~/.bashrc` puts `~/.local/bin` on PATH when it exists, so these work
 in the next shell. Notes:
 - `install_grok X.Y.Z` installs that version; `GROK_CHANNEL=alpha install_grok` the
-  alpha channel. xAI's installer also links the binary as `agent`; `install_grok`
-  removes those links (`grok update` adds `~/.grok/bin/agent` again). On first
-  launch `grok` opens Chrome to sign in (`grok login --device-auth` without one).
+  alpha channel. It runs `https://grok.com/product/build/install.sh` (which also links
+  `~/.local/bin/cursor-agent` for Cursor's `cursor agent` shim). On first launch `grok`
+  opens Chrome to sign in (`grok login --device-auth` without one).
 - `T3CODE_VERSION=X.Y.Z` or `T3CODE_CHANNEL=nightly` for `install_t3code`. `t3`
   serves the GUI on `http://127.0.0.1:3773` (inside the instance) and prints a
   pairing URL: it opens no browser here, so open that URL in Chrome in the
@@ -530,7 +531,7 @@ same agent on two distros shares its ports. Nested instances, run inside an
 instance, are named differently; see item 4 of "Inside the container".
 
 An instance is named `<short_distro>-<short_target>-<VNC port>` (`u26`, `d13`, `f45`,
-`arch`, `nvpt2611`, `nvjax2611`, `nvcdl2611`, with agents abbreviated `oc`/`agy`/`cl`/`cx`). Its container, hostname and home
+`arch`, `nvpt2611`, `nvjax2611`, `nvcdl2611`, with agents abbreviated `oc`/`agy`/`cl`/`cx`/`grk`). Its container, hostname and home
 (under `$d_dir`) all have that name.
 
 | Distro / target | Instance N, e.g. | VNC port (host) | noVNC port (host) |
@@ -547,6 +548,7 @@ An instance is named `<short_distro>-<short_target>-<VNC port>` (`u26`, `d13`, `
 | `*-antigravity` / `*-agy` | `f45-lxqt-agy-<7200+N>` | 7200+N | 6380+N |
 | `*-claude` / `*-cl`      | `u26-gnome-cl-<7400+N>` | 7400+N | 6580+N |
 | `*-codex` / `*-cx`      | `u26-lxqt-cx-<7500+N>` | 7500+N | 6630+N |
+| `*-grok` / `*-grk`      | `u26-gnome-grk-<7550+N>` | 7550+N | 6680+N |
 
 `gnomewl` also has RDP on 7450+N, published only with `d_rdp=1` ([Wayland desktops](#wayland-desktops)).
 

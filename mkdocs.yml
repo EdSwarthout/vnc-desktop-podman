@@ -65,6 +65,7 @@ nav:
       - Google Antigravity: container/antigravity/README.md
       - Claude Desktop: container/claude/README.md
       - Codex (ChatGPT): container/codex/README.md
+      - Grok (Cursor): container/grok/README.md
   - Chrome Automation:
       - Overview: chrome/README.md
       - Playwright Guide: chrome/playwright.md

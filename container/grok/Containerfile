@@ -1,0 +1,60 @@
+ARG BASE=localhost/vnc-desktop-ubuntu:gnome-2604
+
+# Grok agent desktop (agent desktop "grok", d_target=<desktop>-grok, e.g. gnome-grok /
+# gnome-grk), on Ubuntu's desktop stage (Chrome, the CLI installers incl. install_grok,
+# TigerVNC/noVNC, nested podman): Cursor editor and the xAI Python SDK (xai-sdk) in /opt/venv.
+# One stage per distro that has it; d_build picks the stage named like d_distro, with
+# BASE=localhost/vnc-desktop-<distro>:<desktop>[-<version>], and tags the image
+# vnc-desktop-<distro>:<desktop>-grok[-<version>]. The build context is the repo root.
+#   ubuntu - Cursor (.deb, amd64/arm64) and xai-sdk in an isolated /opt/venv
+# See README.md here.
+
+# ---------------------------------------------------------------------------------------
+# Stage "ubuntu"
+FROM ${BASE} AS ubuntu
+USER root
+
+# d_build passes these to every Containerfile. The user itself comes with the base image
+# (as does ENV USERID), so they're unused here.
+ARG USERID
+ARG USER_UID
+ARG USER_GID
+
+# Cursor editor: official .deb from Cursor's golden download endpoint (amd64 -> x64,
+# arm64 -> arm64). CURSOR_DEB overrides the URL. Its own updater cannot write /usr
+# without root: rebuild (d_build_fresh) to update.
+ARG CURSOR_DEB=
+RUN set -e; \
+    url="$CURSOR_DEB"; \
+    if [ -z "$url" ]; then \
+        case "$(dpkg --print-architecture)" in \
+            amd64) arch=x64 ;; \
+            arm64) arch=arm64 ;; \
+            *) echo "Cursor: no .deb for $(dpkg --print-architecture)" >&2; exit 1 ;; \
+        esac; \
+        url="https://api2.cursor.sh/updates/download/golden/linux-${arch}-deb/cursor/latest"; \
+    fi; \
+    echo "Cursor: $url"; \
+    curl -fsSLo /tmp/cursor.deb "$url"; \
+    apt-get update && apt-get install -y --no-install-recommends /tmp/cursor.deb; \
+    rm -f /tmp/cursor.deb; \
+    { mountpoint -q /var/cache/apt-ubuntu || apt-get clean; }; \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+
+COPY --chmod=755 container/grok/setup-cursor.sh /tmp/setup-cursor.sh
+RUN /tmp/setup-cursor.sh && rm /tmp/setup-cursor.sh
+
+# xAI Python SDK (xai-sdk from PyPI): reuses /opt/uv/bin/uv seeded in base and installs
+# into a user-owned /opt/venv outside the home volume so the bind mount doesn't hide it.
+# XAI_SDK_VERSION pins a version (empty: the newest).
+ARG XAI_SDK_VERSION=
+RUN install -d -o "${USERID}" -g "$(id -gn "${USERID}")" /opt/uv /opt/uv/bin /opt/venv
+USER ${USERID}
+ENV VIRTUAL_ENV=/opt/venv \
+    PATH=/opt/venv/bin:${PATH}
+RUN { command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL=/opt/uv/bin sh; } \
+    && UV_NO_CACHE=1 uv venv --python /usr/bin/python3 /opt/venv \
+    && UV_NO_CACHE=1 uv pip install \
+        "xai-sdk${XAI_SDK_VERSION:+==${XAI_SDK_VERSION}}" \
+    && python3 -c 'import xai_sdk; print("xai_sdk", xai_sdk.__version__)' \
+    && rm -rf ~/.cache ~/.config/uv ~/.local/share/uv
