@@ -60,7 +60,10 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
     under `~/.config`, not a keyring (LXQt has no keyring daemon, and the container user
     has no password to unlock one on GNOME either).
 
-  Sign-in opens Google Chrome in the instance.
+  Sign-in opens Google Chrome in the instance. On `gnome-antigravity`, Chrome's first launch
+  in a new home shows GNOME's **"Choose password for new keyring"** prompt: set a password
+  to encrypt Chrome's saved passwords and cookies on disk, or leave it blank to avoid
+  unlock prompts (see [Inside the container](../../docs/README.md#inside-the-container)).
 - **`install_agy`**: installs the Antigravity CLI with Google's installer
   (`https://antigravity.google/cli/install.sh`) into `~/.local/bin/agy`, on the home
   volume, where it updates itself, like `install_claude`. Run it once per home, as

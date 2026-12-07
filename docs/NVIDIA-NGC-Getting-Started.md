@@ -346,7 +346,10 @@ included.)
      (e.g., TensorBoard/matplotlib PNGs) straight into the chat canvas for visual debugging.
    - Sign-in opens the container's Google Chrome and stores credentials under `~/.config`
      via `--password-store=basic`, so your login persists across container restarts and
-     image updates.
+     image updates. On `gnome-antigravity`, Chrome's first launch in a new home shows
+     GNOME's **"Choose password for new keyring"** prompt (set a password to encrypt
+     Chrome's saved passwords and cookies, or leave it blank to skip unlock prompts; see
+     [Inside the container](README.md#inside-the-container)).
 
 2. **Antigravity CLI (`agy`) — terminal workflow**
    - Install once per home directory (lives in `~/.local/bin/agy`, persists across

@@ -727,6 +727,26 @@ new one and `d_run` again. To go back to the self-signed certificate, unset
    (needed in the container), which is why Chrome shows an "unsupported
    command-line flag" bar.
 
+   **First-launch keyring prompt (GNOME desktops):** on `gnome` and `gnome-*`
+   images (except `gnome-claude` and `gnomewl`, which pre-seed a passwordless
+   keyring), Chrome's first launch in a new home pops up **"Choose password for
+   new keyring"**.
+   - **Set a password** to encrypt Chrome's saved passwords, cookies, and
+     autofill data on disk (`gnome-keyring` stores Chrome's encryption key in
+     an encrypted `~/.local/share/keyrings/Default_keyring.keyring`). Because
+     the container has no PAM login, you will be prompted to unlock the keyring
+     once per container session after a restart.
+   - **Leave it blank and click Continue** (confirming unencrypted storage) to
+     avoid future unlock prompts; Chrome's key is then stored in plaintext in
+     `~/.local/share/keyrings/`, protected only by the home directory's host
+     permissions.
+   - **Click Cancel** to skip creating a keyring (Chrome falls back to
+     unencrypted basic storage and prompts again next launch).
+   - Use **Passwords and Keys** (`seahorse`) on GNOME desktops to inspect,
+     change the password of, or delete the keyring later. Desktops without
+     `gnome-keyring` (LXQt, XFCE, Openbox, `labwc`) do not prompt and use
+     Chrome's basic storage.
+
 4. **Containers inside an instance** (every stage): rootless `podman run`,
    `podman build` etc. work inside the instance. This is a separate podman, not
    the host's: its images and containers live in `~/.local/share/containers`
