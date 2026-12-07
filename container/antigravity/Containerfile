@@ -117,7 +117,7 @@ RUN { command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | e
     && python3 -c 'import sys; from google.antigravity import Agent, LocalAgentConfig; assert any("dist-packages" in p for p in sys.path), sys.path' \
     && if grep -iq '^torch==' /etc/pip/constraint.txt 2>/dev/null; then python3 -c 'import torch; print("torch", torch.__version__)'; fi \
     && if grep -iq '^jax==' /etc/pip/constraint.txt 2>/dev/null; then python3 -c 'import jax; print("jax", jax.__version__)'; fi \
-    && if [ "${NVIDIA_PRODUCT_NAME:-}" = CUDA ]; then python3 -c 'import cudnn, cupy; print("cudnn", cudnn.__version__, "cupy", cupy.__version__)'; fi \
+    && if [ "${NVIDIA_PRODUCT_NAME:-}" = CUDA ]; then python3 -c 'import pathlib, cudnn, cupy; v = cudnn.backend_version(); assert v, "cuDNN backend did not load"; libs = sorted({ln.split()[-1] for ln in pathlib.Path("/proc/self/maps").read_text().splitlines() if "libcudnn" in ln}); assert libs, "libcudnn was not mapped"; print("cudnn", cudnn.__version__, "backend", v, "lib", libs[0], "cupy", cupy.__version__)'; fi \
     && rm -rf ~/.cache ~/.config/uv ~/.local/share/uv
 
 # ---------------------------------------------------------------------------------------

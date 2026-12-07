@@ -48,6 +48,32 @@ case $distro in
     nvpt|nvjax) check "/etc/pip/constraint.txt pins NGC stack (PIP_CONSTRAINT + UV_CONSTRAINT)" pins_ok ;;
 esac
 
+# Importing nvidia-cudnn-frontend succeeds even when libcudnn never loads. Require a
+# non-zero backend version and a mapped libcudnn (no GPU needed; cudnnCreate is not).
+nvcdl_stack_ok() {
+    nvcc --version && python3 - <<'PY'
+import pathlib
+import cudnn
+import cupy
+import jupyterlab
+import jupytext
+version = cudnn.backend_version()
+if not version:
+    raise SystemExit("cuDNN frontend imported but backend_version() is 0")
+libs = sorted({
+    line.split()[-1]
+    for line in pathlib.Path("/proc/self/maps").read_text().splitlines()
+    if "libcudnn" in line
+})
+if not libs:
+    raise SystemExit("cuDNN frontend imported but libcudnn is not mapped")
+print(
+    "cudnn", cudnn.__version__, "backend", version, "lib", libs[0],
+    "cupy", cupy.__version__, "jupyterlab", jupyterlab.__version__,
+)
+PY
+}
+
 # 4. Framework + JupyterLab imports (CPU-safe, works nested and on host)
 case $distro in
     nvpt)
@@ -59,8 +85,7 @@ case $distro in
             python3 -c 'import jax, jaxlib, jupyterlab, jupytext, pytest, matplotlib; print("jax", jax.__version__, "jaxlib", jaxlib.__version__, "jupyterlab", jupyterlab.__version__)'
         ;;
     nvcdl)
-        check "nvcdl nvcc and Python imports (cudnn, cupy, jupyterlab, jupytext)" \
-            sh -c 'nvcc --version && python3 -c "import cudnn, cupy, jupyterlab, jupytext; print(\"cudnn\", cudnn.__version__, \"cupy\", cupy.__version__, \"jupyterlab\", jupyterlab.__version__)"'
+        check "nvcdl nvcc, cuDNN backend loaded, CuPy, JupyterLab" nvcdl_stack_ok
         ;;
 esac
 
@@ -97,13 +122,17 @@ print("JAX GPU ok:", gpus)
 '
             ;;
         nvcdl)
-            check "CuPy and cuDNN frontend work on GPU" python3 -c '
+            check "CuPy and cuDNN handle work on GPU" python3 -c '
 import cudnn, cupy as cp
+ver = cudnn.backend_version()
+assert ver, "cuDNN backend did not load"
+handle = cudnn.create_handle()
+cudnn.destroy_handle(handle)
 assert cp.cuda.runtime.getDeviceCount() >= 1
 x = cp.arange(1024, dtype=cp.float32)
 val = float((x * 2.0 + 1.0).sum())
 assert val > 0
-print("CuPy/cuDNN GPU ok:", cp.cuda.runtime.getDeviceProperties(0)["name"].decode(), "cudnn", cudnn.backend_version())
+print("CuPy/cuDNN GPU ok:", cp.cuda.runtime.getDeviceProperties(0)["name"].decode(), "cudnn", ver)
 '
             ;;
     esac

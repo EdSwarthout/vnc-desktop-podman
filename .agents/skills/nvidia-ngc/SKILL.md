@@ -105,6 +105,13 @@ The apt cache stays `ubuntu`'s, also when NGC moves to a newer Ubuntu.
   `A && B || C` (SC2015; use one `[[ … && … ]]` or an `if`); 0.9's SC2317 is newer
   versions' SC2329; a directive covers only the next command.
 
+## cuDNN on nvcdl
+`import cudnn` only loads the `nvidia-cudnn-frontend` wheel. NGC's cuda-dl-base image
+already ships `libcudnn`; do not pip-install `nvidia-cudnn-cu12` or `nvidia-cudnn-cu13`
+over it. Build, release smoke, and `tests/nvidia.sh` require `cudnn.backend_version()`
+to be non-zero and `libcudnn` to appear in `/proc/self/maps`. `cudnn.create_handle()`
+runs only when `/dev/nvidiactl` is present (a GPU-less image build must not call it).
+
 ## GPU (CDI)
 - `d_gpu`: `auto` adds `--device nvidia.com/gpu=all` when a spec in `/etc/cdi` or
   `/var/run/cdi` names it; `0`, `1`. `d_run_cmd` gets it too.

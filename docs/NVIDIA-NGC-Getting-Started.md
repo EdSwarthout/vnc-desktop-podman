@@ -244,7 +244,7 @@ python3 -c 'import torch, torchaudio, transformers; print(torch.__version__, "CU
 python3 -c 'import jax; print(jax.__version__, jax.devices())'
 
 # nvcdl (CUDA-DL)
-nvcc --version && python3 -c 'import cudnn, cupy as cp; print("CuPy:", cp.__version__, "GPUs:", cp.cuda.runtime.getDeviceCount(), "cuDNN:", cudnn.backend_version())'
+nvcc --version && python3 -c 'import cudnn, cupy as cp; v = cudnn.backend_version(); h = cudnn.create_handle(); cudnn.destroy_handle(h); print("CuPy:", cp.__version__, "GPUs:", cp.cuda.runtime.getDeviceCount(), "cuDNN:", v)'
 ```
 
 From the host, you can also run the automated NGC test suite (`tests/nvidia.sh` plus VNC,

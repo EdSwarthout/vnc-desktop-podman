@@ -421,6 +421,6 @@ RUN python3 -m pip install --no-cache-dir --ignore-installed \
         pydot \
     && jupyter labextension disable "@jupyterlab/apputils-extension:announcements" \
     && nvcc --version \
-    && python3 -c 'import cudnn, cupy, jupyterlab, jupytext; print("cudnn", cudnn.__version__, "cupy", cupy.__version__, "jupyterlab", jupyterlab.__version__)'
+    && python3 -c 'import pathlib, cudnn, cupy, jupyterlab, jupytext; v = cudnn.backend_version(); assert v, "cuDNN backend did not load"; libs = sorted({ln.split()[-1] for ln in pathlib.Path("/proc/self/maps").read_text().splitlines() if "libcudnn" in ln}); assert libs, "libcudnn was not mapped"; print("cudnn", cudnn.__version__, "backend", v, "lib", libs[0], "cupy", cupy.__version__, "jupyterlab", jupyterlab.__version__)'
 
 USER ${USERID}

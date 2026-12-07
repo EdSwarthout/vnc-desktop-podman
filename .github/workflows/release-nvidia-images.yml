@@ -336,7 +336,7 @@ jobs:
                   python3 -c "import jax, jupyterlab, jupytext, google.antigravity; print(\"nvjax ok:\", jax.__version__)"
                   ;;
                 nvcdl)
-                  python3 -c "import cudnn, cupy, jupyterlab, jupytext, google.antigravity; print(\"nvcdl ok:\", cudnn.__version__, cupy.__version__)"
+                  python3 -c "import pathlib, cudnn, cupy, jupyterlab, jupytext, google.antigravity; v = cudnn.backend_version(); assert v, \"cuDNN backend did not load\"; libs = sorted({ln.split()[-1] for ln in pathlib.Path(\"/proc/self/maps\").read_text().splitlines() if \"libcudnn\" in ln}); assert libs, \"libcudnn was not mapped\"; print(\"nvcdl ok:\", cudnn.__version__, v, libs[0], cupy.__version__)"
                   ;;
                 *)
                   echo "Unexpected distro: $EXPECT_DISTRO" >&2
