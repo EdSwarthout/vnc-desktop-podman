@@ -1,6 +1,6 @@
 # X11 GNOME Desktop Session Save & Relaunch Plan
 
-> **Status:** Postponed (design & implementation plan; not yet implemented).
+> **Status:** Layer A (graceful X11 shutdown in `container/vncserver-wrapper`) is implemented; Layers B–D (autostart, session snapshot/relaunch, host `env.rc` helpers) are postponed.
 
 ## Goal Description
 
@@ -128,3 +128,20 @@ Sourced at the end of top-level [`env.rc`](../../env.rc) (following the `self-co
 3. Run `d_stop`, verify `d_session_show` lists Chrome, the two terminals with their CWDs, and the GUI app, and check `podman logs` to confirm graceful close before `Xtigervnc` exited.
 4. Start the container again (`podman start "$d_name"` and `d_run`), verify Chrome relaunches without the crash-restore infobar, both `gnome-terminal` windows reopen in their saved directories, no duplicate `gnome-panel`/`metacity` processes are started, and `d_exec -s` still finds the session process cleanly.
 5. Verify `d_session_restore=0 d_run` and `d_session_clear` both boot a clean desktop, and verify an executable `~/.config/vnc-desktop/autostart` runs on startup.
+
+---
+
+## App Notes
+
+### Terminal Emacs (`emacs -nw`) Behavior on Shutdown
+
+1. **Terminal window close (`WM_DELETE_WINDOW`)**:
+   - **`xterm` / `qterminal` / `xfce4-terminal`**: closes the window and its PTY immediately, so the kernel sends **`SIGHUP`** to `emacs -nw` during the `VNC_STOP_GRACE` window.
+   - **`gnome-terminal`**: by default prompts *"There is still a process running in this terminal. Close?"* on `WM_DELETE_WINDOW`, so it waits out the 5s `VNC_STOP_GRACE`; then when `xstartup` / `Xtigervnc` exits (still well before `podman stop`'s 10s `SIGKILL`), the terminal exits and sends **`SIGHUP`** to `emacs -nw`.
+2. **How `emacs -nw` handles `SIGHUP` / `SIGTERM`**:
+   - **Unsaved edits are auto-saved**: Emacs catches `SIGHUP`/`SIGTERM`, immediately flushes auto-save files (`#filename#`) for all modified buffers, cleans up `.#filename` lock files, and exits cleanly. On restart, `M-x recover-this-file` (or `M-x recover-session`) recovers edits right up to the stop.
+   - **Real files aren't overwritten** (standard Emacs safety behavior).
+   - **`kill-emacs-hook` does not run** on `SIGHUP`/`SIGTERM`, so hooks like `savehist`/`recentf`/`desktop-save` only flush on `C-x C-c` or periodic timers.
+3. **Recommended setup for `emacs -nw`**:
+   - In `~/.emacs.d/init.el`, enable `(desktop-save-mode 1)` so open buffers and point positions are periodically auto-saved (default `desktop-auto-save-timeout` is 30s) alongside `#filename#` auto-save recovery.
+   - Running `emacs --daemon` + `emacsclient -t` keeps the daemon independent of the terminal window; it receives `SIGTERM` on container stop and flushes auto-save files cleanly.

@@ -82,8 +82,11 @@ description: >-
 - **Session indirection**: `~/.config/tigervnc/xstartup` only runs `/usr/local/bin/vnc-session`
   under `dbus-launch`, so homes work across images. Shared `container/vncserver-wrapper`
   (`/usr/local/bin/vncserver` in every `vnc` stage) runs foreground `Xtigervnc`/`Xvnc` +
-  `xstartup`, sets `XDG_SESSION_TYPE=x11`, and exits when either ends. `_d_session_sh` finds
-  the session as its non-X-server child.
+  `xstartup`, sets `XDG_SESSION_TYPE=x11`, and exits when either ends. On `SIGTERM`/`SIGINT`
+  (`podman stop`), it keeps the X server up while closing user windows (`SIGTERM` to
+  browser/Electron PIDs, `xdotool windowclose` to other non-shell windows, up to
+  `VNC_STOP_GRACE` seconds, default `5`) before stopping the session and X server.
+  `_d_session_sh` finds the session as its non-X-server child.
 
 ## 4. `vnc-pkg` and `d_commit` / `d_commit_watch`
 - `/usr/local/sbin/vnc-pkg` (sudo-allowed) + `/usr/local/bin/vnc-pkg` wrapper (handles

@@ -41,6 +41,104 @@ _kill_jobs() {
     local p
     for p in $(jobs -p); do kill "$p" 2>/dev/null || true; done
 }
+# shellcheck disable=SC2329  # invoked from _graceful_stop (trap)
+_pid_alive() {
+    local st
+    st=$(awk '/^State:/ { print $2 }' "/proc/$1/status" 2>/dev/null) || return 1
+    [ -n "$st" ] && [ "$st" != Z ]
+}
+# On SIGTERM/SIGINT (podman stop / restart), close user windows while the X server is
+# still up so browsers (Chrome/Chromium) and Electron apps (Antigravity, Claude, OpenCode,
+# Codex) flush their session state instead of crashing on an X11 disconnect. Browsers and
+# Electron apps get SIGTERM (application-wide quit, preserving all windows/tabs together);
+# other user windows get WM_DELETE_WINDOW (xdotool windowclose). Desktop shell/panel
+# windows are skipped so an idle desktop stops immediately. Ignore further TERM/INT while
+# shutting down (start.sh's cleanup sends a second TERM once websockify exits).
+# shellcheck disable=SC2329  # invoked via trap
+_graceful_stop() {
+    trap '' TERM INT
+    local grace=${VNC_STOP_GRACE:-5}
+    if [[ $grace =~ ^[0-9]+$ ]] && [ "$grace" -gt 0 ] \
+       && command -v xdotool >/dev/null \
+       && [ -n "${xpid:-}" ] && _pid_alive "$xpid" \
+       && [ -S "/tmp/.X11-unix/X$n" ]; then
+        local w p comm cmdline
+        local close_wins=() term_pids=() wait_wins=() wait_pids=()
+        local -A seen_pid=()
+        while IFS= read -r w; do
+            [ -n "$w" ] || continue
+            p=$(DISPLAY=$disp xdotool getwindowpid "$w" 2>/dev/null || true)
+            comm='' cmdline=''
+            if [[ $p =~ ^[0-9]+$ ]]; then
+                comm=$(cat "/proc/$p/comm" 2>/dev/null || true)
+                cmdline=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null || true)
+            fi
+            case ${comm,,} in
+                gnome-panel|metacity|gnome-flashback|gnome-shell|gjs|\
+                xfce4-panel|xfdesktop|xfwm4|wrapper-2.0|\
+                lxqt-panel|pcmanfm-qt|openbox|\
+                plasmashell|kwin_x11|mate-panel|marco|cinnamon|nemo-desktop|xfreerdp3)
+                    continue ;;
+            esac
+            wait_wins+=("$w")
+            case "${comm,,} ${cmdline,,}" in
+                *chrome*|*chromium*|*firefox*|*antigravity*|*claude*|*opencode*|*chatgpt*|*electron*|*/code\ *)
+                    if [[ $p =~ ^[0-9]+$ ]]; then
+                        if [ -z "${seen_pid[$p]:-}" ]; then
+                            seen_pid[$p]=1
+                            term_pids+=("$p")
+                            wait_pids+=("$p")
+                        fi
+                    else
+                        close_wins+=("$w")
+                    fi ;;
+                *)
+                    close_wins+=("$w")
+                    if [[ $p =~ ^[0-9]+$ ]] && [ -z "${seen_pid[$p]:-}" ]; then
+                        seen_pid[$p]=1
+                        # gnome-terminal-server stays resident ~10s after its last window closes
+                        [ "$comm" = gnome-terminal- ] || wait_pids+=("$p")
+                    fi ;;
+            esac
+        done < <(DISPLAY=$disp xdotool search --onlyvisible --name . 2>/dev/null || true)
+        if [ "${#wait_wins[@]}" -gt 0 ]; then
+            echo "vncserver: closing ${#wait_wins[@]} window(s) (grace ${grace}s)" >&2
+            for p in "${term_pids[@]}"; do
+                kill "$p" 2>/dev/null || true
+            done
+            for w in "${close_wins[@]}"; do
+                DISPLAY=$disp xdotool windowclose "$w" 2>/dev/null || true
+            done
+            local end=$(( SECONDS + grace )) alive
+            while [ "$SECONDS" -lt "$end" ] && _pid_alive "$xpid"; do
+                alive=0
+                for w in "${wait_wins[@]}"; do
+                    if DISPLAY=$disp xdotool getwindowname "$w" >/dev/null 2>&1; then
+                        alive=1; break
+                    fi
+                done
+                if [ "$alive" -eq 0 ]; then
+                    for p in "${wait_pids[@]}"; do
+                        if _pid_alive "$p"; then
+                            alive=1; break
+                        fi
+                    done
+                fi
+                [ "$alive" -eq 0 ] && break
+                sleep 0.2
+            done
+        fi
+    fi
+    # Stop the session before the X server so remaining clients see a normal shutdown
+    if [ -n "${spid:-}" ] && _pid_alive "$spid"; then
+        kill "$spid" 2>/dev/null || true
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            _pid_alive "$spid" || break
+            sleep 0.1
+        done
+    fi
+    _kill_jobs
+}
 trap '_kill_jobs' TERM INT
 "$xvnc" "$disp" -rfbport $((5900 + n)) -rfbauth "$vncdir/passwd" -nolisten tcp "${args[@]}" &
 xpid=$!
@@ -56,6 +154,8 @@ done
     unset XDG_MENU_PREFIX GDMSESSION DESKTOP_SESSION XDG_SESSION_DESKTOP XDG_CURRENT_DESKTOP XDG_DATA_DIRS
     exec "$vncdir/xstartup"
 ) &
+spid=$!
+trap '_graceful_stop' TERM INT
 
 rc=0
 wait -n || rc=$?
