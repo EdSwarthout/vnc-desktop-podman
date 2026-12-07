@@ -49,6 +49,7 @@ your task):
 | `automating-chrome` | `d_chrome`/`d_devtools`/`d_chrome_mcp`, `devtools` image (`container/chrome/`), Playwright/Puppeteer/Lighthouse |
 | `nvidia-ngc` | NVIDIA NGC distros (`container/nvidia/`: `nvpt`, `nvjax`, `nvcdl`), NGC Python pins, Agent Desktops on NGC, Dropbear SSH, GPU via CDI (`d_gpu`) and host setup |
 | `nvidia-ngc-docs` | User-facing documentation, tutorials, articles, and usage examples combining NVIDIA NGC containers with `vnc-desktop-podman` |
+| `container-user-experience` | Auditing and improving the end-user experience inside running containers (first-boot friction, persistence, in-container agent/dev tools & upstream skills, user docs) |
 | `nested-testing` | Building, running, screenshotting, `shellcheck`, `tests/test_env.sh`, and `d_test` inside nested podman |
 
 ## Where you are probably running

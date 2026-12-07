@@ -425,6 +425,36 @@ included.)
 | **Antigravity CLI** (`~/.local/bin/agy`) | Self-updates automatically inside your persistent home volume. |
 | **Python SDK** (`/opt/venv`) | Run `uv pip install -U google-antigravity` inside the container (run `d_commit` from the host to persist it across `d_run`, or rebuild). |
 
+### Optional: Official NVIDIA Agent Skills (`NVIDIA/skills`)
+
+If you use a coding agent *inside* an NGC container (Antigravity, Claude Code, Codex,
+OpenCode, or Cursor) for CUDA, cuDNN, JAX, or PyTorch work, NVIDIA publishes portable
+agent skills at [NVIDIA/skills](https://github.com/NVIDIA/skills).
+
+Useful skills for these NGC images include:
+- **`nvcdl`:** `cudnn-compile-and-serialize`, `cuda-python`,
+  `compute-sanitizer-diagnose-cuda-bugs`, `nsight-port-cpu-to-gpu`,
+  `cute-dsl-deprecation-migration`
+- **`nvpt` / `nvjax`:** `compute-sanitizer-diagnose-cuda-bugs`,
+  `nsight-port-cpu-to-gpu`, `cuequivariance-torch` / `cuequivariance-jax`
+
+To install skills into your persistent `$HOME` or project repo from inside the container,
+first install `npm` (the NGC images include `nodejs` but omit Ubuntu 24.04's `npm` by
+default), then use the `skills` CLI:
+
+```bash
+# Inside the container (commit from host if you want npm to persist across rebuilds):
+vnc-pkg install npm
+
+# Install the interactive skill finder, or add specific skills for your agent:
+npx skills add nvidia/skills --skill nvidia-skill-finder --yes
+```
+
+> **NGC caveat:** Skip generic library-installer skills (such as `cudnn-install`) that
+> tell an agent to pip-install `nvidia-cudnn-cu12`/`cu13` or replace PyTorch/JAX. On
+> `nvcdl`, NGC already ships `libcudnn`; on `nvpt` and `nvjax`, keep
+> `/etc/pip/constraint.txt` (`PIP_CONSTRAINT` / `UV_CONSTRAINT`) intact.
+
 ---
 
 ## 10. Security and Remote Access Reminders
