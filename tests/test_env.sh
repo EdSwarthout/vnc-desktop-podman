@@ -1129,5 +1129,139 @@ else
     fail "_d_vnc_password shared home refresh" "x11=$no_init_on_x11 | labwc=$pw_labwc | gnomewl=$pw_gnomewl"
 fi
 
+# 17. Nested Podman mix-and-match & remote socket (Wave 1B: container/nested-mix/env.rc):
+# d_img_list_in (running, stopped container, raw home dir, and dir mounted by running container),
+# d_img_pull_from (streaming save|load + :tag retag + pipefail), d_img_push_to (default/explicit
+# image + missing image error + nested retag), and d_podman_remote (add/ls/rm over d_ssh=1).
+mkdir -p "$tmp/nmix/raw-home" "$tmp/nmix/live-home"
+out_nmix_ls=$(run_env "container=; source '$repo/env.rc'; source '$repo/env.rc'; d_dir='$tmp/nmix'
+    podman() {
+        if [ \"\${1:-}\" = container ] && [ \"\${2:-}\" = exists ]; then
+            [[ \"\$3\" == u26-lxqt-6901 || \"\$3\" == stopped-c ]]; return
+        fi
+        if [ \"\${1:-}\" = inspect ]; then
+            [ \"\$4\" = u26-lxqt-6901 ] && echo running || echo exited; return 0
+        fi
+        if [ \"\${1:-}\" = container ] && [ \"\${2:-}\" = inspect ]; then
+            case \"\$4\" in
+                *'{{range .Mounts}}'*)
+                    if [ \"\$5\" = stopped-c ]; then printf '%s\t/home/tester\n' '$tmp/nmix/stopped-home'
+                    elif [ \"\$5\" = u26-lxqt-6901 ]; then printf '%s\t/home/tester\n' '$tmp/nmix/live-home'; fi ;;
+                *'{{.ImageName}}'*) echo localhost/vnc-desktop-ubuntu:lxqt-2604 ;;
+            esac
+            return 0
+        fi
+        if [ \"\${1:-}\" = ps ]; then printf 'u26-lxqt-6901\n'; return 0; fi
+        echo \"[podman \$*]\"
+    }
+    d_select 1 >/dev/null
+    echo '---RUNNING---'; d_img_list_in --format '{{.Repository}}'
+    echo '---STOPPED---'; d_img_list_in stopped-c
+    echo '---RAWDIR---';  d_img_list_in '$tmp/nmix/raw-home'
+    echo '---LIVEDIR---'; d_img_list_in '$tmp/nmix/live-home'" 2>&1)
+sec_run=$(sed -n '/---RUNNING---/,/---STOPPED---/p' <<< "$out_nmix_ls")
+sec_stp=$(sed -n '/---STOPPED---/,/---RAWDIR---/p' <<< "$out_nmix_ls")
+sec_raw=$(sed -n '/---RAWDIR---/,/---LIVEDIR---/p' <<< "$out_nmix_ls")
+sec_liv=$(sed -n '/---LIVEDIR---/,$p' <<< "$out_nmix_ls")
+if grep -Fq '[podman exec u26-lxqt-6901 setpriv --inh-caps=-all --ambient-caps=-all podman images --format {{.Repository}}]' <<< "$sec_run" \
+   && grep -Fq "[podman run --rm --security-opt label=disable --security-opt unmask=/proc/* --device /dev/fuse -v $tmp/nmix/stopped-home:/home/tester localhost/vnc-desktop-ubuntu:lxqt-2604 setpriv --inh-caps=-all --ambient-caps=-all podman images]" <<< "$sec_stp" \
+   && grep -Fq "[podman run --rm --security-opt label=disable --security-opt unmask=/proc/* --device /dev/fuse -v $tmp/nmix/raw-home:/home/tester vnc-desktop-ubuntu:lxqt-2604 setpriv --inh-caps=-all --ambient-caps=-all podman images]" <<< "$sec_raw" \
+   && grep -Fq '[podman exec u26-lxqt-6901 setpriv --inh-caps=-all --ambient-caps=-all podman images]' <<< "$sec_liv"; then
+    pass "d_img_list_in targets running containers (exec), stopped containers (run --rm), raw dirs, and live-mounted dirs (exec)"
+else
+    fail "d_img_list_in" "got: $out_nmix_ls"
+fi
+
+# d_img_pull_from & d_img_push_to streaming + :tag retag + pipefail
+out_pull=$(run_env "container=; source '$repo/env.rc'
+    podman() {
+        if [ \"\${1:-}\" = container ] && [ \"\${2:-}\" = exists ]; then [ \"\$3\" = u26-gnome-agy-7201 ]; return; fi
+        if [ \"\${1:-}\" = inspect ]; then echo running; return 0; fi
+        if [ \"\${1:-}\" = exec ]; then
+            [ -z \"\${FAIL_SAVE:-}\" ] || return 1
+            printf 'OCI-STREAM:%s' \"\${*: -1}\"
+            return 0
+        fi
+        if [ \"\${1:-}\" = load ]; then
+            data=\$(cat)
+            printf 'Loaded image: localhost/%s (from %s)\n' 'vnc-desktop-ubuntu:lxqt-2604-6901' \"\$data\"
+            return 0
+        fi
+        echo \"[podman \$*]\"
+    }
+    d_img_pull_from u26-gnome-agy-7201 :lxqt-2604-6901 :lxqt-2604-6905
+    if FAIL_SAVE=1 d_img_pull_from u26-gnome-agy-7201 :lxqt-2604-6901 2>/dev/null; then echo BAD_PIPE; else echo PIPEFAIL_OK; fi" 2>&1)
+if grep -Fq 'from OCI-STREAM:vnc-desktop-ubuntu:lxqt-2604-6901)' <<< "$out_pull" \
+   && grep -Fq '[podman tag localhost/vnc-desktop-ubuntu:lxqt-2604-6901 (from OCI-STREAM:vnc-desktop-ubuntu:lxqt-2604-6901) vnc-desktop-ubuntu:lxqt-2604-6905]' <<< "$out_pull" \
+   && grep -Fxq 'PIPEFAIL_OK' <<< "$out_pull"; then
+    pass "d_img_pull_from streams OCI archive over podman exec, retags :tag shorthand, and propagates save errors"
+else
+    fail "d_img_pull_from" "got: $out_pull"
+fi
+
+out_push=$(run_env "STUB_IMAGES='localhost/vnc-desktop-ubuntu:lxqt-2604' container=; source '$repo/env.rc'
+    podman() {
+        if [ \"\${1:-}\" = image ] && [ \"\${2:-}\" = exists ]; then [[ \" \${STUB_IMAGES:-} \" == *\" \${3:-} \"* ]]; return; fi
+        if [ \"\${1:-}\" = container ] && [ \"\${2:-}\" = exists ]; then [ \"\$3\" = u26-lxqt-6901 ]; return; fi
+        if [ \"\${1:-}\" = inspect ]; then echo running; return 0; fi
+        if [ \"\${1:-}\" = save ]; then printf 'HOST-OCI:%s' \"\${*: -1}\"; return 0; fi
+        if [ \"\${1:-}\" = exec ]; then
+            if [ \"\${*: -1}\" = load ]; then
+                data=\$(cat)
+                echo \"[exec-load \$* data=\$data]\"
+                echo 'Loaded image: localhost/vnc-desktop-ubuntu:lxqt-2604'
+            else
+                echo \"[exec-cmd \$*]\"
+            fi
+            return 0
+        fi
+        echo \"[podman \$*]\"
+    }
+    d_select 1 >/dev/null
+    d_img_push_to @ '' :lxqt-seeded
+    if d_img_push_to @ no-such-img:1 2>/dev/null; then echo BAD_MISSING; else echo MISSING_REJECTED; fi" 2>&1)
+if grep -Fq '[exec-load exec -i u26-lxqt-6901 setpriv --inh-caps=-all --ambient-caps=-all podman load data=HOST-OCI:localhost/vnc-desktop-ubuntu:lxqt-2604]' <<< "$out_push" \
+   && grep -Fq '[exec-cmd exec u26-lxqt-6901 setpriv --inh-caps=-all --ambient-caps=-all podman tag localhost/vnc-desktop-ubuntu:lxqt-2604 vnc-desktop-ubuntu:lxqt-seeded]' <<< "$out_push" \
+   && grep -Fxq 'MISSING_REJECTED' <<< "$out_push"; then
+    pass "d_img_push_to streams localhost/<image>:<tag> via exec -i load, supports nested retag, and rejects missing host images"
+else
+    fail "d_img_push_to" "got: $out_push"
+fi
+
+# d_podman_remote: starts vnc-podman-sock via d_exec, replaces existing connection, registers ssh:// URI, supports ls and rm, refuses unpublished SSH
+out_rem=$(run_env "container=; source '$repo/env.rc'
+    mkdir -p ~/.ssh
+    rm -f ~/.ssh/config
+    cp '$tmp/enroll' ~/.ssh/id_ed25519
+    cp '$tmp/enroll.pub' ~/.ssh/id_ed25519.pub
+    podman() {
+        if [ \"\${1:-}\" = port ]; then
+            [ -n \"\${STUB_PORT:-}\" ] && echo \"127.0.0.1:\$STUB_PORT\"
+            return 0
+        fi
+        if [ \"\${1:-}\" = exec ] && [[ \"\$*\" == *vnc-podman-sock* ]]; then
+            echo 'unix:///tmp/runtime-1001/podman/podman.sock'
+            return 0
+        fi
+        if [ \"\${1:-}\" = system ] && [ \"\${2:-}\" = connection ] && [ \"\${3:-}\" = list ] && [ \"\${4:-}\" = --format ]; then
+            echo 'u26-lxqt-6902'
+            return 0
+        fi
+        echo \"[podman \$*]\"
+    }
+    d_select 2 >/dev/null
+    STUB_PORT=7902 d_podman_remote
+    d_podman_remote ls
+    d_podman_remote rm
+    if d_podman_remote 2>/dev/null; then echo BAD_NOSSH; else echo NOSSH_OK; fi" 2>&1)
+if grep -Fq "[podman system connection remove u26-lxqt-6902]" <<< "$out_rem" \
+   && grep -Fq "[podman system connection add --identity $tmp/home/.ssh/id_ed25519 u26-lxqt-6902 ssh://tester@127.0.0.1:7902/tmp/runtime-1001/podman/podman.sock]" <<< "$out_rem" \
+   && grep -Fq '[podman system connection list]' <<< "$out_rem" \
+   && grep -Fxq 'NOSSH_OK' <<< "$out_rem"; then
+    pass "d_podman_remote starts vnc-podman-sock, registers ssh:// podman connection (idempotent), supports ls/rm, and requires d_ssh=1"
+else
+    fail "d_podman_remote" "got: $out_rem"
+fi
+
 echo "$fails failed"
 [ "$fails" -eq 0 ]

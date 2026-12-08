@@ -13,8 +13,10 @@ bash_scripts=(
     container/user-files/env.rc
     container/nvidia/env.rc
     container/grok/env.rc
+    container/nested-mix/env.rc
     container/start.sh
     container/vnc-pkg
+    container/vnc-podman-sock
     container/vncserver-wrapper
     container/nested-subids
     container/cli-installers/*

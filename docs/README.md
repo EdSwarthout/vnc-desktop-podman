@@ -799,6 +799,22 @@ new one and `d_run` again. To go back to the self-signed certificate, unset
    ```bash
    d_rm -f 1                  # = podman rm -f + podman unshare rm -rf of its home
    ```
+   **Pulling/pushing nested images & remote Podman socket (`container/nested-mix/`):**
+   from the host, `d_img_list_in`, `d_img_pull_from`, and `d_img_push_to` stream OCI
+   archives (`podman save | podman load`) across the container boundary without temporary
+   files or SSH (working on running instances, stopped instances, or raw home paths; pass
+   `@` for the selected instance). Inside every image (from `base` up),
+   `/usr/local/bin/vnc-podman-sock` starts a rootless Podman REST API socket on
+   `${XDG_RUNTIME_DIR:-/tmp/runtime-<uid>}/podman/podman.sock` without systemd, and
+   `d_podman_remote` (on an instance with `d_ssh=1` + `d_ssh_enroll`) registers it via
+   `podman system connection add` for Host **Podman Desktop** or `podman --connection`:
+   ```bash
+   d_img_list_in u26-lxqt-6903
+   d_img_pull_from u26-lxqt-6903 vnc-desktop-ubuntu:gnome-2604
+   d_target=browser d_img_push_to u26-lxqt-6903
+   d_select 3; d_ssh=1 d_run; d_ssh_enroll; d_podman_remote   # podman --connection u26-lxqt-6903 ps
+   ```
+   See [container/nested-mix/README.md](../container/nested-mix/README.md).
    Nested instances count against this instance's limit on processes and
    threads (`d_pids_limit` in `env.rc`, 16384; `cat /sys/fs/cgroup/pids.max`
    shows it); podman's default, 2048, is too few for several nested desktops
@@ -970,6 +986,10 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_commit [IMAGE[:TAG]]` | Commit the selected container (default: `$d_commit_image`, preferred by `d_run`) |
 | `d_commit_watch [IMAGE[:TAG]]` | Auto-commit whenever `vnc-pkg` writes `commit-requested` |
 | `d_uncommit` | Untag `$d_commit_image` so the next `d_run` uses the built image |
+| `d_img_list_in [SRC] [ARGS...]` | List images in `SRC`'s nested Podman (`@`/default: selected instance; running/stopped container or home path) |
+| `d_img_pull_from SRC IMG [DEST]` | Stream an image from `SRC`'s nested Podman into host Podman (`:tag` shorthand supported) |
+| `d_img_push_to DST [IMG] [DEST]` | Stream a host image (default `$_d_image:$_d_tag`) into `DST`'s nested Podman |
+| `d_podman_remote [add\|rm\|ls] [NAME]` | Start `vnc-podman-sock` in the selected `d_ssh=1` instance and register it with host `podman system connection` |
 | `d_chrome [URL...]` | Start Chrome/Canary/Chromium on the desktop with loopback DevTools port |
 | `d_chrome_mcp` | Print the `claude mcp add` command for the selected instance's Chrome |
 | `d_devtools CMD [ARGS...]` | Run `chrome-devtools` CLI commands inside a `devtools` instance |

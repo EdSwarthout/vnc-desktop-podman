@@ -1,0 +1,88 @@
+#!/bin/bash
+# vnc-podman-sock [start|stop|status|path]: manage a rootless Podman REST API Unix
+# socket inside a container instance (no systemd --user socket activation).
+# Default action ("start"): ensures `podman system service --time=0` is listening on
+# ${XDG_RUNTIME_DIR:-/tmp/runtime-<uid>}/podman/podman.sock (on --tmpfs=/tmp, mode 700)
+# without ambient capabilities, waits until it answers /_ping, and prints the URI
+# (unix:///tmp/runtime-<uid>/podman/podman.sock). Zero idle cost until called; powers
+# Podman Desktop, DOCKER_HOST tools, and host `d_podman_remote` connections over SSH.
+set -euo pipefail
+
+if [ "$(awk '/^CapAmb:/ { print $2 }' /proc/self/status 2>/dev/null)" != 0000000000000000 ] \
+   && command -v setpriv >/dev/null; then
+    exec setpriv --inh-caps=-all --ambient-caps=-all "$0" "$@"
+fi
+
+action=${1:-start}
+rt=${XDG_RUNTIME_DIR:-/tmp/runtime-$(id -u)}
+sock=$rt/podman/podman.sock
+pidf=$rt/podman/service.pid
+logf=$rt/podman/service.log
+
+_ping() {
+    [ -S "$sock" ] && curl -sf --unix-socket "$sock" http://d/_ping >/dev/null 2>&1
+}
+
+_stop() {
+    local p=''
+    if [ -s "$pidf" ]; then
+        p=$(cat "$pidf" 2>/dev/null || true)
+    fi
+    if [[ $p =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null; then
+        kill "$p" 2>/dev/null || true
+    else
+        pkill -f "podman system service .*unix://$sock" 2>/dev/null || true
+    fi
+    local _i
+    for _i in 1 2 3 4 5 6 7 8 9 10; do
+        if ! _ping; then break; fi
+        sleep 0.1
+    done
+    rm -f "$sock" "$pidf"
+}
+
+case $action in
+    path)
+        printf 'unix://%s\n' "$sock"
+        ;;
+    status)
+        if _ping; then
+            printf 'running unix://%s\n' "$sock"
+        else
+            printf 'stopped unix://%s\n' "$sock"
+            exit 1
+        fi
+        ;;
+    stop)
+        _stop
+        ;;
+    start)
+        if _ping; then
+            printf 'unix://%s\n' "$sock"
+            exit 0
+        fi
+        mkdir -p "$rt" "$rt/podman"
+        chmod 700 "$rt" "$rt/podman"
+        rm -f "$sock" "$pidf"
+        XDG_RUNTIME_DIR=$rt nohup podman system service --time=0 "unix://$sock" >>"$logf" 2>&1 </dev/null &
+        srv_pid=$!
+        printf '%s\n' "$srv_pid" > "$pidf"
+        for _ in $(seq 50); do
+            if _ping; then
+                printf 'unix://%s\n' "$sock"
+                exit 0
+            fi
+            if ! kill -0 "$srv_pid" 2>/dev/null; then
+                break
+            fi
+            sleep 0.2
+        done
+        echo "vnc-podman-sock: podman system service failed to start on unix://$sock" >&2
+        [ -s "$logf" ] && tail -n 20 "$logf" >&2
+        exit 1
+        ;;
+    *)
+        echo "usage: vnc-podman-sock [start|stop|status|path]" >&2
+        exit 2
+        ;;
+esac

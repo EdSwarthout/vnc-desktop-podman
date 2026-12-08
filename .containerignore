@@ -25,5 +25,6 @@
 !container/sshd/sshd-start.sh
 !container/start.sh
 !container/vnc-pkg
+!container/vnc-podman-sock
 !container/vnc-wayland
 !container/vncserver-wrapper

@@ -22,8 +22,9 @@ description: >-
 - Sourced extensions at the end of `env.rc` (in order): `chrome/env.rc` (`d_chrome`,
   `d_chrome_mcp`, `d_devtools`), `container/sshd/env.rc` (`d_ssh`, `d_ssh_enroll`, plus
   `d_run` wrapper), `container/user-files/env.rc` (`d_build_user_files`, `d_user_files=1|PATH`,
-  plus `d_pull` and top-level `d_build` wrappers), `container/nvidia/env.rc`, and
-  `container/grok/env.rc` (`gnome-grok` / `gnome-grk`).
+  plus `d_pull` and top-level `d_build` wrappers), `container/nvidia/env.rc`,
+  `container/grok/env.rc` (`gnome-grok` / `gnome-grk`), and `container/nested-mix/env.rc`
+  (`d_img_list_in`, `d_img_pull_from`, `d_img_push_to`, `d_podman_remote`).
 - Keep `bash tests/shellcheck.sh` (0 warnings), `bash tests/test_env.sh`, and
   `bash tests/doc_paths.sh` passing.
 
@@ -145,8 +146,11 @@ description: >-
 - **Nested podman**: `/etc/subuid`/`/etc/subgid` fit inside 0..65535 (`subgid` adds
   `<user>:0:1` so nested root can write shared apt cache `partial/`); `newuidmap`/`newgidmap`
   use file caps (not setuid); `nested.conf` sets `cgroups = "disabled"`, `utsns = "host"`,
-  `events_logger = "file"`; `d_run` passes `/dev/fuse`, `/dev/net/tun`, `unmask=/proc/*`,
-  `--pids-limit $d_pids_limit` (16384). No seccomp relaxation without asking.
+  `events_logger = "file"`; `/usr/local/bin/vnc-podman-sock` (`container/vnc-podman-sock`,
+  in every `base` stage) starts systemd-less `podman system service --time=0` on
+  `${XDG_RUNTIME_DIR:-/tmp/runtime-<uid>}/podman/podman.sock` on demand; `d_run` passes
+  `/dev/fuse`, `/dev/net/tun`, `unmask=/proc/*`, `--pids-limit $d_pids_limit` (16384). No
+  seccomp relaxation without asking.
 - **Open (pasta debug)**: optional `d_run_opts` `--network=pasta:-T,5201,--map-gw` (put `-T`
   before `--map-gw` on podman 4.9; `-T 5201` forwards container `127.0.0.1:5201` → host
   `127.0.0.1:5201`, `--map-gw` routes to host gateway) — `iperf3` to parent 5201 wasn't

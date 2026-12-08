@@ -42,7 +42,9 @@ Layer 1 builds `base` → `vnc` → `browser` for each distro:
 - **Shared CLI tools in `base`**: `fd`/`fd-find`, `fzf`, `zstd`, `inotify-tools` (for
   `d_commit_watch`), `btrfs-progs` (for Omarchy's btrfs rootfs), FreeRDP 3 `xfreerdp3` (for
   `d_rdp`; Fedora's `xfreerdp` gets an `xfreerdp3` symlink), Dropbear + `sftp-server` (SSH,
-  see `add-user-sshd` skill), and `uv` in user-writable `/opt/uv/bin` (on `PATH`, with
+  see `add-user-sshd` skill), `/usr/local/bin/vnc-podman-sock` (`container/vnc-podman-sock`,
+  on-demand systemd-less `podman system service` socket), and `uv` in user-writable
+  `/opt/uv/bin` (on `PATH`, with
   `uv-receipt.json` in `/etc/skel/.config/uv/` so `uv self update` works on fresh homes).
 - **VNC stage**: `openssl` (self-signed noVNC TLS cert on first boot), `vncserver-wrapper`
   at `/usr/local/bin/vncserver`, `xdotool`.

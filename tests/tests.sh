@@ -30,5 +30,19 @@ check "published port" port
 check "podman build" podman build -t tests-curl -f Containerfile .
 podman rmi tests-curl >/dev/null 2>&1
 
+# 5: systemd-less rootless Podman API socket helper (when present in the image)
+if [ -x /usr/local/bin/vnc-podman-sock ]; then
+    sock_ok() {
+        local uri sock
+        uri=$(/usr/local/bin/vnc-podman-sock start) || return
+        sock=${uri#unix://}
+        [ "$(curl -sf --unix-socket "$sock" http://d/_ping)" = OK ] || return
+        /usr/local/bin/vnc-podman-sock status | grep -q '^running unix://' || return
+        /usr/local/bin/vnc-podman-sock stop || return
+        ! /usr/local/bin/vnc-podman-sock status >/dev/null 2>&1
+    }
+    check "vnc-podman-sock" sock_ok
+fi
+
 echo "$fails failed"
 [ "$fails" -eq 0 ]

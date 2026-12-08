@@ -264,7 +264,7 @@ RUN ! grep -q '\.local/bin' /etc/skel/.bashrc \
 # start.sh: first-boot home setup, then the VNC server and noVNC.
 # sshd-start.sh, the CMD: the user's Dropbear SSH server, then start.sh.
 COPY --chmod=755 container/vncserver-wrapper /usr/local/bin/vncserver
-COPY --chmod=755 container/start.sh container/sshd/sshd-start.sh /usr/local/bin/
+COPY --chmod=755 container/start.sh container/vnc-podman-sock container/sshd/sshd-start.sh /usr/local/bin/
 
 # Default session for stage browser (an xterm; closing it stops the container). Desktop
 # stages (../lxqt, ../gnome) overwrite /usr/local/bin/vnc-session with their own session.

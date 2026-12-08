@@ -214,7 +214,7 @@ RUN install -d -o "${USERID}" -g "$(id -gn "${USERID}")" /opt/uv /opt/uv/bin \
 # start.sh: first-boot home setup and nested-subids; then the VNC session if the stage
 # has one, otherwise it just waits (use `podman exec -it <name> bash`, or SSH).
 # sshd-start.sh, the CMD of every stage: the user's SSH server, then start.sh.
-COPY --chmod=755 container/start.sh container/sshd/sshd-start.sh /usr/local/bin/
+COPY --chmod=755 container/start.sh container/vnc-podman-sock container/sshd/sshd-start.sh /usr/local/bin/
 
 USER ${USERID}
 ENV PATH=/opt/uv/bin:${PATH}
