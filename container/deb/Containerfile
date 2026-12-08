@@ -211,16 +211,70 @@ WORKDIR /home/${USERID}
 CMD ["/usr/local/bin/sshd-start.sh"]
 
 # ---------------------------------------------------------------------------------------
+# Stage "vncviewer-build": build upstream TigerVNC vncviewer 1.16.2+ from source (Ubuntu
+# 26.04 and Debian 13 ship 1.15, which lacks 1.16's windowed Ctrl+Alt+G keyboard-grab
+# toggle; SourceForge only publishes ubuntu-24.04LTS .debs with older FFmpeg SONAMEs and
+# an amd64-only generic tarball). Kept in a builder stage so -dev packages stay out of vnc.
+FROM base AS vncviewer-build
+USER root
+ARG DISTRO=ubuntu
+ARG TIGERVNC_VERSION=1.16.2
+
+# keep list sorted
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    cmake \
+    libavcodec-dev \
+    libavutil-dev \
+    libfltk1.3-dev \
+    libgnutls28-dev \
+    libjpeg-dev \
+    libpam0g-dev \
+    libpixman-1-dev \
+    libswscale-dev \
+    libx11-dev \
+    libxext-dev \
+    libxfixes-dev \
+    libxi-dev \
+    libxrandr-dev \
+    libxrender-dev \
+    nettle-dev \
+    zlib1g-dev \
+    && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+
+RUN mkdir -p /tmp/tigervnc \
+    && curl -fsSL "https://github.com/TigerVNC/tigervnc/archive/refs/tags/v${TIGERVNC_VERSION}.tar.gz" \
+        | tar -xz -C /tmp/tigervnc --strip-components=1 \
+    && cmake -S /tmp/tigervnc -B /tmp/tigervnc/build \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr/local \
+        -DBUILD_VIEWER=ON \
+        -DENABLE_GNUTLS=ON \
+        -DENABLE_NETTLE=ON \
+        -DENABLE_H264=ON \
+        -DENABLE_NLS=OFF \
+        -DENABLE_PWQUALITY=OFF \
+        -DENABLE_SELINUX=OFF \
+        -DENABLE_SYSTEMD=OFF \
+        -DENABLE_WAYLAND=OFF \
+    && cmake --build /tmp/tigervnc/build --target vncviewer -j"$(nproc)" \
+    && install -s -m 755 /tmp/tigervnc/build/vncviewer/vncviewer /usr/local/bin/vncviewer \
+    && rm -rf /tmp/tigervnc
+
+# ---------------------------------------------------------------------------------------
 # Stage "vnc": TigerVNC server/viewer and noVNC, no desktop: the session is an xterm
 FROM base AS vnc
 USER root
 ARG DISTRO=ubuntu
+ARG TIGERVNC_VERSION=1.16.2
 
 ENV DISPLAY=:1 \
     VNC_RESOLUTION=1440x900
 
 # dbus-x11: xstartup runs the session under dbus-launch (desktops and Chrome use the bus)
 # openssl: start.sh's self-signed certificate for noVNC over HTTPS
+# tigervnc-viewer: pulls distro-specific runtime libs (FFmpeg/JPEG/FLTK), icons & .desktop
+# for the upstream 1.16.2+ vncviewer binary copied from vncviewer-build below
 # xclip: X11 clipboard tool for CLI apps (e.g. multiline paste in coding-agent prompts)
 # xdotool: keys, clicks and window queries for tests (env.rc's d_test, tests/lock.sh)
 # keep list sorted
@@ -237,6 +291,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     xterm \
     && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+
+# Upstream TigerVNC 1.16.2+ viewer (built in vncviewer-build): shadows distro 1.15 on PATH,
+# outranks it in alternatives (priority 100 > 80), and updates the .desktop launcher.
+COPY --from=vncviewer-build --chmod=755 /usr/local/bin/vncviewer /usr/local/bin/vncviewer
+RUN ln -s vncviewer /usr/local/bin/xtigervncviewer \
+    && update-alternatives --install /usr/bin/vncviewer vncviewer /usr/local/bin/vncviewer 100 \
+    && sed -i 's|^Exec=/usr/bin/xtigervncviewer|Exec=/usr/local/bin/vncviewer|' \
+        /usr/share/applications/xtigervncviewer.desktop \
+    && grep -q '^Exec=/usr/local/bin/vncviewer' /usr/share/applications/xtigervncviewer.desktop \
+    && vncviewer --version 2>&1 | grep -q "TigerVNC.*${TIGERVNC_VERSION}" \
+    && vncviewer --help 2>&1 | grep -q 'ShortcutModifiers'
 
 # vncserver: the shared front end (../vncserver-wrapper) that runs Xtigervnc and the
 # session in the foreground, the same in every distro; it shadows the package's perl

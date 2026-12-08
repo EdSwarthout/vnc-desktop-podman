@@ -3,23 +3,6 @@
 Open issues, most important first. When one is done, delete it here and note the
 outcome where it belongs (AGENTS.md, README.md, a commit message).
 
-## TigerVNC v1.16.2+: install from upstream when the distro ships an older viewer
-
-Install TigerVNC v1.16.2 (or newer) from upstream in distros whose repository still
-ships an older `tigervnc-viewer` (e.g. Ubuntu 26.04 / Debian 13 ship 1.15). This
-windowed keyboard-grab toggle is crucial for usability (especially nested `d_vnc`
-without fullscreen):
-
-- **`Ctrl+Alt+G`**: Grabs control of the keyboard and allows system keys (like
-  `Alt+Tab`) to be sent to the remote session.
-- **`Ctrl+Alt`**: Releases control of the keyboard and allows system keys to be used
-  locally.
-
-References:
-- Release / source: https://github.com/TigerVNC/tigervnc/releases/tag/v1.16.2
-- Prebuilt binaries: https://sourceforge.net/projects/tigervnc/files/stable/1.16.2
-  (check architecture availability for both `amd64` and `arm64`).
-
 ## nvidia: nested podman stays on CNI until the base moves to Ubuntu 26.04
 
 Ubuntu 26.04's podman 5 has no CNI: netavark + aardvark-dns only, and pasta for rootless

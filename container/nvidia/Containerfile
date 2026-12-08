@@ -83,7 +83,6 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     sudo \
     tigervnc-standalone-server \
     tigervnc-tools \
-    tigervnc-viewer \
     uidmap \
     websockify \
     xclip \
@@ -91,6 +90,20 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     xterm \
     && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+
+# Upstream TigerVNC 1.16.2+ viewer (Ubuntu 24.04 ships 1.13, which lacks 1.16's windowed
+# Ctrl+Alt+G keyboard-grab toggle). SourceForge publishes ubuntu-24.04LTS .debs for both
+# amd64 and arm64.
+ARG TIGERVNC_VERSION=1.16.2
+RUN arch=$(dpkg --print-architecture) \
+    && curl -fsSLo /tmp/xtigervncviewer.deb \
+        "https://sourceforge.net/projects/tigervnc/files/stable/${TIGERVNC_VERSION}/ubuntu-24.04LTS/${arch}/xtigervncviewer_${TIGERVNC_VERSION}-1ubuntu1_${arch}.deb/download" \
+    && apt-get update && apt-get install -y --no-install-recommends /tmp/xtigervncviewer.deb \
+    && rm -f /tmp/xtigervncviewer.deb \
+    && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin \
+    && vncviewer --version 2>&1 | grep -q "TigerVNC.*${TIGERVNC_VERSION}" \
+    && vncviewer --help 2>&1 | grep -q 'ShortcutModifiers'
 
 # Complete common development and debug tools for every NGC base (as ../deb's base stage
 # has; apt-get treats packages already present in a given NGC image as no-ops, so leaner

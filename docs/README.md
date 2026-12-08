@@ -688,9 +688,12 @@ which one exited.
   [Trusted noVNC certificate](#trusted-novnc-certificate-mkcert).
 - **VNC client:** `d_vnc` runs `vncviewer` against the selected instance using
   its stored password file (`FullscreenSystemKeys=1` is on by default in TigerVNC so
-  fullscreen passes `Alt+Tab` and `Super` chords straight to the desktop; nested `d_vnc`
-  automatically sets `-MenuKey=F9` so outer `F8` and nested `F9` popup menus don't
-  collide; override viewer flags with `d_vnc_opts=(...)`). From another machine, point a VNC client at
+  fullscreen passes `Alt+Tab` and `Super` chords straight to the desktop; images ship
+  TigerVNC 1.16.2+, where **`Ctrl+Alt+G`** grabs the keyboard in windowed mode and
+  **`Ctrl+Alt`** releases it; nested `d_vnc` automatically sets
+  `-ShortcutModifiers=Ctrl,Shift,Alt` on TigerVNC 1.16+ so nested shortcuts don't collide
+  with an outer viewer's `Ctrl+Alt`, or `-MenuKey=F9` on TigerVNC ≤1.15; override viewer
+  flags with `d_vnc_opts=(...)`). From another machine, point a VNC client at
   `<host>:6901` (Ubuntu instance 1).
 - `labwc` and `hyprland` ask for a user name too (the container user), and `gnomewl` can
   also be reached over RDP (`d_rdp=1 d_run`, then `d_rdp`): see
@@ -1044,7 +1047,7 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_gpu` | `auto` | NVIDIA distros (`nvpt`, `nvjax`, `nvcdl`) only: GPU via CDI (`auto`: when the host has a spec; `0`; `1`) |
 | `d_nvidia_shm_size` | `8g` | NVIDIA distros only: `/dev/shm` size |
 | `d_all_cmd` | `d_vnc` | Command `d_all` runs once each desktop is ready (empty for none) |
-| `d_vnc_opts` / `d_rdp_opts` | `()` / `()` | Extra flags for `d_vnc` (`vncviewer`; nested defaults `-MenuKey=F9`) and `d_rdp` (`xfreerdp3`) |
+| `d_vnc_opts` / `d_rdp_opts` | `()` / `()` | Extra flags for `d_vnc` (`vncviewer`; nested defaults `-ShortcutModifiers=Ctrl,Shift,Alt` on 1.16+ or `-MenuKey=F9` on ≤1.15) and `d_rdp` (`xfreerdp3`) |
 | `d_novnc_params` | *(empty)* | Optional query string appended by `d_novnc` (e.g. `resize=remote`; `password=` is refused) |
 | `d_info_dir` | *(unset)* | Optional subdir of `$d_home` for `d_info` to list when it exists (e.g. `Projects`) |
 | `d_shot_wait` | `30` | Extra settle seconds before screenshots in `d_screenshots` / `d_test` |

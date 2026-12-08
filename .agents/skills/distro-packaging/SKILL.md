@@ -47,7 +47,11 @@ Layer 1 builds `base` → `vnc` → `browser` for each distro:
   `/opt/uv/bin` (on `PATH`, with
   `uv-receipt.json` in `/etc/skel/.config/uv/` so `uv self update` works on fresh homes).
 - **VNC stage**: `openssl` (self-signed noVNC TLS cert on first boot), `vncserver-wrapper`
-  at `/usr/local/bin/vncserver`, `xdotool`.
+  at `/usr/local/bin/vncserver`, `xdotool`, and TigerVNC 1.16.2+ viewer (`vncviewer` with
+  `Ctrl+Alt+G` windowed grab): Fedora 45 and Arch ship 1.16.2 in-distro; `deb/Containerfile`
+  builds `vncviewer` 1.16.2 from upstream source in a multi-stage `vncviewer-build` stage
+  (Ubuntu 26.04 / Debian 13 ship 1.15); `nvidia/Containerfile` installs SourceForge's
+  `ubuntu-24.04LTS/{amd64,arm64}` `xtigervncviewer` 1.16.2 `.deb`.
 - **Agent CLI installers (`container/cli-installers/`)**: `install_claude`, `install_agy`,
   `install_opencode`, `install_codex`, `install_grok`, `install_t3code` are copied to
   `/usr/local/bin` in every `browser` stage; run by user into the home volume (self-updating,
