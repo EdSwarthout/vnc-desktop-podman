@@ -1,0 +1,177 @@
+#!/bin/bash
+# install_claude_desktop: install Claude Desktop into ~/.local/ without root.
+# Fetches the latest .deb from Anthropic's official apt repository, extracts it into
+# ~/.local/opt/claude-desktop (works on Debian/Ubuntu, Fedora, Arch, and NGC), seeds a
+# passwordless default keyring in the wrapper (matching container/claude/Containerfile),
+# and registers a desktop entry.
+# Persists across image rebuilds and shared homes; works on amd64 and arm64.
+# Env overrides: CLAUDE_DEB (direct .deb URL).
+# Options: --uninstall, -h|--help.
+set -euo pipefail
+
+APP_DIR="$HOME/.local/opt/claude-desktop"
+BIN_DIR="$HOME/.local/bin"
+APP_ENTRY_DIR="$HOME/.local/share/applications"
+ICON_DIR="$HOME/.local/share/icons"
+WRAPPER="$BIN_DIR/claude-desktop"
+DESKTOP_FILE="$APP_ENTRY_DIR/com.anthropic.Claude.desktop"
+
+usage() {
+    cat <<'EOF'
+Usage: install_claude_desktop [--uninstall | -h | --help]
+
+Extracts Claude Desktop from Anthropic's apt repository into
+~/.local/opt/claude-desktop, writes a launcher ~/.local/bin/claude-desktop
+(with passwordless keyring bootstrap), and registers a desktop menu entry in
+~/.local/share/applications/.
+
+Environment overrides:
+  CLAUDE_DEB   Direct .deb download URL
+EOF
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    --uninstall)
+        rm -rf "$APP_DIR" "$WRAPPER" "$DESKTOP_FILE"
+        echo "install_claude_desktop: removed $APP_DIR, $WRAPPER, $DESKTOP_FILE (kept ~/.config/)"
+        exit 0 ;;
+    '') ;;
+    *) echo "install_claude_desktop: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+esac
+
+extract_deb() {
+    local deb=$1 dest=$2
+    if command -v dpkg-deb >/dev/null; then
+        dpkg-deb -x "$deb" "$dest"
+    elif command -v bsdtar >/dev/null; then
+        bsdtar -xOf "$deb" 'data.tar.*' | tar -x -C "$dest"
+    else
+        python3 - "$deb" <<'PY' | tar -x -C "$dest"
+import sys
+with open(sys.argv[1], 'rb') as f:
+    assert f.read(8) == b'!<arch>\n', 'not an ar archive'
+    while True:
+        hdr = f.read(60)
+        if not hdr:
+            raise SystemExit('data.tar.* not found in .deb')
+        name = hdr[:16].decode('ascii', 'replace').strip().rstrip('/')
+        size = int(hdr[48:58].decode('ascii').strip())
+        if name.startswith('data.tar'):
+            rem = size
+            while rem > 0:
+                chunk = f.read(min(65536, rem))
+                if not chunk:
+                    break
+                sys.stdout.buffer.write(chunk)
+                rem -= len(chunk)
+            break
+        f.seek(size + (size & 1), 1)
+PY
+    fi
+}
+
+url="${CLAUDE_DEB:-}"
+if [ -z "$url" ]; then
+    case "$(uname -m)" in
+        x86_64)  deb_arch=amd64 ;;
+        aarch64) deb_arch=arm64 ;;
+        *) echo "install_claude_desktop: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+    esac
+    repo_base="https://downloads.claude.ai/claude-desktop/apt/stable"
+    filename=$(curl -fsSL "$repo_base/dists/stable/main/binary-${deb_arch}/Packages" \
+        | awk '
+            /^Package:/  { pkg = $2 }
+            /^Version:/  { ver = $2 }
+            /^Filename:/ { if (pkg == "claude-desktop") print ver "\t" $2 }
+        ' | sort -V | tail -n 1 | cut -f2)
+    [ -n "$filename" ] || { echo "install_claude_desktop: no claude-desktop package found for $deb_arch" >&2; exit 1; }
+    url="$repo_base/$filename"
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+echo "install_claude_desktop: downloading $url"
+curl -fsSLo "$tmp/claude-desktop.deb" "$url"
+mkdir -p "$tmp/root"
+extract_deb "$tmp/claude-desktop.deb" "$tmp/root"
+
+app_src=""
+for d in "$tmp/root/usr/lib/claude-desktop" "$tmp/root/opt/Claude" "$tmp/root/opt/claude-desktop"; do
+    if [ -d "$d" ]; then app_src="$d"; break; fi
+done
+if [ -z "$app_src" ] && [ -L "$tmp/root/usr/bin/claude-desktop" ]; then
+    target=$(readlink "$tmp/root/usr/bin/claude-desktop")
+    app_src=$(dirname "$tmp/root/${target#/}")
+fi
+[ -n "$app_src" ] && [ -d "$app_src" ] || { echo "install_claude_desktop: could not locate app directory in .deb" >&2; exit 1; }
+
+bin_name=""
+for b in claude-desktop Claude claude; do
+    if [ -x "$app_src/$b" ]; then bin_name="$b"; break; fi
+done
+[ -n "$bin_name" ] || { echo "install_claude_desktop: no claude-desktop binary found in $app_src" >&2; exit 1; }
+
+mkdir -p "$(dirname "$APP_DIR")" "$BIN_DIR" "$APP_ENTRY_DIR"
+rm -rf "${APP_DIR}.old"
+[ -e "$APP_DIR" ] && mv "$APP_DIR" "${APP_DIR}.old"
+mv "$app_src" "$APP_DIR"
+rm -rf "${APP_DIR}.old"
+
+missing=$(ldd "$APP_DIR/$bin_name" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u || true)
+if [ -n "$missing" ]; then
+    echo "install_claude_desktop: warning: missing shared libraries:" >&2
+    printf '  %s\n' "$missing" >&2
+    echo "install_claude_desktop: install missing packages with: vnc-pkg install <pkg>" >&2
+fi
+if ! command -v gnome-keyring-daemon >/dev/null; then
+    echo "install_claude_desktop: note: gnome-keyring is not installed; Claude Desktop stores secrets there (run: vnc-pkg install gnome-keyring)" >&2
+fi
+
+cat > "$WRAPPER" <<EOF
+#!/bin/sh
+# Seed a passwordless default keyring so gnome-keyring unlocks without prompting
+d=\$HOME/.local/share/keyrings
+if [ ! -e "\$d/default" ]; then (
+    umask 077; mkdir -p "\$d"
+    [ -e "\$d/Default_keyring.keyring" ] || printf '%s\n' '[keyring]' 'display-name=Default keyring' \\
+        'ctime=0' 'mtime=0' 'lock-on-idle=false' 'lock-after=false' > "\$d/Default_keyring.keyring"
+    printf Default_keyring > "\$d/default"
+)
+fi
+exec "\$HOME/.local/opt/claude-desktop/$bin_name" --no-sandbox "\$@"
+EOF
+chmod 755 "$WRAPPER"
+
+if [ -d "$tmp/root/usr/share/icons" ]; then
+    mkdir -p "$ICON_DIR"
+    cp -a "$tmp/root/usr/share/icons/." "$ICON_DIR/"
+fi
+if [ -d "$tmp/root/usr/share/pixmaps" ]; then
+    mkdir -p "$ICON_DIR"
+    cp -a "$tmp/root/usr/share/pixmaps/." "$ICON_DIR/"
+fi
+
+src_desktop=$(find "$tmp/root/usr/share/applications" -maxdepth 1 -iname '*claude*.desktop' -print -quit 2>/dev/null || true)
+if [ -n "$src_desktop" ] && [ -f "$src_desktop" ]; then
+    sed -e "s|^Exec=claude-desktop|Exec=$WRAPPER|" \
+        -e "s|^Exec=/usr/bin/claude-desktop|Exec=$WRAPPER|" \
+        -e "s|^Icon=/usr/share/pixmaps/|Icon=$ICON_DIR/|" \
+        "$src_desktop" > "$DESKTOP_FILE"
+else
+    cat > "$DESKTOP_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Claude
+Comment=Claude Desktop
+Exec=$WRAPPER %U
+Icon=claude-desktop
+Terminal=false
+Categories=Development;
+StartupWMClass=Claude
+EOF
+fi
+
+echo "install_claude_desktop: installed to $APP_DIR"
+echo "install_claude_desktop: run 'claude-desktop' or launch from the application menu"

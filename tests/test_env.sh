@@ -106,11 +106,12 @@ fi
 out=$(run_env "VNC_PASSWORD=secret container=; source '$repo/env.rc'; d_dir='$tmp/run1'; d_select 1; d_run")
 if grep -Fq -- '--hostname u26-lxqt-6901' <<< "$out" \
    && grep -Fq -- '-p 6901:5901 -p 6081:6080' <<< "$out" \
+   && grep -Fq -- "--tmpfs=/run/user/$(id -u):U,mode=700" <<< "$out" \
    && ! grep -Fq 'secret' <<< "$out" \
    && ! grep -Fq 'pasta:' <<< "$out" \
    && [ -s "$tmp/run1/u26-lxqt-6901/.config/tigervnc/passwd.init" ] \
    && [ "$(stat -c '%a' "$tmp/run1/u26-lxqt-6901/.config/tigervnc/passwd.init")" = 600 ]; then
-    pass "d_run host defaults, passwd.init mode 600, no leaked password or pasta debug opts"
+    pass "d_run host defaults, /run/user tmpfs, passwd.init mode 600, no leaked password or pasta debug opts"
 else
     fail "d_run host" "got: $out"
 fi

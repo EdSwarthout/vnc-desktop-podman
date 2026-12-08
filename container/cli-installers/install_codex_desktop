@@ -1,0 +1,157 @@
+#!/bin/bash
+# install_codex_desktop: install the ChatGPT / Codex desktop app into ~/.local/ without root.
+# Extracts OpenAI's official Linux .deb into ~/.local/opt/chatgpt (works on Debian/Ubuntu,
+# Fedora, Arch, and NGC), writes ~/.local/bin/chatgpt and a desktop entry.
+# Persists across image rebuilds and shared homes; works on amd64 and arm64.
+# Env overrides: CHATGPT_DEB (direct .deb URL).
+# Options: --uninstall, -h|--help.
+set -euo pipefail
+
+APP_DIR="$HOME/.local/opt/chatgpt"
+BIN_DIR="$HOME/.local/bin"
+APP_ENTRY_DIR="$HOME/.local/share/applications"
+ICON_DIR="$HOME/.local/share/icons"
+WRAPPER="$BIN_DIR/chatgpt"
+DESKTOP_FILE="$APP_ENTRY_DIR/chatgpt.desktop"
+
+usage() {
+    cat <<'EOF'
+Usage: install_codex_desktop [--uninstall | -h | --help]
+
+Extracts the ChatGPT (Codex) desktop app into ~/.local/opt/chatgpt, writes a
+launcher ~/.local/bin/chatgpt, and registers a desktop menu entry in
+~/.local/share/applications/.
+
+Environment overrides:
+  CHATGPT_DEB   Direct .deb download URL
+EOF
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    --uninstall)
+        rm -rf "$APP_DIR" "$WRAPPER" "$DESKTOP_FILE"
+        echo "install_codex_desktop: removed $APP_DIR, $WRAPPER, $DESKTOP_FILE (kept ~/.config/)"
+        exit 0 ;;
+    '') ;;
+    *) echo "install_codex_desktop: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+esac
+
+extract_deb() {
+    local deb=$1 dest=$2
+    if command -v dpkg-deb >/dev/null; then
+        dpkg-deb -x "$deb" "$dest"
+    elif command -v bsdtar >/dev/null; then
+        bsdtar -xOf "$deb" 'data.tar.*' | tar -x -C "$dest"
+    else
+        python3 - "$deb" <<'PY' | tar -x -C "$dest"
+import sys
+with open(sys.argv[1], 'rb') as f:
+    assert f.read(8) == b'!<arch>\n', 'not an ar archive'
+    while True:
+        hdr = f.read(60)
+        if not hdr:
+            raise SystemExit('data.tar.* not found in .deb')
+        name = hdr[:16].decode('ascii', 'replace').strip().rstrip('/')
+        size = int(hdr[48:58].decode('ascii').strip())
+        if name.startswith('data.tar'):
+            rem = size
+            while rem > 0:
+                chunk = f.read(min(65536, rem))
+                if not chunk:
+                    break
+                sys.stdout.buffer.write(chunk)
+                rem -= len(chunk)
+            break
+        f.seek(size + (size & 1), 1)
+PY
+    fi
+}
+
+url="${CHATGPT_DEB:-}"
+if [ -z "$url" ]; then
+    case "$(uname -m)" in
+        x86_64)  deb_arch=amd64 ;;
+        aarch64) deb_arch=arm64 ;;
+        *) echo "install_codex_desktop: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+    esac
+    url="https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_${deb_arch}.deb"
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+echo "install_codex_desktop: downloading $url"
+curl -fsSLo "$tmp/chatgpt.deb" "$url"
+mkdir -p "$tmp/root"
+extract_deb "$tmp/chatgpt.deb" "$tmp/root"
+
+# Locate the extracted app directory (e.g. usr/lib/chatgpt or opt/ChatGPT)
+app_src=""
+for d in "$tmp/root/usr/lib/chatgpt" "$tmp/root/opt/ChatGPT" "$tmp/root/opt/chatgpt" "$tmp/root/usr/share/chatgpt"; do
+    if [ -d "$d" ]; then app_src="$d"; break; fi
+done
+if [ -z "$app_src" ] && [ -L "$tmp/root/usr/bin/chatgpt" ]; then
+    target=$(readlink "$tmp/root/usr/bin/chatgpt")
+    app_src=$(dirname "$tmp/root/${target#/}")
+fi
+[ -n "$app_src" ] && [ -d "$app_src" ] || { echo "install_codex_desktop: could not locate app directory in .deb" >&2; exit 1; }
+
+bin_name=""
+for b in chatgpt ChatGPT; do
+    if [ -x "$app_src/$b" ]; then bin_name="$b"; break; fi
+done
+[ -n "$bin_name" ] || { echo "install_codex_desktop: no chatgpt binary found in $app_src" >&2; exit 1; }
+
+mkdir -p "$(dirname "$APP_DIR")" "$BIN_DIR" "$APP_ENTRY_DIR"
+rm -rf "${APP_DIR}.old"
+[ -e "$APP_DIR" ] && mv "$APP_DIR" "${APP_DIR}.old"
+mv "$app_src" "$APP_DIR"
+rm -rf "${APP_DIR}.old"
+
+missing=$(ldd "$APP_DIR/$bin_name" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u || true)
+if [ -n "$missing" ]; then
+    echo "install_codex_desktop: warning: missing shared libraries:" >&2
+    printf '  %s\n' "$missing" >&2
+    echo "install_codex_desktop: install missing packages with: vnc-pkg install <pkg>" >&2
+fi
+if ! command -v bwrap >/dev/null; then
+    echo "install_codex_desktop: note: bubblewrap (bwrap) is not installed; run: vnc-pkg install bubblewrap" >&2
+fi
+
+cat > "$WRAPPER" <<EOF
+#!/bin/sh
+exec "\$HOME/.local/opt/chatgpt/$bin_name" --no-sandbox --password-store=basic "\$@"
+EOF
+chmod 755 "$WRAPPER"
+
+if [ -d "$tmp/root/usr/share/icons" ]; then
+    mkdir -p "$ICON_DIR"
+    cp -a "$tmp/root/usr/share/icons/." "$ICON_DIR/"
+fi
+if [ -d "$tmp/root/usr/share/pixmaps" ]; then
+    mkdir -p "$ICON_DIR"
+    cp -a "$tmp/root/usr/share/pixmaps/." "$ICON_DIR/"
+fi
+
+src_desktop=$(find "$tmp/root/usr/share/applications" -maxdepth 1 -iname '*chatgpt*.desktop' -print -quit 2>/dev/null || true)
+if [ -n "$src_desktop" ] && [ -f "$src_desktop" ]; then
+    sed -e "s|^Exec=.*|Exec=$WRAPPER %U|" \
+        -e "s|^Icon=/usr/share/pixmaps/|Icon=$ICON_DIR/|" \
+        "$src_desktop" > "$DESKTOP_FILE"
+else
+    cat > "$DESKTOP_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=ChatGPT
+Comment=ChatGPT with Codex
+Exec=$WRAPPER %U
+Icon=chatgpt
+Terminal=false
+Categories=Development;
+StartupWMClass=ChatGPT
+EOF
+fi
+
+echo "install_codex_desktop: installed to $APP_DIR"
+echo "install_codex_desktop: run 'chatgpt' or launch from the application menu"

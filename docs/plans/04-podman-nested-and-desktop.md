@@ -1,6 +1,6 @@
 # Podman: Mix-and-Match Nested Images, Nested Homes & Podman Desktop Plan
 
-> **Design Status:** Locked (`/grill-me` review complete)
+> **Design Status:** **Implemented (Waves 1B & 2B complete)** (`/grill-me` review complete)
 > - **Nested ↔ Host Mix-and-Match (Minimal & Composable):**
 >   1. **`d_img_pull_from` & `d_img_push_to`** streaming `podman save --format oci-archive | podman load` across the container boundary (no SSH prerequisite, works on running containers via `d_exec` and stopped homes via `d_run_cmd`).
 >   2. **Manual `d_home_dir=<nested_home_path>`** (from [Plan 02](02-shared-homes-and-unified-images.md)) to boot a top-level host container directly on a nested container's home directory (`$parent_home/Containers/<nested_name>`), guarded by the cross-level sequential active-container lock—**no separate `d_promote_nested` command needed**.
@@ -73,10 +73,10 @@ d_target=lxqt d_home_dir="$d_dir/u26-gnome-agy-7201/Containers/7201-u26-lxqt-690
 ## 3. Locked Design: Podman Desktop Integration
 
 ### 3.1 `/usr/local/bin/vnc-podman-sock` in Every `base` Stage
-Because containers have no `systemd --user` socket activation, ship a tiny helper `/usr/local/bin/vnc-podman-sock` in `container/podman-sock` (`COPY`ed into `deb`, `fedora`, `archlinux`, and `nvidia` base stages):
+Because containers have no `systemd --user` socket activation, ship a tiny helper `/usr/local/bin/vnc-podman-sock` in `container/vnc-podman-sock` (`COPY`ed into `deb`, `fedora`, `archlinux`, and `nvidia` base stages):
 - Ensures `XDG_RUNTIME_DIR` (default `/tmp/runtime-$(id -u)`, mode `700`, on `--tmpfs=/tmp`) and `$XDG_RUNTIME_DIR/podman` exist.
 - Checks whether `$XDG_RUNTIME_DIR/podman/podman.sock` responds to `_ping`; if not, removes any stale socket, launches `podman system service --time=0 "unix://$sock"` in the background (with ambient caps stripped via `setpriv`), waits until ready, and prints the socket URI (`unix:///tmp/runtime-<uid>/podman/podman.sock`).
-- Zero idle overhead when unused; also powers `DOCKER_HOST=unix://...` tools inside containers.
+- Started automatically at boot when `d_ssh=1` (`VNC_PODMAN_SOCK=1`, opt out with `d_podman_sock=0`) so host `d_podman_remote` connections survive `podman restart`; otherwise started on demand by `install_podman_desktop`'s wrapper or `d_podman_remote`. Also powers `DOCKER_HOST`/`CONTAINER_HOST` tools inside containers.
 
 ### 3.2 `install_podman_desktop` in `container/cli-installers/` (In-Container GUI, 0 MB Image Bloat)
 - Downloads the official Podman Desktop Linux release archive matching `uname -m` (`x64` / `arm64`) into `~/.local/opt/podman-desktop`.

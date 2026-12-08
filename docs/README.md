@@ -30,7 +30,7 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `container/xfce/`, `lxqt/`, `gnome/`, `kde/`, `mate/`, `cinnamon/`, `openbox/`, `labwc/`, `gnomewl/`, `hyprland/` | Desktops: a `Containerfile` with one stage per distro that has the desktop, built on that distro's `browser` (`labwc/`, `gnomewl/`, and `hyprland/` also have their session scripts, configs, or hooks) |
 | `container/opencode/`, `antigravity/`, `claude/`, `codex/`, `grok/` | [Agent desktops](#agent-desktops): a `Containerfile` with one stage per distro, built on a desktop, and a README |
 | `container/chrome/` | `devtools`: a `Containerfile` and `install_chrome_devtools`, Ubuntu's `gnome` + Chrome Canary and browser tools |
-| `container/cli-installers/` | `install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`, in every `browser` stage (see [CLI installers](#cli-installers)) |
+| `container/cli-installers/` | CLI (`install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`) and `$HOME` GUI app (`install_{podman,antigravity,opencode,codex,cursor,claude}_desktop`) installers, in every `browser` stage (see [CLI installers](#cli-installers)) |
 | `container/start.sh` | Container entrypoint (all images): first-boot setup, starts the VNC session if the stage has one |
 | `container/sshd/` | User SSH server (Dropbear on port 2222, keys only, in every `base` stage): `sshd-start.sh`, `sshd-setup`, `session-env.sh`, and `env.rc` (`d_ssh`, `d_ssh_enroll`) |
 | `container/nvidia/` | NVIDIA NGC distros (`d_distro=nvpt`, `nvjax`, `nvcdl`): a `Containerfile` building each distro's `browser` base (stage `nvidia`: TigerVNC/noVNC, Chrome, Dropbear SSH, `uv`, nested podman and `vnc-pkg`; then `nvpt`, `nvjax`, `nvcdl`) and `env.rc` (tables, `d_gpu`, `d_nvidia_shm_size`); `lxqt`, `gnome` and `*-antigravity` layer on top; see [Distros](#distros) |
@@ -521,6 +521,24 @@ in the next shell. Notes:
   pairing URL: it opens no browser here, so open that URL in Chrome in the
   instance. The agents it drives are CLIs on PATH (`install_claude`). `t3 up` and
   `t3 service` need a systemd user session, which the instance doesn't have.
+
+#### `$HOME` GUI app installers
+
+Every `browser` stage also includes architecture-neutral (`amd64` + `arm64`) user-space
+installers that unpack GUI desktop apps into `~/.local/opt/<app>` (without root), write a
+container-safe wrapper (`--no-sandbox --password-store=basic`) in `~/.local/bin/`, and
+register a desktop menu entry in `~/.local/share/applications/`. They persist across image
+rebuilds and shared homes (`d_home_name`), add 0 MB to base images, and accept `--uninstall`
+(removes binaries/launchers while keeping `~/.config/`). Re-running upgrades in place.
+
+| Installer | Installs | Launcher |
+|-----------|----------|----------|
+| `install_podman_desktop` | [Podman Desktop](https://podman-desktop.io) (`~/.local/opt/podman-desktop`); wrapper points `XDG_RUNTIME_DIR` at `/run/user/<uid>` (tmpfs mounted by `d_run`) so Podman Desktop finds its local Podman socket | `podman-desktop` |
+| `install_antigravity_desktop` | Google Antigravity App (`~/.local/opt/Antigravity`) + `google-antigravity` Python SDK in `~/.local/opt/agy-venv` via `uv` (`--no-sdk` to skip; respects NGC `/etc/pip/constraint.txt`) | `antigravity` |
+| `install_opencode_desktop` | OpenCode Desktop (`~/.local/opt/OpenCode`) + `~/.local/bin/opencode` CLI symlink (when not already present) | `ai.opencode` |
+| `install_codex_desktop` | ChatGPT / Codex Desktop (`~/.local/opt/chatgpt`; hints `vnc-pkg install bubblewrap` if `bwrap` is absent) | `chatgpt` |
+| `install_cursor_desktop` | Cursor editor (`~/.local/opt/cursor`; pass `--xai-sdk` to also install `xai-sdk` into `~/.local/opt/xai-venv`) | `cursor` |
+| `install_claude_desktop` | Claude Desktop (`~/.local/opt/claude-desktop`, passwordless keyring bootstrap; hints `vnc-pkg install gnome-keyring` if absent) | `claude-desktop` |
 
 ## Run an instance
 

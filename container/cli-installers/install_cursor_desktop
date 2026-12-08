@@ -1,0 +1,163 @@
+#!/bin/bash
+# install_cursor_desktop: install Cursor editor into ~/.local/ without root.
+# Extracts Cursor's official Linux .deb into ~/.local/opt/cursor (works on Debian/Ubuntu,
+# Fedora, Arch, and NGC), writes ~/.local/bin/cursor and desktop entries.
+# Persists across image rebuilds and shared homes; works on amd64 and arm64.
+# Env overrides: CURSOR_DEB (direct .deb URL), XAI_SDK_VERSION.
+# Options: --xai-sdk (also install xai-sdk into ~/.local/opt/xai-venv), --uninstall, -h|--help.
+set -euo pipefail
+
+APP_DIR="$HOME/.local/opt/cursor"
+VENV_DIR="$HOME/.local/opt/xai-venv"
+BIN_DIR="$HOME/.local/bin"
+APP_ENTRY_DIR="$HOME/.local/share/applications"
+ICON_DIR="$HOME/.local/share/icons"
+WRAPPER="$BIN_DIR/cursor"
+
+usage() {
+    cat <<'EOF'
+Usage: install_cursor_desktop [--xai-sdk] [--uninstall | -h | --help]
+
+Extracts Cursor editor into ~/.local/opt/cursor, writes a launcher
+~/.local/bin/cursor, and registers desktop menu entries in
+~/.local/share/applications/.
+
+Options:
+  --xai-sdk     Also install xai-sdk into ~/.local/opt/xai-venv via uv
+  --uninstall   Remove installed app, launcher, and desktop entries
+
+Environment overrides:
+  CURSOR_DEB       Direct .deb download URL
+  XAI_SDK_VERSION  PyPI version of xai-sdk (default: newest)
+EOF
+}
+
+install_xai_sdk=0
+for arg in "$@"; do
+    case "$arg" in
+        -h|--help) usage; exit 0 ;;
+        --xai-sdk) install_xai_sdk=1 ;;
+        --uninstall)
+            rm -rf "$APP_DIR" "$VENV_DIR" "$WRAPPER" \
+                "$APP_ENTRY_DIR/cursor.desktop" "$APP_ENTRY_DIR/cursor-url-handler.desktop"
+            echo "install_cursor_desktop: removed $APP_DIR and launchers (kept ~/.config/)"
+            exit 0 ;;
+        *) echo "install_cursor_desktop: unknown argument: $arg" >&2; usage >&2; exit 2 ;;
+    esac
+done
+
+extract_deb() {
+    local deb=$1 dest=$2
+    if command -v dpkg-deb >/dev/null; then
+        dpkg-deb -x "$deb" "$dest"
+    elif command -v bsdtar >/dev/null; then
+        bsdtar -xOf "$deb" 'data.tar.*' | tar -x -C "$dest"
+    else
+        python3 - "$deb" <<'PY' | tar -x -C "$dest"
+import sys
+with open(sys.argv[1], 'rb') as f:
+    assert f.read(8) == b'!<arch>\n', 'not an ar archive'
+    while True:
+        hdr = f.read(60)
+        if not hdr:
+            raise SystemExit('data.tar.* not found in .deb')
+        name = hdr[:16].decode('ascii', 'replace').strip().rstrip('/')
+        size = int(hdr[48:58].decode('ascii').strip())
+        if name.startswith('data.tar'):
+            rem = size
+            while rem > 0:
+                chunk = f.read(min(65536, rem))
+                if not chunk:
+                    break
+                sys.stdout.buffer.write(chunk)
+                rem -= len(chunk)
+            break
+        f.seek(size + (size & 1), 1)
+PY
+    fi
+}
+
+url="${CURSOR_DEB:-}"
+if [ -z "$url" ]; then
+    case "$(uname -m)" in
+        x86_64)  arch=x64 ;;
+        aarch64) arch=arm64 ;;
+        *) echo "install_cursor_desktop: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+    esac
+    url="https://api2.cursor.sh/updates/download/golden/linux-${arch}-deb/cursor/latest"
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+echo "install_cursor_desktop: downloading $url"
+curl -fsSLo "$tmp/cursor.deb" "$url"
+mkdir -p "$tmp/root"
+extract_deb "$tmp/cursor.deb" "$tmp/root"
+
+app_src=""
+for d in "$tmp/root/usr/share/cursor" "$tmp/root/opt/Cursor" "$tmp/root/opt/cursor"; do
+    if [ -d "$d" ] && [ -x "$d/cursor" ]; then app_src="$d"; break; fi
+done
+[ -n "$app_src" ] || { echo "install_cursor_desktop: could not locate cursor binary in .deb" >&2; exit 1; }
+
+mkdir -p "$(dirname "$APP_DIR")" "$BIN_DIR" "$APP_ENTRY_DIR"
+rm -rf "${APP_DIR}.old"
+[ -e "$APP_DIR" ] && mv "$APP_DIR" "${APP_DIR}.old"
+mv "$app_src" "$APP_DIR"
+rm -rf "${APP_DIR}.old"
+
+missing=$(ldd "$APP_DIR/cursor" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u || true)
+if [ -n "$missing" ]; then
+    echo "install_cursor_desktop: warning: missing shared libraries:" >&2
+    printf '  %s\n' "$missing" >&2
+    echo "install_cursor_desktop: install missing packages with: vnc-pkg install <pkg>" >&2
+fi
+
+cat > "$WRAPPER" <<'EOF'
+#!/bin/sh
+exec "$HOME/.local/opt/cursor/cursor" --no-sandbox --password-store=basic "$@"
+EOF
+chmod 755 "$WRAPPER"
+
+if [ -d "$tmp/root/usr/share/icons" ]; then
+    mkdir -p "$ICON_DIR"
+    cp -a "$tmp/root/usr/share/icons/." "$ICON_DIR/"
+fi
+if [ -d "$tmp/root/usr/share/pixmaps" ]; then
+    mkdir -p "$ICON_DIR"
+    cp -a "$tmp/root/usr/share/pixmaps/." "$ICON_DIR/"
+fi
+
+for f in "$tmp/root/usr/share/applications/"*cursor*.desktop; do
+    [ -f "$f" ] || continue
+    out="$APP_ENTRY_DIR/$(basename "$f")"
+    sed -e "s|^Exec=[^ ]*|Exec=$WRAPPER|" \
+        -e "s|^Icon=/usr/share/pixmaps/|Icon=$ICON_DIR/|" \
+        "$f" > "$out"
+done
+
+if [ "$install_xai_sdk" -eq 1 ]; then
+    uv_bin=$(command -v uv || true)
+    if [ -z "$uv_bin" ] && [ -x /opt/uv/bin/uv ]; then
+        uv_bin=/opt/uv/bin/uv
+    fi
+    if [ -z "$uv_bin" ]; then
+        curl -LsSf https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$BIN_DIR" sh
+        uv_bin="$BIN_DIR/uv"
+    fi
+    venv_args=(venv --python /usr/bin/python3)
+    pip_args=(pip install --python "$VENV_DIR/bin/python")
+    if [ -s /etc/pip/constraint.txt ]; then
+        venv_args+=(--system-site-packages)
+        pip_args+=(-c /etc/pip/constraint.txt)
+    fi
+    echo "install_cursor_desktop: installing xai-sdk into $VENV_DIR"
+    "$uv_bin" "${venv_args[@]}" "$VENV_DIR"
+    "$uv_bin" "${pip_args[@]}" "xai-sdk${XAI_SDK_VERSION:+==${XAI_SDK_VERSION}}"
+    "$VENV_DIR/bin/python" -c 'import xai_sdk; print("xai_sdk", xai_sdk.__version__)'
+    echo "install_cursor_desktop: SDK ready (activate with: source $VENV_DIR/bin/activate)"
+fi
+
+echo "install_cursor_desktop: installed to $APP_DIR"
+echo "install_cursor_desktop: run 'cursor' or launch from the application menu"

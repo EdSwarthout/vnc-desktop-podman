@@ -1,0 +1,132 @@
+#!/bin/bash
+# install_podman_desktop: install Podman Desktop into ~/.local/ (home volume) without root.
+# Persists across image rebuilds and shared homes; works on amd64 and arm64.
+# The wrapper points XDG_RUNTIME_DIR at /run/user/<uid> (mounted by d_run) so Podman
+# Desktop's Linux extension finds /run/user/<uid>/podman/podman.sock without colliding
+# with vnc-podman-sock under /tmp/runtime-<uid>.
+# Env overrides: PODMAN_DESKTOP_VERSION (e.g. 1.31.0), PODMAN_DESKTOP_TGZ (direct URL).
+# Options: --uninstall, -h|--help.
+set -euo pipefail
+
+APP_DIR="$HOME/.local/opt/podman-desktop"
+BIN_DIR="$HOME/.local/bin"
+APP_ENTRY_DIR="$HOME/.local/share/applications"
+WRAPPER="$BIN_DIR/podman-desktop"
+DESKTOP_FILE="$APP_ENTRY_DIR/podman-desktop.desktop"
+
+usage() {
+    cat <<'EOF'
+Usage: install_podman_desktop [--uninstall | -h | --help]
+
+Installs Podman Desktop into ~/.local/opt/podman-desktop, writes a launcher
+~/.local/bin/podman-desktop (configured for /run/user/<uid>/podman/podman.sock),
+and registers a desktop menu entry in ~/.local/share/applications/.
+
+Environment overrides:
+  PODMAN_DESKTOP_VERSION   Release version (e.g. 1.31.0; default: latest)
+  PODMAN_DESKTOP_TGZ       Direct .tar.gz download URL
+EOF
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    --uninstall)
+        rm -rf "$APP_DIR" "$WRAPPER" "$DESKTOP_FILE"
+        echo "install_podman_desktop: removed $APP_DIR, $WRAPPER, $DESKTOP_FILE (kept ~/.config/)"
+        exit 0 ;;
+    '') ;;
+    *) echo "install_podman_desktop: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+esac
+
+url="${PODMAN_DESKTOP_TGZ:-}"
+if [ -z "$url" ]; then
+    case "$(uname -m)" in
+        x86_64)  arch=x64 ;;
+        aarch64) arch=arm64 ;;
+        *) echo "install_podman_desktop: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+    esac
+    if [ -n "${PODMAN_DESKTOP_VERSION:-}" ]; then
+        ver="${PODMAN_DESKTOP_VERSION#v}"
+        url="https://github.com/podman-desktop/podman-desktop/releases/download/v${ver}/podman-desktop-${ver}-${arch}.tar.gz"
+    else
+        url=$(curl -fsSL https://api.github.com/repos/podman-desktop/podman-desktop/releases/latest \
+            | jq -er --arg a "$arch" '.assets[] | select(.name | test("^podman-desktop-[0-9].*-" + $a + "\\.tar\\.gz$")) | .browser_download_url' \
+            | head -n 1)
+    fi
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+echo "install_podman_desktop: downloading $url"
+mkdir -p "$tmp/app"
+curl -fsSL "$url" | tar -xz --strip-components=1 --no-same-owner -C "$tmp/app"
+test -x "$tmp/app/podman-desktop"
+
+mkdir -p "$(dirname "$APP_DIR")" "$BIN_DIR" "$APP_ENTRY_DIR"
+rm -rf "${APP_DIR}.old"
+[ -e "$APP_DIR" ] && mv "$APP_DIR" "${APP_DIR}.old"
+mv "$tmp/app" "$APP_DIR"
+rm -rf "${APP_DIR}.old"
+
+missing=$(ldd "$APP_DIR/podman-desktop" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u || true)
+if [ -n "$missing" ]; then
+    echo "install_podman_desktop: warning: missing shared libraries:" >&2
+    printf '  %s\n' "$missing" >&2
+    echo "install_podman_desktop: install missing packages with: vnc-pkg install <pkg>" >&2
+fi
+
+cat > "$WRAPPER" <<'EOF'
+#!/bin/sh
+uid=$(id -u)
+run_dir="/run/user/$uid"
+if [ -d "$run_dir" ] && [ -w "$run_dir" ]; then
+    # Podman Desktop's Linux podman extension hardcodes /run/user/<uid>/podman/podman.sock
+    # and spawns (and cleans up on exit) its own `podman system service --time=0`, which
+    # binds $XDG_RUNTIME_DIR/podman/podman.sock. Point XDG_RUNTIME_DIR at /run/user/<uid>
+    # so it uses that path without disturbing vnc-podman-sock under /tmp/runtime-<uid>.
+    # Unset CONTAINER_HOST: when set, podman switches to remote mode and refuses to run
+    # `podman system service`.
+    mkdir -p "$run_dir/podman"
+    unset CONTAINER_HOST
+    export XDG_RUNTIME_DIR="$run_dir"
+    export DOCKER_HOST="unix://$run_dir/podman/podman.sock"
+else
+    echo "podman-desktop: warning: $run_dir is missing or not writable; Podman Desktop hardcodes $run_dir/podman/podman.sock on Linux (recreate this container with updated env.rc / d_run)" >&2
+    unset CONTAINER_HOST
+    if [ -x /usr/local/bin/vnc-podman-sock ]; then
+        sock_uri=$(/usr/local/bin/vnc-podman-sock start) || exit 1
+        export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/runtime-$uid}"
+        export DOCKER_HOST="$sock_uri"
+    fi
+fi
+if [ "$(awk '/^CapAmb:/ { print $2 }' /proc/self/status 2>/dev/null)" != 0000000000000000 ] \
+   && command -v setpriv >/dev/null 2>&1; then
+    exec setpriv --inh-caps=-all --ambient-caps=-all \
+        "$HOME/.local/opt/podman-desktop/podman-desktop" --no-sandbox --password-store=basic "$@"
+fi
+exec "$HOME/.local/opt/podman-desktop/podman-desktop" --no-sandbox --password-store=basic "$@"
+EOF
+chmod 755 "$WRAPPER"
+
+icon=applications-system
+for candidate in \
+    "$APP_DIR/resources/icon.png" \
+    "$APP_DIR/resources/app.asar.unpacked/packages/main/src/assets/icon.png"; do
+    if [ -f "$candidate" ]; then icon="$candidate"; break; fi
+done
+
+cat > "$DESKTOP_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Podman Desktop
+Comment=Manage containers and Kubernetes locally
+Exec=$WRAPPER %U
+Icon=$icon
+Terminal=false
+Categories=Development;System;
+StartupWMClass=Podman Desktop
+EOF
+
+echo "install_podman_desktop: installed to $APP_DIR"
+echo "install_podman_desktop: run 'podman-desktop' or launch from the application menu"

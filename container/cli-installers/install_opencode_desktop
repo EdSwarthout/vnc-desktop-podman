@@ -1,0 +1,128 @@
+#!/bin/bash
+# install_opencode_desktop: install OpenCode Desktop into ~/.local/ without root.
+# Extracts the official Linux .deb into ~/.local/opt/OpenCode (works on Debian/Ubuntu,
+# Fedora, Arch, and NGC), writes ~/.local/bin/ai.opencode and desktop entries.
+# Persists across image rebuilds and shared homes; works on amd64 and arm64.
+# Env overrides: OPENCODE_DEB (direct .deb URL).
+# Options: --uninstall, -h|--help.
+set -euo pipefail
+
+APP_DIR="$HOME/.local/opt/OpenCode"
+BIN_DIR="$HOME/.local/bin"
+APP_ENTRY_DIR="$HOME/.local/share/applications"
+ICON_DIR="$HOME/.local/share/icons/hicolor"
+WRAPPER="$BIN_DIR/ai.opencode"
+CLI_LINK="$BIN_DIR/opencode"
+
+usage() {
+    cat <<'EOF'
+Usage: install_opencode_desktop [--uninstall | -h | --help]
+
+Extracts OpenCode Desktop into ~/.local/opt/OpenCode, writes a launcher
+~/.local/bin/ai.opencode (and ~/.local/bin/opencode symlink if absent), and
+registers desktop menu entries in ~/.local/share/applications/.
+
+Environment overrides:
+  OPENCODE_DEB   Direct .deb download URL
+EOF
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    --uninstall)
+        rm -rf "$APP_DIR" "$WRAPPER" \
+            "$APP_ENTRY_DIR/ai.opencode.desktop.desktop" \
+            "$APP_ENTRY_DIR/opencode-desktop.desktop"
+        [ -L "$CLI_LINK" ] && rm -f "$CLI_LINK"
+        echo "install_opencode_desktop: removed $APP_DIR and launchers (kept ~/.config/)"
+        exit 0 ;;
+    '') ;;
+    *) echo "install_opencode_desktop: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+esac
+
+extract_deb() {
+    local deb=$1 dest=$2
+    if command -v dpkg-deb >/dev/null; then
+        dpkg-deb -x "$deb" "$dest"
+    elif command -v bsdtar >/dev/null; then
+        bsdtar -xOf "$deb" 'data.tar.*' | tar -x -C "$dest"
+    else
+        python3 - "$deb" <<'PY' | tar -x -C "$dest"
+import sys
+with open(sys.argv[1], 'rb') as f:
+    assert f.read(8) == b'!<arch>\n', 'not an ar archive'
+    while True:
+        hdr = f.read(60)
+        if not hdr:
+            raise SystemExit('data.tar.* not found in .deb')
+        name = hdr[:16].decode('ascii', 'replace').strip().rstrip('/')
+        size = int(hdr[48:58].decode('ascii').strip())
+        if name.startswith('data.tar'):
+            rem = size
+            while rem > 0:
+                chunk = f.read(min(65536, rem))
+                if not chunk:
+                    break
+                sys.stdout.buffer.write(chunk)
+                rem -= len(chunk)
+            break
+        f.seek(size + (size & 1), 1)
+PY
+    fi
+}
+
+url="${OPENCODE_DEB:-}"
+if [ -z "$url" ]; then
+    case "$(uname -m)" in
+        x86_64)  deb_arch=amd64 ;;
+        aarch64) deb_arch=arm64 ;;
+        *) echo "install_opencode_desktop: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+    esac
+    url="https://opencode.ai/update/api/latest/desktop/opencode/opencode-desktop-linux-${deb_arch}.deb"
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+echo "install_opencode_desktop: downloading $url"
+curl -fsSLo "$tmp/opencode.deb" "$url"
+mkdir -p "$tmp/root"
+extract_deb "$tmp/opencode.deb" "$tmp/root"
+test -x "$tmp/root/opt/OpenCode/ai.opencode"
+
+mkdir -p "$(dirname "$APP_DIR")" "$BIN_DIR" "$APP_ENTRY_DIR"
+rm -rf "${APP_DIR}.old"
+[ -e "$APP_DIR" ] && mv "$APP_DIR" "${APP_DIR}.old"
+mv "$tmp/root/opt/OpenCode" "$APP_DIR"
+rm -rf "${APP_DIR}.old"
+
+missing=$(ldd "$APP_DIR/ai.opencode" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u || true)
+if [ -n "$missing" ]; then
+    echo "install_opencode_desktop: warning: missing shared libraries:" >&2
+    printf '  %s\n' "$missing" >&2
+    echo "install_opencode_desktop: install missing packages with: vnc-pkg install <pkg>" >&2
+fi
+
+cat > "$WRAPPER" <<'EOF'
+#!/bin/sh
+exec "$HOME/.local/opt/OpenCode/ai.opencode" --no-sandbox --password-store=basic "$@"
+EOF
+chmod 755 "$WRAPPER"
+
+if [ -x "$APP_DIR/resources/opencode-cli" ] && { [ ! -e "$CLI_LINK" ] || [ -L "$CLI_LINK" ]; }; then
+    ln -sf "$APP_DIR/resources/opencode-cli" "$CLI_LINK"
+fi
+
+if [ -d "$tmp/root/usr/share/icons/hicolor" ]; then
+    mkdir -p "$ICON_DIR"
+    cp -a "$tmp/root/usr/share/icons/hicolor/." "$ICON_DIR/"
+fi
+
+for f in "$tmp/root/usr/share/applications/"*.desktop; do
+    [ -f "$f" ] || continue
+    out="$APP_ENTRY_DIR/$(basename "$f")"
+    sed "s|^Exec=[^ ]*|Exec=$WRAPPER|" "$f" > "$out"
+done
+
+echo "install_opencode_desktop: installed to $APP_DIR"
+echo "install_opencode_desktop: run 'ai.opencode' or launch from the application menu"

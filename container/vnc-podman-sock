@@ -64,6 +64,7 @@ case $action in
         mkdir -p "$rt" "$rt/podman"
         chmod 700 "$rt" "$rt/podman"
         rm -f "$sock" "$pidf"
+        unset CONTAINER_HOST
         XDG_RUNTIME_DIR=$rt nohup podman system service --time=0 "unix://$sock" >>"$logf" 2>&1 </dev/null &
         srv_pid=$!
         printf '%s\n' "$srv_pid" > "$pidf"

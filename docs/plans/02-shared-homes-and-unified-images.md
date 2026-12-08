@@ -1,6 +1,6 @@
 # Shared Homes & Unified ("All-in-One") Images Plan
 
-> **Design Status:** Locked (`/grill-me` review complete)
+> **Design Status:** Part A (Shared Homes, Wave 1A) & Part B.2 (`$HOME` GUI Installers, Wave 2B) **Implemented**; Part B.1 (Unified `desktops` target, Wave 3A) **Postponed** (when resumed, Ubuntu `desktops` is scoped to the `lxqt` + `gnome` X11 subset; all Wayland activity postponed).
 > - **Shared Homes:** **Strictly sequential full-home sharing** (`d_run` refuses to start a second container on an already-mounted running home; Chrome/Electron profiles are never split). Selected via `d_home_name=<name>` (`$d_dir/home-<name>`) or `d_home_dir=<path>` (explicit path, including nested container homes). Protected in `d_rm`. Nested Podman storage is separated **only** across incompatible network backends (Podman 4 `cni` vs. Podman 5 `netavark`).
 > - **Unified Images:**
 >   1. **Multi-Desktop Image (`d_target=desktops` per distro):** Bundles all of a distro's X11 + non-GPU Wayland desktops into a single image, selected via `d_desktop=<de>` at `d_run` time and persisted in `~/.config/vnc-desktop/desktop` via an in-desktop **"Switch Desktop"** launcher.
@@ -55,7 +55,7 @@
    - **Fix in `start.sh` (and interactive profile `/etc/profile.d/` / `.bashrc` snippet):**
      - Detect whether the image's Podman uses CNI (no `netavark` binary, e.g. Podman 4 on Ubuntu 24.04 NGC):
        - **Netavark images (Podman 5 — all standard distros):** Keep default `~/.local/share/containers/storage` (so Ubuntu 26.04, Debian 13, Fedora 45, and Arch share one nested storage seamlessly!).
-       - **CNI-only images (Podman 4 — NGC 24.04):** Export `CONTAINERS_STORAGE_CONF=/etc/containers/storage-cni.conf` pointing `graphroot` to `$HOME/.local/share/containers/storage-cni` and `runroot` to `/tmp/containers-user-$UID`! Once NGC rebases onto Ubuntu 26.04 (Podman 5), it automatically joins the standard storage.
+       - **CNI-only images (Podman 4 — NGC 24.04):** Ships `/etc/containers/storage.conf` pointing `graphroot` to `$HOME/.local/share/containers/storage-cni` and `runroot` to `/tmp/containers-user-$UID`! Once NGC rebases onto Ubuntu 26.04 (Podman 5), it automatically joins the standard storage.
 
 ---
 
