@@ -109,6 +109,7 @@ Finding 2 was tested on 2026-12-07, nested, with a freshly built Ubuntu `base` s
 - Running `d_podman_remote add` again replaces the connection cleanly, and `rm` / `ls` work.
 - After `podman restart` of the instance the connection fails (`connect failed (No such file
   or directory)`): the socket is on tmpfs `/tmp`. Running `d_podman_remote add` again fixes it.
-  This is now documented.
+  Since fixed: with `d_ssh=1`, `d_run` passes `VNC_PODMAN_SOCK=1` and `start.sh` starts the
+  socket at every boot (`d_podman_sock=0` turns this off).
 - The first connection added becomes podman's default. Plain `podman` still uses the local
   engine; only `--remote`, `podman-remote` and Podman Desktop follow it. Documented.

@@ -820,8 +820,9 @@ new one and `d_run` again. To go back to the self-signed certificate, unset
    d_target=browser d_img_push_to u26-lxqt-6903
    d_select 3; d_ssh=1 d_run; d_ssh_enroll; d_podman_remote   # podman --connection u26-lxqt-6903 ps
    ```
-   The socket is on the instance's `/tmp`, so after the instance restarts, run
-   `d_podman_remote` again. See [container/nested-mix/README.md](../container/nested-mix/README.md).
+   With `d_ssh=1` the instance starts the socket at every boot, so the connection survives
+   restarts (`d_podman_sock=0`: on demand only; then run `d_podman_remote` again after a
+   restart). See [container/nested-mix/README.md](../container/nested-mix/README.md).
    Nested instances count against this instance's limit on processes and
    threads (`d_pids_limit` in `env.rc`, 16384; `cat /sys/fs/cgroup/pids.max`
    shows it); podman's default, 2048, is too few for several nested desktops
@@ -1027,6 +1028,7 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_dri_render` | *(empty: CPU)* | GPU render node for Wayland desktops: `auto` (Intel/AMD) or `/dev/dri/renderDNNN` |
 | `d_rdp` | `0` | Set `1` to publish `gnomewl`'s RDP port (`7450+N`) |
 | `d_ssh` / `d_ssh_offset` | `0` / `1000` | Set `d_ssh=1` to publish an instance's SSH port (VNC port + `d_ssh_offset`) |
+| `d_podman_sock` | `1` | With `d_ssh=1`, start the instance's Podman API socket (`vnc-podman-sock`) at boot so `d_podman_remote` connections survive restarts; `0`: only on demand |
 | `d_user_files` / `d_user_files_dirs[<distro>]` | `0` / *(empty)* | Set `1` (repo `user_files/`) or a dir/tar path to auto-overlay `user_files.tar` after `d_pull`/`d_build` |
 | `d_novnc_cert` / `d_novnc_key` | *(self-signed)* | Host PEM certificate/key copied into instances for trusted noVNC HTTPS |
 | `d_gpu` | `auto` | NVIDIA distros (`nvpt`, `nvjax`, `nvcdl`) only: GPU via CDI (`auto`: when the host has a spec; `0`; `1`) |

@@ -85,8 +85,10 @@ Tested end to end over Dropbear (Podman 5.7 client, `d_ssh=1` Ubuntu `base`): Dr
 forwards the Unix socket, so `podman --connection`, `podman save | podman --connection ... load`
 and `podman --connection ... run` all work. Two things to know:
 
-- The socket lives on the instance's `/tmp` (a tmpfs), so it is gone after the instance
-  restarts: run `d_podman_remote` again (it replaces the connection and restarts the socket).
+- The socket lives on the instance's `/tmp` (a tmpfs). With `d_ssh=1`, `d_run` passes
+  `VNC_PODMAN_SOCK=1` and `start.sh` starts the socket at every boot, so the connection
+  survives restarts. With `d_podman_sock=0` it starts only on demand: after a restart, run
+  `d_podman_remote` again (it replaces the connection and restarts the socket).
 - The first connection you add becomes podman's default. Plain `podman` still uses the
   local engine; only `podman --remote`, `podman-remote` and Podman Desktop follow the default.
 

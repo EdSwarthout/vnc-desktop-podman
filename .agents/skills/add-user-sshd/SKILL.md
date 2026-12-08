@@ -38,7 +38,9 @@ shared tools in `base`'s package list, below layers that change often (Chrome in
   container and no systemd. A non-root Dropbear (or sshd) can log in only that same
   user, which is what we want.
 - **Port 2222, not 22.** A non-root process can't bind below 1024. `d_run` publishes
-  `<VNC port + d_ssh_offset>:2222` on `d_bind`, only with `d_ssh=1`. Keying on the VNC
+  `<VNC port + d_ssh_offset>:2222` on `d_bind`, only with `d_ssh=1` (plus
+  `-e VNC_PODMAN_SOCK=1`, unless `d_podman_sock=0`: `start.sh` then starts
+  `vnc-podman-sock` at boot for `d_podman_remote`). Keying on the VNC
   port keeps it unique per instance: agent images share a distro with the plain
   desktops, so a per-distro base would collide (`u26-lxqt-6901` and `u26-lxqt-oc-7151`
   are both instance 1).

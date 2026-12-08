@@ -317,6 +317,15 @@ if grep -Fq -- '-p 127.0.0.1:7904:2222' <<< "$out1" && grep -Fq -- '-p 8154:2222
 else
     fail "d_run d_ssh" "got: $out1 / $out2 / $out3 / $out4"
 fi
+# 4b'. d_ssh=1 also asks start.sh for the Podman API socket at boot (VNC_PODMAN_SOCK=1),
+# once; d_podman_sock=0 or no d_ssh doesn't
+out5=$(rdp_run "d_ssh=1 d_podman_sock=0 d_target=xfce")
+if [ "$(grep -o 'VNC_PODMAN_SOCK=1' <<< "$out3" | wc -l)" = 1 ] && grep -Fq -- '-e VNC_PODMAN_SOCK=1 -p 7904:2222' <<< "$out2" \
+   && ! grep -q 'VNC_PODMAN_SOCK' <<< "$out4$out5" && grep -Fq -- '-p 7904:2222' <<< "$out5"; then
+    pass "d_ssh=1 d_run passes VNC_PODMAN_SOCK=1 (once), not with d_podman_sock=0 or without d_ssh"
+else
+    fail "d_run VNC_PODMAN_SOCK" "got: $out3 / $out4 / $out5"
+fi
 # 4c. d_ssh_enroll: pipes the default ~/.ssh/id_*.pub into d_exec -i, drops the instance's
 # [127.0.0.1]:<SSH port> and [<hostname>]:<SSH port> known_hosts entries only (real keys:
 # ssh-keygen -R keeps lines it can't parse; -f: its default is the passwd home, not the

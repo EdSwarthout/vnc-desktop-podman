@@ -80,6 +80,16 @@ if [ -x /usr/local/sbin/nested-subids ]; then
     fi
 fi
 
+# d_run with d_ssh=1 (VNC_PODMAN_SOCK=1): start the rootless Podman API socket now, after
+# nested-subids so the service sees the final ID map, so a host d_podman_remote connection
+# keeps working across restarts (the socket is on the tmpfs /tmp). In the foreground (it
+# returns once the socket answers): a background job would end `wait -n` below. 9>&-: the
+# service must not hold the home lock.
+if [ "${VNC_PODMAN_SOCK:-0}" = 1 ] && [ -x /usr/local/bin/vnc-podman-sock ]; then
+    /usr/local/bin/vnc-podman-sock start >/dev/null 9>&- \
+        || echo "start.sh: vnc-podman-sock failed; d_podman_remote starts it on demand" >&2
+fi
+
 # Stage "base" has no VNC: stay up for `podman exec` until stopped (--init passes the
 # stop signal on to sleep).
 if ! command -v vncserver >/dev/null; then
