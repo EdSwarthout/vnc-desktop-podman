@@ -113,3 +113,110 @@ Finding 2 was tested on 2026-12-07, nested, with a freshly built Ubuntu `base` s
   socket at every boot (`d_podman_sock=0` turns this off).
 - The first connection added becomes podman's default. Plain `podman` still uses the local
   engine; only `--remote`, `podman-remote` and Podman Desktop follow it. Documented.
+
+---
+
+# Review: plan decisions (`2319684` original → `57fb35f` locked)
+
+Reviewer: Claude Code (Claude Opus 5.5), 2026-12-07.
+
+This compares the original plans (`2319684`) with the locked decisions (`57fb35f`) and tests the
+assumptions they rely on. Most locked choices are good simplifications. Two hotkey-plan steps rest
+on false assumptions. Plan 05's private networks work, but only with an internal network. The
+riskiest work is scheduled too early.
+
+## Assumptions checked (nested, 2026-12-07)
+
+| Plan assumption | Result |
+|---|---|
+| 01: `d_vnc` passes `-PassSystemKeys=1` | **False.** TigerVNC 1.15 has no such option and exits with `Unrecognized option '-PassSystemKeys=1'`. Only `FullscreenSystemKeys` exists. |
+| 01: noVNC's Fullscreen button turns on Keyboard Lock | **False.** noVNC 1.6.0 only calls `requestFullscreen()` and never calls `navigator.keyboard.lock()`. Fullscreen alone doesn't capture `Ctrl+W`, `Alt+Tab` and the like. |
+| 02: "fallback-decode the 8-char `passwd`" on Wayland | Already in place: `container/vnc-wayland` decodes `passwd` when `passwd.plain` is missing. |
+| 05: `d_net=isolated` via `--network=pasta:…` | **Doesn't block traffic out.** With `pasta:--no-map-gw`, inbound worked but an outbound HTTPS request still succeeded (301). |
+| 05: a rootless `--internal` network can still publish ports | **Works** (Podman 5.7): `127.0.0.1:18080` answered 200 and outbound requests failed (`curl` exit 7). Not yet tested: traffic to the host's LAN. |
+
+## Suggestions by plan
+
+### 01 Hotkeys
+
+Limiting the plan to transport fixes is the right call.
+
+- Remove `-PassSystemKeys` and pass `-FullscreenSystemKeys=1`. Test every option in
+  `d_vnc_opts` against `vncviewer`, since one unknown option makes it exit.
+- Keyboard Lock needs real code: a small patch to noVNC that calls `navigator.keyboard.lock()`
+  when entering fullscreen. Document that this works in Chromium only; Firefox doesn't support it.
+- Do the `gnomewl` chord bug (`+grab-keyboard`) first. It's a known bug and a small fix; the
+  F8/F9 menu-key split is the other quick win.
+
+### 02 Shared homes and unified images
+
+- Sequential-only sharing (dropping concurrent mode) is a good call.
+- Bring back the dropped `d_workspace` idea: bind-mount only `~/Projects` into several
+  *running* instances at once. That covers "two agents working on one repo" without breaking the
+  one-container-per-home rule.
+- Put the dropped caveats back into `docs/README.md`:
+  - `uv` venvs and native Node modules built on Ubuntu 26.04 fail on NGC 24.04 (older glibc).
+  - LXQt settings don't carry back cleanly from Qt6 to Qt5.
+  - dconf settings (GTK theme, icons) are shared across GNOME, MATE and Cinnamon.
+- New risk: Arch's Podman version moves ahead of Ubuntu's. A newer Podman may upgrade the
+  shared nested-storage database so an older one can't read it. Test Arch followed by Ubuntu on
+  one home, and if it breaks, separate storage by Podman version.
+- **Defer the unified `desktops` image.** Shared homes already give most of its value:
+  `d_home_name=work d_target=kde d_run` switches desktops on the same home today. Its costs:
+  - Cleaning up autostart entries and D-Bus services when six desktops share one image is
+    open-ended work.
+  - The image would be roughly 7–9 GB.
+  - Live switching would loop inside `start.sh`, tangling the `wait -n` and home-lock logic.
+  - If it's still wanted, prototype with only `lxqt` and `xfce` first.
+- For the `$HOME` GUI installers, start with `install_podman_desktop` and Antigravity. Claude
+  Desktop depends on keyring setup baked into its image, and arm64 builds vary by app.
+
+### 03 Dashboard
+
+- Opening noVNC in normal browser tabs instead of iframes is correct; it's also the only place
+  Keyboard Lock can work.
+- Don't parse `d_info` text in `bridge.sh`. Add JSON output to `env.rc` (for example
+  `d_info --json` and `d_ls --json`) with tests; CLI users benefit too.
+- For auto-commit, run the existing `d_commit_watch` instead of reimplementing it in Python, to
+  keep one source of truth.
+- FastAPI via `uv` downloads packages on first run. Add `exclude-newer` (or pinned versions) to
+  the script so builds are reproducible.
+- Phase 1 should be read-only inventory plus launchers; build the dependency graph last.
+
+### 04 Nested and Podman Desktop
+
+- Replacing `d_promote_nested` with `d_home_dir` is a good change.
+- The original plan claimed `podman image scp` sends only changed layers. That's wrong: it does a
+  full save and load. The locked plan dropped the claim; keep it out.
+- Update the plan text to match what was built:
+  - The socket now starts at boot when `d_ssh=1` (`d_podman_sock=0` turns it off), so idle cost
+    is no longer zero.
+  - The script is `container/vnc-podman-sock`, not `container/podman-sock`.
+  - The NGC storage switch uses `/etc/containers/storage.conf`, not `CONTAINERS_STORAGE_CONF`.
+
+### 05 Networking and OpenShell
+
+- Build `isolated`, `priv` and `enclave` on `--internal` and plain bridge networks, and drop the
+  pasta wording. Add a test that traffic to the host's LAN is also blocked.
+- The OpenShell plan promises more than it can deliver:
+  - Many Node CLIs and Electron apps ignore `HTTPS_PROXY`, so with outbound traffic blocked
+    they'll simply fail rather than be governed.
+  - Agents that log in with OAuth or a subscription (Claude, Codex) keep tokens in `$HOME`,
+    which credential brokering can't hide.
+  - OpenShell's supervisor expects to manage its own workload containers, not wrap an existing
+    one.
+- Keep OpenShell as a research spike for now. A simpler middle step: `d_net=isolated` plus an
+  allowlist proxy sidecar on the same internal network.
+
+## Across all plans
+
+- `docs/plans/README.md` still says "Ready for Wave 1 implementation", though 1A and 1B are
+  done. Mark what's built and correct the text that drifted (listed under 04 above).
+- Label which checks only work on a real host (GPU, NFS, OpenShell, LAN egress) and which can
+  run nested.
+- Suggested order:
+  1. Hotkeys: `gnomewl` chord fix and `d_vnc` options.
+  2. Private networks (feasibility now confirmed).
+  3. JSON output in `env.rc`, then the dashboard.
+  4. GUI installers.
+  5. Unified `desktops` image and OpenShell, only if the earlier work shows a need.

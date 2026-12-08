@@ -4,7 +4,7 @@
 
 This directory contains the architecture roadmap and locked engineering plans expanding on [TODO.md](TODO.md) and top-level [../../TODO.md](../../TODO.md). Every plan preserves the project's core invariants: rootless Podman (`keep-id`), no general `sudo`, zero secret leakage (`VNC_PASSWORD` and API keys never in container env or cmdlines), architecture neutrality (`amd64` + `arm64`), and the `self-contained-layer` pattern (`container/<name>/env.rc`).
 
-Implementation reviews: [claude-review.md](claude-review.md) (Wave 1A/1B, `v1..agy_plan`).
+Reviews: [claude-review.md](claude-review.md) (Wave 1A/1B implementation, `v1..agy_plan`, and the locked plan decisions).
 
 ---
 
