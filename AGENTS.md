@@ -12,10 +12,11 @@ and nested rootless podman, in three layers:
   Dropbear SSH (`d_ssh=1`), `uv` (`/opt/uv`), persistent `/etc/pip/constraint.txt` pins
   (`nvpt`/`nvjax`), and nested podman; `gnome-antigravity` published to GHCR.
 - **desktops** on `browser`: `container/<desktop>/Containerfile` (one stage per `<distro>`):
-  Ubuntu `xfce`, `lxqt`, `gnome` (Flashback), `kde`, `mate`, `cinnamon`, Wayland `labwc`
-  and `gnomewl`; Debian `gnome` (Shell); Fedora `xfce`, `lxqt`; Arch `openbox`, Wayland
-  `labwc`, `hyprland` (GPU only); NVIDIA NGC (`nvpt`, `nvjax`, `nvcdl`) `lxqt`, `gnome`
-  (Flashback).
+  Ubuntu `xfce`, `lxqt`, `gnome` (Flashback), `kde`, `mate`, `cinnamon`, unified `desktops`
+  (`container/desktops/`: GNOME Flashback + LXQt X11 with `d_desktop` and `vnc-switch-desktop`),
+  Wayland `labwc` and `gnomewl`; Debian `gnome` (Shell); Fedora `xfce`, `lxqt`; Arch
+  `openbox`, Wayland `labwc`, `hyprland` (GPU only); NVIDIA NGC (`nvpt`, `nvjax`, `nvcdl`)
+  `lxqt`, `gnome` (Flashback), unified `desktops`.
 - **agent desktops** `<desktop>-<agent>`: `container/<agent>/Containerfile`:
   `lxqt-opencode` (Ubuntu, Fedora), `lxqt-antigravity` (Ubuntu, Fedora, `nvpt`, `nvjax`,
   `nvcdl`), `gnome-opencode` (Ubuntu), `gnome-antigravity` (Ubuntu, `nvpt`, `nvjax`,

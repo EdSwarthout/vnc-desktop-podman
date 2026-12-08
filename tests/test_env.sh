@@ -890,8 +890,8 @@ out=$(run_env "container=; d_targets_nvpt=(lxqt); d_targets_nvjax=(lxqt lxqt-ant
     source '$repo/env.rc'
     echo \"nvpt=\${d_targets_nvpt[*]}\"
     echo \"nvjax=\${d_targets_nvjax[*]}\"" 2>&1)
-if grep -Fxq -- 'nvpt=browser lxqt gnome lxqt-antigravity gnome-antigravity' <<< "$out" \
-   && grep -Fxq -- 'nvjax=browser lxqt gnome lxqt-antigravity gnome-antigravity' <<< "$out"; then
+if grep -Fxq -- 'nvpt=browser lxqt gnome lxqt-antigravity gnome-antigravity desktops' <<< "$out" \
+   && grep -Fxq -- 'nvjax=browser lxqt gnome lxqt-antigravity gnome-antigravity desktops' <<< "$out"; then
     pass "re-sourcing env.rc refreshes stale d_targets_nvpt and d_targets_nvjax"
 else
     fail "stale d_targets refresh" "got: $out"
@@ -1343,6 +1343,42 @@ if grep -Fxq 'http://127.0.0.1:6081/vnc.html?resize=remote&autoconnect=true' <<<
     pass "d_novnc supports d_novnc_params while refusing password=, and d_rdp forwards +grab-keyboard and d_rdp_opts"
 else
     fail "d_novnc / d_rdp hotkeys" "novnc=$out_novnc_q | bad=$out_novnc_bad | rdp=$out_rdp_hk"
+fi
+
+# 19. Unified multi-desktop target (Wave 3A: container/desktops/env.rc)
+mkdir -p "$tmp/de_u26/apt-cache-ubuntu/archives" "$tmp/de_nv/apt-cache-ubuntu/archives"
+out_de_u26=$(run_env "container=; source '$repo/env.rc'; source '$repo/env.rc'; d_dir='$tmp/de_u26'
+    d_target=desktops d_select 1
+    printf 'cnt_u=%s cnt_nv=%s\n' \"\$(printf '%s\n' \"\${d_targets_ubuntu[@]}\" | grep -cx desktops)\" \"\$(printf '%s\n' \"\${d_targets_nvpt[@]}\" | grep -cx desktops)\"
+    d_target=desktops d_build
+    echo '---RUN_DEF---'
+    VNC_PASSWORD=secret d_target=desktops d_run
+    echo '---RUN_LXQT---'
+    VNC_PASSWORD=secret d_target=desktops d_desktop=lxqt d_run
+    echo '---RUN_BAD---'
+    VNC_PASSWORD=secret d_target=desktops d_desktop='bad space' d_run 2>&1 || true")
+out_de_nv=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/de_nv'
+    d_distro=nvpt d_target=desktops d_select 1
+    d_distro=nvpt d_target=desktops d_build")
+sec_def=$(sed -n '/---RUN_DEF---/,/---RUN_LXQT---/p' <<< "$out_de_u26")
+sec_lxqt=$(sed -n '/---RUN_LXQT---/,/---RUN_BAD---/p' <<< "$out_de_u26")
+sec_bad=$(sed -n '/---RUN_BAD---/,$p' <<< "$out_de_u26")
+lxqt_env_cnt=$(grep -o -- '-e VNC_DESKTOP=lxqt' <<< "$sec_lxqt" | wc -l)
+if grep -Fq 'u26-desktops-6901' <<< "$out_de_u26" \
+   && grep -Fq 'cnt_u=1 cnt_nv=1' <<< "$out_de_u26" \
+   && grep -Fq -- "-f $repo/container/desktops/Containerfile" <<< "$out_de_u26" \
+   && grep -Fq -- '--target ubuntu' <<< "$out_de_u26" \
+   && grep -Fq -- 'BASE=localhost/vnc-desktop-ubuntu:browser-2604' <<< "$out_de_u26" \
+   && ! grep -Fq 'VNC_DESKTOP=' <<< "$sec_def" \
+   && [ "$lxqt_env_cnt" -eq 2 ] \
+   && grep -Fq "invalid d_desktop 'bad space'" <<< "$sec_bad" \
+   && ! grep -Fq '[podman run' <<< "$sec_bad" \
+   && grep -Fq 'nvpt2611-desktops-7601' <<< "$out_de_nv" \
+   && grep -Fq -- '--target nvpt' <<< "$out_de_nv" \
+   && grep -Fq -- 'BASE=localhost/vnc-desktop-nvpt:browser-2611' <<< "$out_de_nv"; then
+    pass "d_target=desktops builds on ubuntu/nvpt, passes VNC_DESKTOP once on d_desktop=<de>, rejects invalid names, and is idempotent on re-source"
+else
+    fail "d_target=desktops" "u26=$out_de_u26 | nv=$out_de_nv | lxqt_cnt=$lxqt_env_cnt"
 fi
 
 echo "$fails failed"

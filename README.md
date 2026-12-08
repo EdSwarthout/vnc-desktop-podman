@@ -19,11 +19,11 @@ Images build in three layers: a **distro** (`base` → `vnc` → `browser`), a
 
 | Distro | X11 desktops | Wayland desktops |
 |--------|--------------|------------------|
-| Ubuntu 26.04 | XFCE, LXQt, GNOME Flashback, KDE Plasma 6, MATE, Cinnamon | labwc, GNOME Shell 50 |
+| Ubuntu 26.04 | XFCE, LXQt, GNOME Flashback, KDE Plasma 6, MATE, Cinnamon, unified `desktops` (GNOME + LXQt) | labwc, GNOME Shell 50 |
 | Debian 13 | GNOME Shell 48 | — |
 | Fedora 45 | XFCE, LXQt | — |
 | Arch Linux | Openbox | labwc, Hyprland |
-| NVIDIA NGC PyTorch, JAX & CUDA-DL (Ubuntu 24.04) | LXQt, GNOME Flashback (+ Antigravity), with GPU | — |
+| NVIDIA NGC PyTorch, JAX & CUDA-DL (Ubuntu 24.04) | LXQt, GNOME Flashback, unified `desktops` (+ Antigravity), with GPU | — |
 
 Pick one with two variables: `d_distro=fedora d_target=lxqt d_run`. Every
 distro/desktop pair gets its own image tag, instance name, ports and home directory,

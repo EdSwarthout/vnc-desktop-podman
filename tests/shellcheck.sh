@@ -14,6 +14,9 @@ bash_scripts=(
     container/nvidia/env.rc
     container/grok/env.rc
     container/nested-mix/env.rc
+    container/desktops/env.rc
+    container/desktops/vnc-session
+    container/desktops/vnc-switch-desktop
     container/start.sh
     container/vnc-pkg
     container/vnc-podman-sock

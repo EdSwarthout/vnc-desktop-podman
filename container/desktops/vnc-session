@@ -1,0 +1,125 @@
+#!/bin/bash
+# vnc-session: unified multi-desktop session dispatcher for the `desktops` target.
+# Resolves the desktop in order:
+#   1. $VNC_DESKTOP (passed by `d_desktop=<de> d_run`), unless overridden by a live switch
+#   2. ~/.config/vnc-desktop/desktop (persisted by vnc-switch-desktop)
+#   3. /etc/vnc-desktop/default-desktop (image distro default, fallback: gnome)
+# Runs /usr/local/bin/vnc-session.<de> in its own process group. Normal logout (or
+# SIGTERM/SIGINT) cleans up the desktop's process group and exits so vncserver and the
+# container stop. A live switch (vnc-switch-desktop writes ~/.config/vnc-desktop/restart-session
+# and sends SIGUSR1 to /tmp/vnc-session.pid) tears down the old desktop process group and
+# immediately starts the newly selected desktop on the same VNC server without disconnecting.
+set -u
+
+conf_dir="$HOME/.config/vnc-desktop"
+desktop_file="$conf_dir/desktop"
+restart_file="$conf_dir/restart-session"
+pid_file="/tmp/vnc-session.pid"
+default_file="/etc/vnc-desktop/default-desktop"
+
+printf '%s\n' "$$" > "$pid_file"
+
+child_pid=''
+switch_req=0
+stopping=0
+
+_stop_child() {
+    local p=$child_pid
+    [ -n "$p" ] || return 0
+    # Child was started with setsid, so its PID is its process group ID.
+    kill -TERM -- "-$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null || true
+    local _
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+        kill -0 -- "-$p" 2>/dev/null || kill -0 "$p" 2>/dev/null || break
+        sleep 0.2
+    done
+    kill -KILL -- "-$p" 2>/dev/null || kill -KILL "$p" 2>/dev/null || true
+    wait "$p" 2>/dev/null || true
+    child_pid=''
+}
+
+# shellcheck disable=SC2329  # invoked via trap
+_on_term() {
+    stopping=1
+    rm -f "$restart_file" "$pid_file"
+    _stop_child
+    exit 0
+}
+
+# shellcheck disable=SC2329  # invoked via trap
+_on_switch() {
+    switch_req=1
+    _stop_child
+}
+
+trap '_on_term' TERM INT
+trap '_on_switch' USR1
+
+_default_desktop() {
+    local d=''
+    if [ -s "$default_file" ]; then
+        d=$(head -n 1 "$default_file" 2>/dev/null | tr -d '[:space:]')
+    fi
+    if [ -n "$d" ] && [ -x "/usr/local/bin/vnc-session.$d" ]; then
+        printf '%s\n' "$d"
+        return 0
+    fi
+    for s in /usr/local/bin/vnc-session.*; do
+        if [ -x "$s" ]; then
+            printf '%s\n' "${s##*.}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+_resolve_desktop() {
+    local override=${1:-} de='' def
+    def=$(_default_desktop) || { echo "vnc-session: no /usr/local/bin/vnc-session.* installed" >&2; return 1; }
+    if [ -n "$override" ]; then
+        de=$override
+    elif [ -n "${VNC_DESKTOP:-}" ]; then
+        de=$VNC_DESKTOP
+    elif [ -s "$desktop_file" ]; then
+        de=$(head -n 1 "$desktop_file" 2>/dev/null | tr -d '[:space:]')
+    else
+        de=$def
+    fi
+    if [[ ! $de =~ ^[a-z0-9_-]+$ ]] || [ ! -x "/usr/local/bin/vnc-session.$de" ]; then
+        echo "vnc-session: desktop '$de' is not installed in this image; falling back to '$def'" >&2
+        de=$def
+    fi
+    printf '%s\n' "$de"
+}
+
+override_de=''
+rc=0
+while true; do
+    switch_req=0
+    de=$(_resolve_desktop "$override_de") || exit 1
+    override_de=''
+    mkdir -p "$conf_dir"
+    printf '%s\n' "$de" > /tmp/vnc-session.current
+    echo "vnc-session: starting desktop '$de'" >&2
+
+    setsid "/usr/local/bin/vnc-session.$de" &
+    child_pid=$!
+    rc=0
+    wait "$child_pid" || rc=$?
+    _stop_child
+
+    [ "$stopping" -eq 0 ] || exit 0
+
+    if [ "$switch_req" -eq 1 ] || [ -e "$restart_file" ]; then
+        if [ -s "$restart_file" ]; then
+            override_de=$(head -n 1 "$restart_file" 2>/dev/null | tr -d '[:space:]')
+        fi
+        rm -f "$restart_file"
+        echo "vnc-session: switching desktop${override_de:+ to $override_de}" >&2
+        continue
+    fi
+    break
+done
+
+rm -f "$pid_file" /tmp/vnc-session.current
+exit "$rc"

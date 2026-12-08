@@ -5,6 +5,8 @@
 !container/archlinux/neatvnc-rebuild
 !container/chrome/install_chrome_devtools
 !container/cli-installers
+!container/desktops/vnc-session
+!container/desktops/vnc-switch-desktop
 !container/gnomewl/grd-set-credentials
 !container/gnomewl/mock-logind.py
 !container/gnomewl/mock-session-manager.py

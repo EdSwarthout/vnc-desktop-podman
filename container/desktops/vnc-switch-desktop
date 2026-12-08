@@ -1,0 +1,165 @@
+#!/bin/bash
+# vnc-switch-desktop [--list | --now | --save-only] [DESKTOP]:
+# Choose the desktop environment for the unified `desktops` image.
+# Persists the choice in ~/.config/vnc-desktop/desktop and optionally switches the
+# running VNC session immediately (via ~/.config/vnc-desktop/restart-session + SIGUSR1
+# to /tmp/vnc-session.pid) without stopping the container or dropping VNC clients.
+set -euo pipefail
+
+conf_dir="$HOME/.config/vnc-desktop"
+desktop_file="$conf_dir/desktop"
+restart_file="$conf_dir/restart-session"
+pid_file="/tmp/vnc-session.pid"
+current_file="/tmp/vnc-session.current"
+
+usage() {
+    cat <<'EOF'
+Usage: vnc-switch-desktop [--list] [--now | --save-only] [DESKTOP]
+
+Switches the desktop environment in a unified `desktops` image.
+Without arguments on a graphical display, opens a desktop picker dialog.
+
+Options:
+  --list        List installed desktops in this image and exit
+  --now         Switch the active session immediately (no confirmation prompt)
+  --save-only   Save to ~/.config/vnc-desktop/desktop for the next boot without switching now
+  -h, --help    Show this help
+EOF
+}
+
+installed_desktops() {
+    local s
+    for s in /usr/local/bin/vnc-session.*; do
+        [ -x "$s" ] && printf '%s\n' "${s##*.}"
+    done | sort
+}
+
+desktop_label() {
+    case $1 in
+        gnome) echo "GNOME Flashback (X11)" ;;
+        lxqt)  echo "LXQt (X11)" ;;
+        xfce)  echo "XFCE (X11)" ;;
+        kde)   echo "KDE Plasma (X11)" ;;
+        mate)  echo "MATE (X11)" ;;
+        cinnamon) echo "Cinnamon (X11)" ;;
+        openbox) echo "Openbox (X11)" ;;
+        *)     echo "$1" ;;
+    esac
+}
+
+current_desktop() {
+    if [ -s "$current_file" ]; then
+        head -n 1 "$current_file" 2>/dev/null | tr -d '[:space:]'
+    elif [ -s "$desktop_file" ]; then
+        head -n 1 "$desktop_file" 2>/dev/null | tr -d '[:space:]'
+    elif [ -s /etc/vnc-desktop/default-desktop ]; then
+        head -n 1 /etc/vnc-desktop/default-desktop 2>/dev/null | tr -d '[:space:]'
+    fi
+}
+
+mode=''
+target=''
+while [ $# -gt 0 ]; do
+    case $1 in
+        -h|--help) usage; exit 0 ;;
+        --list) installed_desktops; exit 0 ;;
+        --now) mode=now ;;
+        --save-only) mode=save ;;
+        -*) echo "vnc-switch-desktop: unknown option: $1" >&2; usage >&2; exit 2 ;;
+        *)
+            if [ -n "$target" ]; then
+                echo "vnc-switch-desktop: unexpected argument: $1" >&2; exit 2
+            fi
+            target=$1 ;;
+    esac
+    shift
+done
+
+mapfile -t desktops < <(installed_desktops)
+if [ "${#desktops[@]}" -eq 0 ]; then
+    echo "vnc-switch-desktop: no /usr/local/bin/vnc-session.* launchers found in this image" >&2
+    exit 1
+fi
+
+cur=$(current_desktop || true)
+use_gui=0
+if [ -n "${DISPLAY:-}" ] && command -v zenity >/dev/null 2>&1; then
+    use_gui=1
+fi
+
+if [ -z "$target" ]; then
+    if [ "$use_gui" -eq 1 ]; then
+        args=(--list --radiolist --title="Switch Desktop Environment"
+              --text="Select a desktop environment (current: ${cur:-unknown}):"
+              --column="" --column="ID" --column="Desktop" --hide-column=2 --print-column=2
+              --width=420 --height=260)
+        for d in "${desktops[@]}"; do
+            sel=FALSE
+            [ "$d" = "$cur" ] && sel=TRUE
+            args+=("$sel" "$d" "$(desktop_label "$d")")
+        done
+        target=$(zenity "${args[@]}" 2>/dev/null) || exit 0
+        [ -n "$target" ] || exit 0
+    elif [ -t 0 ]; then
+        echo "Installed desktops (current: ${cur:-unknown}):"
+        i=1
+        for d in "${desktops[@]}"; do
+            mark=''
+            [ "$d" = "$cur" ] && mark=' (current)'
+            printf '  %d) %-10s %s%s\n' "$i" "$d" "$(desktop_label "$d")" "$mark"
+            i=$((i + 1))
+        done
+        printf 'Choose desktop [1-%d or name]: ' "${#desktops[@]}"
+        read -r choice
+        if [[ $choice =~ ^[0-9]+$ ]] && [ "$choice" -ge 1 ] && [ "$choice" -le "${#desktops[@]}" ]; then
+            target=${desktops[$((choice - 1))]}
+        else
+            target=$choice
+        fi
+    else
+        echo "Installed desktops (current: ${cur:-unknown}): ${desktops[*]}"
+        echo "Run: vnc-switch-desktop [--now|--save-only] <desktop>"
+        exit 0
+    fi
+fi
+
+if [[ ! $target =~ ^[a-z0-9_-]+$ ]] || [ ! -x "/usr/local/bin/vnc-session.$target" ]; then
+    echo "vnc-switch-desktop: '$target' is not installed (available: ${desktops[*]})" >&2
+    exit 1
+fi
+
+mkdir -p "$conf_dir"
+printf '%s\n' "$target" > "$desktop_file"
+
+if [ -z "$mode" ]; then
+    if [ "$use_gui" -eq 1 ]; then
+        if zenity --question --title="Switch Desktop Environment" \
+            --text="Saved '$target' ($(desktop_label "$target")) as your desktop.\n\nSwitch now? This restarts the desktop session (open desktop apps will close)." \
+            --ok-label="Switch Now" --cancel-label="Next Restart Only" 2>/dev/null; then
+            mode=now
+        else
+            mode=save
+        fi
+    else
+        mode=save
+    fi
+fi
+
+if [ "$mode" = save ]; then
+    echo "vnc-switch-desktop: saved '$target' to $desktop_file (will apply on next restart)"
+    exit 0
+fi
+
+# Live switch: write target to restart-session and signal vnc-session (SIGUSR1)
+printf '%s\n' "$target" > "$restart_file"
+if [ -s "$pid_file" ]; then
+    spid=$(head -n 1 "$pid_file" 2>/dev/null | tr -d '[:space:]')
+    if [[ $spid =~ ^[0-9]+$ ]] && kill -0 "$spid" 2>/dev/null; then
+        echo "vnc-switch-desktop: switching active session to '$target'"
+        kill -USR1 "$spid"
+        exit 0
+    fi
+fi
+
+rm -f "$restart_file"
+echo "vnc-switch-desktop: saved '$target' to $desktop_file (no live vnc-session PID found; restart container to apply)" >&2

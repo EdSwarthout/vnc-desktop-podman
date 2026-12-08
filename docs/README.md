@@ -28,6 +28,7 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `container/`    | What the images are built from (you normally don't touch it): |
 | `container/deb/`, `fedora/`, `archlinux/` | `Containerfile` with the distro's stages `base` → `vnc` → `browser` (`deb/` is shared by Ubuntu and Debian; see [Images](#images)) |
 | `container/xfce/`, `lxqt/`, `gnome/`, `kde/`, `mate/`, `cinnamon/`, `openbox/`, `labwc/`, `gnomewl/`, `hyprland/` | Desktops: a `Containerfile` with one stage per distro that has the desktop, built on that distro's `browser` (`labwc/`, `gnomewl/`, and `hyprland/` also have their session scripts, configs, or hooks) |
+| `container/desktops/` | Unified multi-desktop target (`d_target=desktops`, Ubuntu & NVIDIA NGC): co-installs GNOME Flashback + LXQt (X11) with `d_desktop=gnome\|lxqt` and live `vnc-switch-desktop` ([README](../container/desktops/README.md)) |
 | `container/opencode/`, `antigravity/`, `claude/`, `codex/`, `grok/` | [Agent desktops](#agent-desktops): a `Containerfile` with one stage per distro, built on a desktop, and a README |
 | `container/chrome/` | `devtools`: a `Containerfile` and `install_chrome_devtools`, Ubuntu's `gnome` + Chrome Canary and browser tools |
 | `container/cli-installers/` | CLI (`install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`) and `$HOME` GUI app (`install_{podman,antigravity,opencode,codex,cursor,claude}_desktop`) installers, in every `browser` stage (see [CLI installers](#cli-installers)) |
@@ -203,6 +204,16 @@ background for the menu: **Terminal**, **Chromium**, the window list, and **Exit
 which ends the session and stops the container. There is no panel. A
 `~/.config/openbox/menu.xml` of your own replaces the image's menu; a
 `~/.config/openbox/autostart` runs in addition to the image's.
+
+**Unified `desktops` target (`d_target=desktops`):** on Ubuntu 26.04 and the NVIDIA NGC
+distros (`nvpt`, `nvjax`, `nvcdl`), `container/desktops/` co-installs **GNOME Flashback**
+(default) and **LXQt** (X11) in a single image on top of `browser`. Pick a desktop at boot
+with `d_desktop=lxqt d_run` (or `d_desktop=gnome`), or switch live inside the running
+session via **System → Switch Desktop Environment** (`vnc-switch-desktop --now lxqt`,
+persisted in `~/.config/vnc-desktop/desktop`) without stopping the container or dropping
+VNC clients. Pair with the [`$HOME` GUI installers](#cli-installers) and shared homes
+(`d_home_name`) to run multiple desktops and GUI apps from one image. See
+[container/desktops/README.md](../container/desktops/README.md).
 
 ### Wayland desktops
 

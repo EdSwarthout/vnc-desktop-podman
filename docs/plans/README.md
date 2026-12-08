@@ -1,6 +1,6 @@
 # `vnc-desktop-podman` Project Plans & Locked Design Roadmap
 
-> **Status:** All 5 plans reviewed and locked via `/grill-me`. Wave 1 (1A, 1B, 1C) and Wave 2B (`$HOME` GUI installers — finishes Plan 04 and Plan 02's GUI installers) are implemented. Wave 2A (Plan 05) and Wave 3A (unified `desktops` target, scoped to Ubuntu `lxqt` + `gnome` X11 only; Wayland postponed) are postponed.
+> **Status:** All 5 plans reviewed and locked via `/grill-me`. Wave 1 (1A, 1B, 1C), Wave 2B (`$HOME` GUI installers — finishes Plan 04 and Plan 02's GUI installers), and Wave 3A (unified `desktops` target, scoped to Ubuntu & NGC `lxqt` + `gnome` X11 subset; Wayland postponed) are implemented. Wave 2A (Plan 05) is postponed.
 
 This directory contains the architecture roadmap and locked engineering plans expanding on [TODO.md](TODO.md) and top-level [../../TODO.md](../../TODO.md). Every plan preserves the project's core invariants: rootless Podman (`keep-id`), no general `sudo`, zero secret leakage (`VNC_PASSWORD` and API keys never in container env or cmdlines), architecture neutrality (`amd64` + `arm64`), and the `self-contained-layer` pattern (`container/<name>/env.rc`).
 
@@ -56,6 +56,6 @@ flowchart TD
 2. **Wave 2 — `$HOME` GUI Installers *(2B Done)* & Networking Isolation *(2A Postponed)*:**
    - **2B — `$HOME` GUI App Installers ([Plan 02](02-shared-homes-and-unified-images.md) & [Plan 04](04-podman-nested-and-desktop.md)) *(Done)*:** `install_podman_desktop` and `install_{antigravity,opencode,claude,codex,cursor}_desktop` in `container/cli-installers/` (install into `~/.local/`, persist across rebuilds and shared homes; `install_antigravity_desktop` installs the Python SDK by default with `--no-sdk` to skip).
    - **2A — Private & OpenShell Networking ([Plan 05](05-networking-private-and-openshell.md)) *(Postponed)*:** `container/network/env.rc` (`isolated`, `priv:<name>`, `enclave:<name>`, `d_host_ports`) and host-level `container/openshell/` (`d_net=openshell` + starter YAML policies).
-3. **Wave 3 — Unified `desktops` Image *(3A Postponed)* & Host Dashboard:**
-   - **3A — Unified `desktops` Target ([Plan 02](02-shared-homes-and-unified-images.md) Part B) *(Postponed; Wayland postponed — Ubuntu scoped to `lxqt` + `gnome` X11 subset)*:** `container/desktops/`, `d_desktop=<de>`, and `vnc-switch-desktop`.
+3. **Wave 3 — Unified `desktops` Image *(3A Done — X11 `lxqt` + `gnome` subset)* & Host Dashboard:**
+   - **3A — Unified `desktops` Target ([Plan 02](02-shared-homes-and-unified-images.md) Part B) *(Done — Ubuntu & NGC `lxqt` + `gnome` X11 subset; Wayland postponed)*:** `container/desktops/`, `d_desktop=<de>`, and `vnc-switch-desktop`.
    - **3B — Host Dashboard ([Plan 03](03-host-dashboard.md)):** `dashboard/` (`uv` FastAPI + WebSockets + vanilla JS SPA) exposing all implemented features in one control plane.
