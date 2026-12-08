@@ -977,7 +977,8 @@ else
 fi
 
 # d_info tags [shared] and [custom], and d_run_new skips used slot homes while allowing an existing shared home
-mkdir -p "$tmp/sh_new/home-work" "$tmp/sh_new/u26-lxqt-6901"
+# (and a shared home whose name happens to end in a port, home-foo-6902, doesn't take that port)
+mkdir -p "$tmp/sh_new/home-work" "$tmp/sh_new/u26-lxqt-6901" "$tmp/sh_new/home-foo-6902"
 out_new=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/sh_new'; d_home_name=work d_run_new")
 out_info_sh=$(run_env "VNC_PASSWORD=topsecret container=; source '$repo/env.rc'; d_dir='$tmp/sh_new'; d_home_name=work d_info 2")
 out_info_cu=$(run_env "VNC_PASSWORD=topsecret container=; source '$repo/env.rc'; d_dir='$tmp/sh_new'; d_home_dir='$tmp/sh_new/custom1' d_info 2")
@@ -1130,14 +1131,15 @@ else
 fi
 
 # 17. Nested Podman mix-and-match & remote socket (Wave 1B: container/nested-mix/env.rc):
-# d_img_list_in (running, stopped container, raw home dir, and dir mounted by running container),
+# d_img_list_in (running, stopped container, stopped container whose shared home a running one
+# mounts, raw home dir, and dir mounted by running container),
 # d_img_pull_from (streaming save|load + :tag retag + pipefail), d_img_push_to (default/explicit
 # image + missing image error + nested retag), and d_podman_remote (add/ls/rm over d_ssh=1).
 mkdir -p "$tmp/nmix/raw-home" "$tmp/nmix/live-home"
 out_nmix_ls=$(run_env "container=; source '$repo/env.rc'; source '$repo/env.rc'; d_dir='$tmp/nmix'
     podman() {
         if [ \"\${1:-}\" = container ] && [ \"\${2:-}\" = exists ]; then
-            [[ \"\$3\" == u26-lxqt-6901 || \"\$3\" == stopped-c ]]; return
+            [[ \"\$3\" == u26-lxqt-6901 || \"\$3\" == stopped-c || \"\$3\" == stopped-shared ]]; return
         fi
         if [ \"\${1:-}\" = inspect ]; then
             [ \"\$4\" = u26-lxqt-6901 ] && echo running || echo exited; return 0
@@ -1146,7 +1148,7 @@ out_nmix_ls=$(run_env "container=; source '$repo/env.rc'; source '$repo/env.rc';
             case \"\$4\" in
                 *'{{range .Mounts}}'*)
                     if [ \"\$5\" = stopped-c ]; then printf '%s\t/home/tester\n' '$tmp/nmix/stopped-home'
-                    elif [ \"\$5\" = u26-lxqt-6901 ]; then printf '%s\t/home/tester\n' '$tmp/nmix/live-home'; fi ;;
+                    elif [ \"\$5\" = u26-lxqt-6901 ] || [ \"\$5\" = stopped-shared ]; then printf '%s\t/home/tester\n' '$tmp/nmix/live-home'; fi ;;
                 *'{{.ImageName}}'*) echo localhost/vnc-desktop-ubuntu:lxqt-2604 ;;
             esac
             return 0
@@ -1157,17 +1159,21 @@ out_nmix_ls=$(run_env "container=; source '$repo/env.rc'; source '$repo/env.rc';
     d_select 1 >/dev/null
     echo '---RUNNING---'; d_img_list_in --format '{{.Repository}}'
     echo '---STOPPED---'; d_img_list_in stopped-c
+    echo '---STOPSHARED---'; d_img_list_in stopped-shared
     echo '---RAWDIR---';  d_img_list_in '$tmp/nmix/raw-home'
     echo '---LIVEDIR---'; d_img_list_in '$tmp/nmix/live-home'" 2>&1)
 sec_run=$(sed -n '/---RUNNING---/,/---STOPPED---/p' <<< "$out_nmix_ls")
-sec_stp=$(sed -n '/---STOPPED---/,/---RAWDIR---/p' <<< "$out_nmix_ls")
+sec_stp=$(sed -n '/---STOPPED---/,/---STOPSHARED---/p' <<< "$out_nmix_ls")
+sec_sts=$(sed -n '/---STOPSHARED---/,/---RAWDIR---/p' <<< "$out_nmix_ls")
 sec_raw=$(sed -n '/---RAWDIR---/,/---LIVEDIR---/p' <<< "$out_nmix_ls")
 sec_liv=$(sed -n '/---LIVEDIR---/,$p' <<< "$out_nmix_ls")
 if grep -Fq '[podman exec u26-lxqt-6901 setpriv --inh-caps=-all --ambient-caps=-all podman images --format {{.Repository}}]' <<< "$sec_run" \
    && grep -Fq "[podman run --rm --security-opt label=disable --security-opt unmask=/proc/* --device /dev/fuse -v $tmp/nmix/stopped-home:/home/tester localhost/vnc-desktop-ubuntu:lxqt-2604 setpriv --inh-caps=-all --ambient-caps=-all podman images]" <<< "$sec_stp" \
+   && grep -Fq '[podman exec u26-lxqt-6901 setpriv --inh-caps=-all --ambient-caps=-all podman images]' <<< "$sec_sts" \
+   && ! grep -Fq '[podman run' <<< "$sec_sts" \
    && grep -Fq "[podman run --rm --security-opt label=disable --security-opt unmask=/proc/* --device /dev/fuse -v $tmp/nmix/raw-home:/home/tester vnc-desktop-ubuntu:lxqt-2604 setpriv --inh-caps=-all --ambient-caps=-all podman images]" <<< "$sec_raw" \
    && grep -Fq '[podman exec u26-lxqt-6901 setpriv --inh-caps=-all --ambient-caps=-all podman images]' <<< "$sec_liv"; then
-    pass "d_img_list_in targets running containers (exec), stopped containers (run --rm), raw dirs, and live-mounted dirs (exec)"
+    pass "d_img_list_in targets running containers (exec), stopped containers (run --rm, or exec where a running one shares the home), raw dirs, and live-mounted dirs (exec)"
 else
     fail "d_img_list_in" "got: $out_nmix_ls"
 fi

@@ -90,9 +90,10 @@ fi
 vncdir=~/.config/tigervnc
 mkdir -p "$vncdir"
 # First boot — or a shared home previously booted on X11 and now booted on Wayland
-# (wayvnc needs passwd.plain) or gnomewl (grd/d_rdp needs rdp-pass): populate any
-# missing credential file from passwd.init (written by d_run) or $VNC_PASSWORD (plain
-# `podman run -e`). -s, not -f: a failed vncpasswd leaves an empty file. Either way the
+# (wayvnc needs passwd.plain) or gnomewl (grd/d_rdp needs rdp-pass): a password from
+# passwd.init (written by d_run) or $VNC_PASSWORD (plain `podman run -e`) rewrites every
+# credential file this image uses, so X11, Wayland and RDP logins of a shared home never
+# drift apart. -s, not -f: a failed vncpasswd leaves an empty file. Either way the
 # clear-text copies go: passwd.init is deleted and VNC_PASSWORD isn't passed on.
 pw=
 if [ -s "$vncdir/passwd.init" ]; then
@@ -102,19 +103,19 @@ elif [ ! -s "$vncdir/passwd" ]; then
 elif [ -n "${VNC_PASSWORD:-}" ]; then
     pw=$VNC_PASSWORD
 fi
-if [ ! -s "$vncdir/passwd" ]; then
+if [ -n "$pw" ]; then
     ( umask 077; printf '%s\n' "$pw" | vncpasswd -f > "$vncdir/passwd" )
-fi
-# A Wayland desktop's wayvnc logs in with user name + password, and TigerVNC's passwd
-# file keeps only the first 8 characters: keep the whole password for it (vnc-wayland).
-if [ -x /usr/local/bin/vnc-wayland ] && [ ! -s "$vncdir/passwd.plain" ] && [ -n "$pw" ]; then
-    ( umask 077; printf '%s' "$pw" > "$vncdir/passwd.plain" )
-fi
-# gnomewl's RDP login (gnome-remote-desktop, for the bridge and d_rdp) is the VNC
-# password too; without passwd.init/VNC_PASSWORD (nested: a copy of the parent's passwd)
-# vnc-session makes a random one.
-if [ -x /usr/libexec/gnome-remote-desktop-daemon ] && [ ! -s ~/.config/vnc-desktop/rdp-pass ] && [ -n "$pw" ]; then
-    ( umask 077; mkdir -p ~/.config/vnc-desktop && printf '%s' "$pw" > ~/.config/vnc-desktop/rdp-pass )
+    # A Wayland desktop's wayvnc logs in with user name + password, and TigerVNC's passwd
+    # file keeps only the first 8 characters: keep the whole password for it (vnc-wayland).
+    if [ -x /usr/local/bin/vnc-wayland ] || [ -s "$vncdir/passwd.plain" ]; then
+        ( umask 077; printf '%s' "$pw" > "$vncdir/passwd.plain" )
+    fi
+    # gnomewl's RDP login (gnome-remote-desktop, for the bridge and d_rdp) is the VNC
+    # password too; without passwd.init/VNC_PASSWORD (nested: a copy of the parent's
+    # passwd) vnc-session makes a random one.
+    if [ -x /usr/libexec/gnome-remote-desktop-daemon ] || [ -s ~/.config/vnc-desktop/rdp-pass ]; then
+        ( umask 077; mkdir -p ~/.config/vnc-desktop && printf '%s' "$pw" > ~/.config/vnc-desktop/rdp-pass )
+    fi
 fi
 rm -f "$vncdir/passwd.init"
 unset VNC_PASSWORD pw

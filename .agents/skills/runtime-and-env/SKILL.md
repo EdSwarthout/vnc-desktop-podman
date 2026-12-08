@@ -86,9 +86,11 @@ description: >-
 - **VNC password flow**: never in container env. `d_run` writes mode-600 `passwd.init` when
   `passwd` is missing or when switching an existing home to a Wayland (`passwd.plain`) or
   `gnomewl` (`rdp-pass`) target (nested without `VNC_PASSWORD` copies parent's `passwd` /
-  `passwd.plain`); `start.sh` runs `vncpasswd -f`, populates any missing
-  `~/.config/tigervnc/passwd.plain` (`vnc-wayland` images) or `~/.config/vnc-desktop/rdp-pass`
-  (`gnome-remote-desktop` images), deletes `passwd.init`, and unsets `VNC_PASSWORD`.
+  `passwd.plain`); given a password (`passwd.init` or
+  `$VNC_PASSWORD`), `start.sh` rewrites `passwd` (`vncpasswd -f`) and
+  `~/.config/tigervnc/passwd.plain` / `~/.config/vnc-desktop/rdp-pass` (for `vnc-wayland` /
+  `gnome-remote-desktop` images, or when the shared home already has them) so all logins
+  match, deletes `passwd.init`, and unsets `VNC_PASSWORD`.
   Passwords go to helpers on stdin, never on a command line.
 - **Session indirection**: `~/.config/tigervnc/xstartup` only runs `/usr/local/bin/vnc-session`
   under `dbus-launch`, so homes work across images. Shared `container/vncserver-wrapper`

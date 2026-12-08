@@ -101,7 +101,9 @@ The apt cache stays `ubuntu`'s, also when NGC moves to a newer Ubuntu.
   `rootless_storage_path = "$HOME/.local/share/containers/storage-cni"` (checked in
   `tests/nvidia.sh`) so a sequential shared home (`d_home_name` / `d_home_dir`) never
   collides with Podman 5's `defaultNetworkBackend = netavark` in
-  `~/.local/share/containers/storage`.
+  `~/.local/share/containers/storage`. Nested images an NGC home pulled before this switch
+  stay in `storage/` but aren't listed; the file replaces the packaged defaults (Ubuntu
+  24.04 keeps them in `/usr/share/containers/storage.conf`), so add any other setting there.
 - Development tools are listed explicitly in stage `nvidia` (from `../deb`'s base list +
   `graphviz`; `apt-get` treats already-installed packages as no-ops); deliberately out:
   npm (hundreds of node-* packages; `vnc-pkg install npm`), gitg, freerdp3-x11 (not in

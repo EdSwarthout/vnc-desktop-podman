@@ -619,11 +619,17 @@ desktops, distros, and agent desktops:
   `~/.config/vnc-desktop/.home.lock`, including across host and nested containers). Stop
   the running container before starting another on the same home, so Chrome and Electron
   agent profiles never collide.
-- Switching an X11-initialized home to `labwc`/`hyprland` or `gnomewl` automatically
-  populates `passwd.plain` or `rdp-pass` from `$VNC_PASSWORD` on `d_run`, and NVIDIA NGC
-  images (Podman 4 / CNI) isolate their nested container storage at
+- Switching an X11-initialized home to `labwc`/`hyprland` or `gnomewl` makes `d_run`
+  pass `$VNC_PASSWORD` in again: `start.sh` then rewrites `passwd`, `passwd.plain` and
+  `rdp-pass` together, so X11, Wayland and RDP logins of the home always match.
+- NVIDIA NGC images (Podman 4 / CNI) keep their nested container storage at
   `~/.local/share/containers/storage-cni` so sharing a home with Podman 5 distros
-  (`netavark`) never clashes.
+  (`netavark`) never clashes. Nested images an NGC home pulled before this change stay in
+  `~/.local/share/containers/storage` but are no longer listed (pull them again, or delete
+  that directory with `podman unshare rm -rf` to reclaim the space).
+- Shared homes live in each distro's homes dir (`d_homes0[<distro>]`, default `$d_dir`):
+  `d_home_name=work` is one home across distros only while no distro has its own
+  `d_homes0` entry (otherwise use `d_home_dir`).
 - `d_rm` keeps a shared or custom home by default; pass `d_rm --rm-home` to delete it
   (refused while any other container still mounts it). `d_test` and `d_screenshots` always
   use a fresh throwaway home even when `d_home_name` or `d_home_dir` is set in `.env`.
