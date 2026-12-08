@@ -1,131 +1,131 @@
 # Shared Homes & Unified ("All-in-One") Images Plan
 
-## 1. Overview
-
-Currently, `vnc-desktop-podman` isolates both **homes** and **images** along `[distro] × [desktop] × [agent]`:
-- Each `(distro, target, N)` tuple gets its own directory `$d_dir/<short_distro>-<short_target>-<port>` (e.g. `u26-lxqt-6901`, `u26-gnome-agy-7201`).
-- Each desktop (`xfce`, `lxqt`, `gnome`, `kde`, …) and agent desktop (`gnome-antigravity`, `gnome-claude`, `lxqt-opencode`, …) is a distinct container image (`vnc-desktop-<distro>:<target>[-<ver>]`).
-- **Agent CLI installers** (`install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`) are **already unified** in every distro's `browser` stage and install into `~/.local/bin` / `$HOME`, persisting across rebuilds.
-
-This plan covers the next two major steps from `TODO.md`:
-1. **Part A — Single Host Home for All:** Allowing one host home directory to be shared across Distro Desktops, Agent Desktops, and Agent CLIs (either **sequentially** when switching desktops/distros on the same projects/credentials, or **concurrently** across simultaneous containers).
-2. **Part B — Single Image for All:** Providing unified "all-agents" and/or "all-desktops" images so users can pull/build **one** image and choose their desktop or agent app at runtime without rebuilding or pulling 10 separate images.
+> **Design Status:** Locked (`/grill-me` review complete)
+> - **Shared Homes:** **Strictly sequential full-home sharing** (`d_run` refuses to start a second container on an already-mounted running home; Chrome/Electron profiles are never split). Selected via `d_home_name=<name>` (`$d_dir/home-<name>`) or `d_home_dir=<path>` (explicit path, including nested container homes). Protected in `d_rm`. Nested Podman storage is separated **only** across incompatible network backends (Podman 4 `cni` vs. Podman 5 `netavark`).
+> - **Unified Images:**
+>   1. **Multi-Desktop Image (`d_target=desktops` per distro):** Bundles all of a distro's X11 + non-GPU Wayland desktops into a single image, selected via `d_desktop=<de>` at `d_run` time and persisted in `~/.config/vnc-desktop/desktop` via an in-desktop **"Switch Desktop"** launcher.
+>   2. **GUI Agent Apps via Runtime `$HOME` Installers (`install_*_desktop`):** Keep unified desktop images lean by providing runtime installers in `container/cli-installers/` that install GUI agent apps into `~/.local/` (persisting across rebuilds and shared homes!), rather than baking all 5 Electron apps (~2.5 GB) into one image. (Existing single-agent `<desktop>-<agent>` images remain unchanged.)
 
 ---
 
-## 2. Part A: Single Host Home for All Desktops, Distros & Agents
+## 1. Part A: Single Host Home for All Desktops, Distros & Agents
 
-### 2.1 What Already Works Today
-- **Session Indirection (`xstartup` → `/usr/local/bin/vnc-session`):** Designed specifically so `$HOME/.config/tigervnc/xstartup` does not hardcode a desktop! Switching a home from `lxqt` to `xfce` to `gnome-antigravity` already launches the new image's desktop.
-- **Agent CLI Installs:** Tools installed into `~/.local/bin`, `~/.claude`, `~/.codex`, `~/.config/opencode`, `~/Projects`, `~/.ssh`, and `~/.gitconfig` already work across images (provided CPU arch `amd64`/`arm64` and glibc baseline match).
-- **Dynamic Prompt (`$D_NAME`):** `start.sh` sets `PS1` from `$D_NAME` when `$D_NAME != $HOSTNAME`.
+### 1.1 How Sequential Full-Home Sharing Works
+- One host directory holds the user's complete `$HOME` (`~/Projects`, `~/.ssh`, `~/.gitconfig`, `~/.local/bin` CLIs, `~/.local/opt` GUI apps, Chrome profile, and coding-agent credentials/sessions).
+- **Strictly Sequential Active Lock:**
+  - Only **one running container** may mount a given `$d_home` at a time.
+  - Before starting, `d_run` (and `d_run_cmd` when requested, though `d_exec` should be preferred while an instance is up) checks running containers:
+    1. Top-level containers (`podman ps -q` → inspect destination `/home/$d_user` source path, normalized with `realpath`).
+    2. Nested cross-level check: if `$d_home` lies under a running parent container's `$parent_home/Containers/<nested>`, `d_run` also checks `podman exec <parent> podman ps` to ensure that nested container isn't currently running inside the parent (and vice versa inside a container!).
+  - If mounted by a running container `<other>`, `d_run` refuses cleanly:
+    `d_run: home $d_home is currently in use by running container <other> (stop it first: podman stop <other>)`.
+  - Because sharing is strictly sequential, **Chrome and Electron GUI profiles (`~/.config/google-chrome`, `~/.config/Antigravity`, `~/.config/Claude`, `~/.config/ai.opencode.desktop`, `~/.config/Cursor`) work unmodified** across desktops and distros without `SingletonLock` conflicts or profile splitting!
 
-### 2.2 Critical Collisions Discovered in Audit (and How to Fix Them)
-
-#### Bug 1: `start.sh` VNC → Wayland / `gnomewl` Password Bootstrap Skip
-- **Finding:** In [container/start.sh](../../container/start.sh#L80-L98), `passwd.plain` (required by `wayvnc` on `labwc`/`hyprland`) and `~/.config/vnc-desktop/rdp-pass` (required by `gnomewl` for `d_rdp` and consistent RDP auth) are **only** written inside `if [ ! -s "$vncdir/passwd" ]; then`!
-- **Impact:** If a shared home boots **first** on an X11 desktop (`gnome`, `lxqt`, etc.), `passwd` is created and `passwd.init` is deleted. When that same home later boots on `labwc` or `gnomewl`, `[ ! -s "$vncdir/passwd" ]` is false—so `passwd.plain` (full >8-char password) and `rdp-pass` are never written!
-- **Fix:**
-  - In `env.rc`'s `_d_vnc_password`, if `VNC_PASSWORD` is set and the target needs `passwd.plain` (`d_wayland_desktops`) or `rdp-pass` (`gnomewl`) and that file is missing in `$d_home`, write `passwd.init` again so `start.sh` refreshes the missing credential file and deletes `passwd.init`.
-  - In `start.sh`, decouple `passwd.plain` and `rdp-pass` creation from `[ ! -s "$vncdir/passwd" ]`: whenever `passwd.init` is present (or `passwd` exists and can be 8-char fallback-decoded when offline), populate any missing `passwd.plain` / `rdp-pass`, then `rm -f "$vncdir/passwd.init"`.
-
-#### Collision 2: Concurrent Containers Sharing One Home (`~/.Xauthority`, PID/Lock files)
-- **Finding:** When **two** containers mount the same `$d_home` at the same time, both run `Xtigervnc :1` and write X11 cookies for `:1` into `~/.Xauthority` (and Wayland/session logs into fixed paths). Because each container has a different hostname (`u26-lxqt-6901` vs `u26-gnome-agy-7201`), Xauthority entries keyed by `<hostname>/unix:1` mostly coexist **except** in nested mode (`utsns = "host"`), where both share the parent's hostname and overwrite `unix:1`'s MIT-MAGIC-COOKIE-1, breaking X11 clients in the first container!
-- **Fix:** Set `export XAUTHORITY="/tmp/.Xauthority"` in `container/vncserver-wrapper` before starting `Xtigervnc` and `xstartup` (`/tmp` is already a per-container `--tmpfs=/tmp` in `_d_run_args`!). Update `_d_session_sh` / `d_exec -s` (which already forwards `XAUTHORITY` from `/proc/$p/environ`!) so `d_exec -s` picks it up seamlessly.
-
-#### Collision 3: Nested Podman Storage (`~/.local/share/containers/storage`)
-- **Finding 3a (Cross-distro CNI vs Netavark):** Documented in [TODO.md](../../TODO.md#L6-L36): NGC images (Ubuntu 24.04, Podman 4.9) write `cni` into `~/.local/share/containers/storage/defaultNetworkBackend`, whereas Ubuntu 26.04 / Fedora 45 / Arch (Podman 5) only have `netavark` and fail if `defaultNetworkBackend` says `cni` (and vice versa)!
-- **Finding 3b (Concurrent Lock & Sub-UID Shifts):** Two running containers cannot mount the same BoltDB/SQLite overlay graphroot simultaneously without corrupting Podman's database.
-- **Fix:** Configure nested Podman storage per-instance (or per-network-backend/distro) when using a shared home!
-  - Via `CONTAINERS_STORAGE_CONF` (or `~/.config/containers/storage.conf` / runtime `/tmp/containers-storage.conf` generated by `start.sh` when `D_SHARED_HOME=1` is set): set `graphroot = "/home/$USER/.local/share/containers/storage-$D_NAME"` (or `storage-podman4` vs `storage-podman5` in sequential mode) and `runroot = "/tmp/containers-user-$UID"`.
-
-#### Collision 4: Chrome & Electron GUI App `SingletonLock` (Concurrent Mode)
-- **Finding:** Chromium (`~/.config/google-chrome`), Antigravity (`~/.config/Antigravity`), Claude (`~/.config/Claude`), OpenCode (`~/.config/ai.opencode.desktop`), ChatGPT/Codex, and Cursor create a `SingletonLock` symlink (`<hostname>-<pid>`) in their profile directory.
-  - **Sequential mode (1 container at a time on the shared home):** Works **out of the box**! All logins, sessions, extensions, and history carry seamlessly across desktops and distros! (Caveat: moving backwards from a newer Chrome/Electron on Ubuntu 26.04 to an older one could hit a newer SQLite profile schema, though Chrome Stable in `browser` is always `google-chrome-stable_current` across Ubuntu 26.04, Ubuntu 24.04 NGC, Debian 13, and Fedora 45!)
-  - **Concurrent mode (2+ containers running at once on the shared home):** Launching Chrome in container B while Chrome runs in container A hits `The profile appears to be in use by another Google Chrome process on another computer (<hostname>)`.
-- **Fix:**
-  - Support two explicit shared-home modes:
-    1. **Sequential Shared Home (Default / Recommended for 1 active desktop at a time):** Full profile sharing; `d_run` warns if another *running* container already mounts the same `$d_home` (unless `d_shared_concurrent=1`).
-    2. **Concurrent Shared Home (`d_shared_concurrent=1`):** `d_run` passes `-e VNC_SHARED_CONCURRENT=1`, and the `/usr/local/bin/google-chrome-stable` (and Electron agent wrappers) append `--user-data-dir="$HOME/.config/<app>-$D_NAME"` (or users keep `$HOME` separate and bind-mount a shared `~/Projects` + `~/.agents` + `~/.ssh` workspace directory!).
-
-#### Collision 5: Desktop Environment Config Cross-Talk (`~/.config/dconf/user`, Qt5 vs Qt6)
-- **Finding:**
-  - `dconf` (`~/.config/dconf/user`) is a single binary database shared by GNOME Shell 48 (Debian), GNOME Shell 50 (`gnomewl`), GNOME Flashback (`gnome`), MATE (`org.mate.*`), and Cinnamon (`org.cinnamon.*`). Separate schema prefixes (`org.mate`, `org.cinnamon`, `org.gnome.gnome-panel`, `org.gnome.shell`) mostly do **not** collide, except `org.gnome.desktop.interface` (GTK theme/icon theme, e.g. Breeze vs Yaru vs Adwaita).
-  - LXQt 1.4 (Qt5 on NGC Ubuntu 24.04) vs LXQt 2.x (Qt6 on Ubuntu 26.04 / Fedora 45) both read `~/.config/lxqt/`. Going 1.4 → 2.x auto-migrates; going 2.x → 1.4 may ignore new keys.
-  - glibc ABI in `$HOME` venvs / binaries: a Python `uv` venv or native Node addon compiled on Ubuntu 26.04 (glibc 2.42+) will fail with `GLIBC_2.xx not found` inside NGC Ubuntu 24.04 (glibc 2.39) or Debian 13 (glibc 2.41). (`uv` managed Python downloads standalone `python-build-standalone` binaries, or separate `.venv-u26` / `.venv-nvpt` per project avoids this.)
-
-### 2.3 Proposed `env.rc` Interface for Shared Homes
-Implemented cleanly in `env.rc` (or self-contained `container/shared-home/env.rc`):
-- `d_home_name=<name>` (e.g. `d_home_name=main` in `.env` or per command): sets `d_home=${d_homes0[$d_distro]:-$d_dir}/home-$d_home_name` instead of `$d_dir/$d_name`!
-  - Example workflow:
-    ```bash
-    # Boot Ubuntu GNOME Antigravity on shared home "work"
-    d_home_name=work d_target=gnome-agy d_select 1; d_home_name=work d_target=gnome-agy d_run
-    # Later, boot NVIDIA PyTorch GNOME Antigravity on the exact same "work" home!
-    d_home_name=work d_distro=nvpt d_target=gnome-agy d_select 1; d_home_name=work d_distro=nvpt d_target=gnome-agy d_run
-    ```
-- `d_rm` safety guard: **Never** auto-delete a named shared home (`home-*`) during `d_rm` of a single container unless `--delete-shared-home` is explicitly passed or no other container references it!
-- Alternative light option also supported: `d_workspace=/path/to/shared` mounting `/home/$d_user/Shared` (or `~/Projects`) into every container while keeping GUI desktop dotfiles (`~/.config`) per-instance!
-
----
-
-## 3. Part B: Single Image for All
-
-### 3.1 Tier 1: Single Image for All Agent CLI Installs — **DONE**
-- Every `browser` stage (and every desktop/agent desktop above it) already includes `/usr/local/bin/install_{claude,agy,opencode,codex,grok,t3code}` plus `gh`, `git`, `nodejs`/`npm` (on non-NGC), `python3`, and `/opt/uv/bin/uv`.
-
-### 3.2 Tier 2: Single Image for All Agent Desktops (`<desktop>-agents`, e.g. `gnome-agents`, `lxqt-agents`)
-Build a self-contained layer `container/agents/` (`d_target=gnome-agents` / `gnome-all` or `lxqt-agents`) on top of `<desktop>` (`gnome` or `lxqt`) that bundles **all GUI Agent apps + SDKs** in one image:
-1. **Included GUI Apps:**
-   - **Google Antigravity** (`/opt/Antigravity`, `/usr/local/bin/antigravity`)
-   - **OpenCode Desktop** (`/opt/OpenCode`, `/usr/local/bin/ai.opencode`, `opencode` CLI)
-   - **Claude Desktop** (`claude-desktop` + `gnome-keyring` passwordless keyring seed, on `deb` distros)
-   - **ChatGPT / Codex Desktop** (`/usr/local/bin/chatgpt` Electron wrapper)
-   - **Cursor / Grok** (`cursor` Electron wrapper)
-2. **Unified Python SDK `/opt/venv`:**
-   - Install both `google-antigravity` and `xai-sdk` (plus `openai`, `anthropic`, `mcp`) into `/opt/venv` via `/opt/uv/bin/uv` (with `--system-site-packages -c /etc/pip/constraint.txt` on NGC stages `nvpt`/`nvjax`/`nvcdl`!).
-3. **Estimated Size & Port Allocation:**
-   - Five Electron apps add ~2.2–2.8 GB uncompressed (~850 MB–1.1 GB compressed GHCR pull). Still much smaller and faster than pulling 5 separate full OS+Chrome+GNOME images (5 × 1.8 GB = 9 GB)!
-   - Port block in `container/agents/env.rc`: e.g. VNC `7750+N`, noVNC `6880+N`, short abbr `ags` (`u26-gnome-ags-7751`).
-
-### 3.3 Tier 3: Single Image for All Distro Desktops (+ All Agents): `omni` / `all` Target
-Can one Ubuntu image (`vnc-desktop-ubuntu:omni-2604`) contain **every** desktop (`xfce`, `lxqt`, `gnome` Flashback, `kde`, `mate`, `cinnamon`, `labwc`, `gnomewl`) AND all Agent Desktops, selectable at `d_run` time? **Yes—with three specific architectural adjustments:**
-
-1. **Per-Desktop Session Scripts (`/usr/local/bin/vnc-sessions/<desktop>`):**
-   - Today each desktop Containerfile overwrites `/usr/local/bin/vnc-session`.
-   - In an `omni` image (or refactored desktop stages), each desktop writes `/usr/local/bin/vnc-session.<desktop>` (`vnc-session.lxqt`, `vnc-session.gnome`, `vnc-session.kde`, `vnc-session.labwc`, `vnc-session.gnomewl`, …), and `/usr/local/bin/vnc-session` is a 10-line dispatcher reading `${VNC_DESKTOP:-$(cat ~/.config/vnc-desktop/desktop 2>/dev/null || echo gnome)}`.
-
-2. **Dynamic Display Server Dispatch in `start.sh` (Fixing the `vnc-wayland` Hardcode):**
-   - **Finding:** [container/start.sh](../../container/start.sh#L123) currently checks:
+### 1.2 `env.rc` Configuration & `d_rm` Protection
+1. **Selecting a Home (`_d_names` in `env.rc`):**
+   - **Default (unset):** Per-instance home `${d_homes0[$d_distro]:-$d_dir}/$d_name` (nested: `$d_dir/$d_name`), unchanged.
+   - **`d_home_name=<name>`** (in `.env` or per command, validated against `^[A-Za-z0-9._-]+$`):
+     Sets `d_home=${d_homes0[$d_distro]:-$d_dir}/home-$d_home_name` (nested: `$d_dir/home-$d_home_name`).
      ```bash
-     if [ -x /usr/local/bin/vnc-wayland ]; then
-         vnc="vnc-wayland"; vnc-wayland &
-     else
-         vnc="vncserver"; vncserver :1 ... &
-     fi
+     # Work in Ubuntu GNOME, then switch to NVIDIA PyTorch LXQt on the exact same home:
+     d_home_name=work d_target=gnome d_select 1; d_home_name=work d_target=gnome d_run
+     podman stop u26-gnome-6901
+     d_home_name=work d_distro=nvpt d_target=lxqt d_select 1; d_home_name=work d_distro=nvpt d_target=lxqt d_run
      ```
-     If `labwc` (`vnc-wayland`) is installed in the same image as X11 desktops, `start.sh` would **always** boot `vnc-wayland`!
-   - **Fix:** Dispatch on `$VNC_DESKTOP` (`labwc` / `hyprland` → `vnc-wayland`; everything else, including `gnomewl` and all X11 desktops → `vncserver :1`)! Also `d_vnc` in `env.rc` checks the selected `d_desktop` / `VNC_DESKTOP` to pick RA2 user/pass auth (`labwc`) vs `VncAuth` (`Xvnc`).
+   - **`d_home_dir=<path>`** (explicit directory path; `d_home_dir` takes precedence over `d_home_name`):
+     Sets `d_home=$(realpath -m "$d_home_dir")`. Directly enables booting a top-level container on a nested container's home directory (`d_home_dir=$d_dir/u26-gnome-agy-7201/Containers/7201-u26-lxqt-6901 d_run`; see [04-podman-nested-and-desktop.md](04-podman-nested-and-desktop.md)).
+2. **`d_rm` Protection for Non-Default Homes:**
+   - When `d_home` differs from the instance's own default `${d_homes0[$d_distro]:-$d_dir}/$d_name` (i.e. `d_home_name` or `d_home_dir` is active, or the container was created with a shared home), `d_rm` removes **only the container (and its committed image)** and prints:
+     `d_rm: keeping shared/custom home $d_home (pass --rm-home to delete it)`.
+   -Even with `--rm-home`, `d_rm` refuses if any other existing container still mounts `$d_home`.
 
-3. **Preventing Autostart & Polkit/D-Bus Service Clashes Across Co-Installed DEs:**
-   - When XFCE, KDE, GNOME, MATE, and Cinnamon are installed in the same rootfs, `/etc/xdg/autostart/*.desktop` files without `OnlyShowIn=` will autostart in **every** desktop (e.g., KDE's `kaccess`/`baloo`, XFCE's `xfce4-notifyd`, multiple notification daemons fighting over `org.freedesktop.Notifications` on D-Bus!).
-   - **Mitigation in `omni` Containerfile:**
-     - Audit `/etc/xdg/autostart/*.desktop` and `/usr/share/dbus-1/services/*.service` at build time: ensure DE-specific autostart entries have `OnlyShowIn=` set, disable Baloo/akonadi/polkit agents, and pick a deterministic notification service per `XDG_CURRENT_DESKTOP` (or `dunst`/DE-native).
-     - Keep GSettings overrides scoped with `:GNOME-Flashback` where Flashback-specific (already done in `container/gnome/Containerfile` line 61: `[org.gnome.gnome-panel.general:GNOME-Flashback]`!).
-   - **Tradeoff Note:** Installing KDE Plasma + GNOME Shell + Cinnamon + MATE + XFCE + LXQt + 5 Electron agents produces a ~7–9 GB uncompressed image. Therefore, offering **two** unified tiers gives the best UX:
-     - **`gnome-agents` / `lxqt-agents`** (~3.5–4.5 GB): 1 desktop + all 5 AI Agent GUIs + all CLIs (fast pull, zero DE conflict, ideal for daily AI coding).
-     - **`omni` (`all-desktops` + `all-agents`)** (~8 GB, opt-in local build or flagship showcase image): switch desktops live via `d_desktop=kde d_run` or an in-desktop **"Switch Desktop (Restart Session)"** menu app that writes `~/.config/vnc-desktop/desktop` and logs out (with `--restart=always` or `d_run`)!
+### 1.3 Runtime Fixes Required for Seamless Cross-Desktop / Cross-Distro Homes
+
+1. **Fix `start.sh` Password Bootstrap When Switching X11 → Wayland (`labwc`/`hyprland`) or `gnomewl`:**
+   - **Bug found in audit:** In [../../container/start.sh](../../container/start.sh#L80-L98), `passwd.plain` (`wayvnc`) and `~/.config/vnc-desktop/rdp-pass` (`gnomewl`) are only created inside `if [ ! -s "$vncdir/passwd" ]; then`. A home initialized on an X11 desktop already has `passwd`, so booting it later on `labwc` or `gnomewl` skipped creating `passwd.plain` and `rdp-pass`!
+   - **Fix:**
+     - In `_d_vnc_password` (`env.rc`), if `VNC_PASSWORD` is available and the target needs `passwd.plain` (`labwc`, `hyprland`, or `desktops` with `d_desktop=labwc`) or `rdp-pass` (`gnomewl`, or `desktops` with `d_desktop=gnomewl`) and that file is missing in `$d_home`, write mode-600 `passwd.init`.
+     - In `start.sh`, whenever `passwd.init` exists, populate any missing `passwd`, `passwd.plain` (if `vnc-wayland` exists), and `rdp-pass` (if `gnome-remote-desktop-daemon` exists), then delete `passwd.init`. If `passwd.init` is absent on an already-initialized home (e.g. `podman start` or nested without `VNC_PASSWORD`), fallback-decode the 8-char `passwd` into `passwd.plain` / `rdp-pass` when needed.
+
+2. **Move `XAUTHORITY` to Per-Container `/tmp/.Xauthority` (`container/vncserver-wrapper`):**
+   - Keep ephemeral X11 auth cookies in `--tmpfs=/tmp` (`export XAUTHORITY=/tmp/.Xauthority`) instead of `~/.Xauthority` so stale hostname cookies never accumulate in shared homes (and `d_exec -s` already reads `XAUTHORITY` from `/proc/$p/environ`).
+
+3. **Backend-Scoped Nested Podman Storage (Podman 4 `cni` vs. Podman 5 `netavark`):**
+   - As documented in [../../TODO.md](../../TODO.md#L6-L36), NGC Ubuntu 24.04 (Podman 4.9, CNI-only) and Ubuntu 26.04 / Debian 13 / Fedora 45 / Arch (Podman 5, Netavark-only) fail if they share `~/.local/share/containers/storage/defaultNetworkBackend`.
+   - **Fix in `start.sh` (and interactive profile `/etc/profile.d/` / `.bashrc` snippet):**
+     - Detect whether the image's Podman uses CNI (no `netavark` binary, e.g. Podman 4 on Ubuntu 24.04 NGC):
+       - **Netavark images (Podman 5 — all standard distros):** Keep default `~/.local/share/containers/storage` (so Ubuntu 26.04, Debian 13, Fedora 45, and Arch share one nested storage seamlessly!).
+       - **CNI-only images (Podman 4 — NGC 24.04):** Export `CONTAINERS_STORAGE_CONF=/etc/containers/storage-cni.conf` pointing `graphroot` to `$HOME/.local/share/containers/storage-cni` and `runroot` to `/tmp/containers-user-$UID`! Once NGC rebases onto Ubuntu 26.04 (Podman 5), it automatically joins the standard storage.
 
 ---
 
-## 4. Phased Implementation Roadmap
+## 2. Part B: Single Image for All (`d_target=desktops` + `$HOME` GUI Agent Installers)
 
-1. **Phase 1 — Shared Home Foundation (Low Risk, High Immediate Value):**
-   - Move `XAUTHORITY` to `/tmp/.Xauthority` in `vncserver-wrapper`.
-   - Fix `start.sh` & `_d_vnc_password` so `passwd.plain` and `rdp-pass` are generated even when `passwd` already exists from an earlier X11 boot.
-   - Add `d_home_name=<name>` (and optional `d_workspace=<path>`) + `d_rm` protection for shared homes + concurrent-mount check + per-instance/per-backend nested Podman `graphroot` option.
-   - Add unit tests in `tests/test_env.sh` and an integration test booting `lxqt` → `gnome` → `labwc` sequentially on one shared home.
-2. **Phase 2 — Unified All-Agents Image (`container/agents/`):**
-   - Create self-contained `container/agents/{Containerfile,env.rc,README.md}` building `gnome-agents` and `lxqt-agents` (Ubuntu 26.04 + NGC `nvpt`/`nvjax`/`nvcdl` where packages support `arm64`/`amd64`).
-3. **Phase 3 — Multi-Desktop `omni` Image (`container/omni/`):**
-   - Refactor `start.sh` `vnc-wayland` selection to check `VNC_DESKTOP`, add `/usr/local/bin/vnc-session.<de>` dispatcher, sanitize `/etc/xdg/autostart` + D-Bus notification services, and wire `d_desktop=<de>` into `container/omni/env.rc`.
+### 2.1 Multi-Desktop Target (`d_target=desktops` per Distro)
+
+Create a self-contained layer `container/desktops/{Containerfile,env.rc,vnc-switch-desktop,README.md}` building `vnc-desktop-<distro>:desktops[-<ver>]` on top of `browser`:
+
+| Distro | Bundled Desktops in `desktops` Target | Default `d_desktop` |
+|---|---|---|
+| **`ubuntu`** (26.04) | `lxqt`, `xfce`, `gnome` (Flashback), `kde`, `mate`, `cinnamon`, `labwc` (Wayland), `gnomewl` (Wayland) | `gnome` |
+| **`fedora`** (45) | `lxqt`, `xfce` | `lxqt` |
+| **`archlinux`** | `openbox`, `labwc` (Wayland) *(excludes GPU-only `hyprland`)* | `openbox` |
+| **`nvpt`, `nvjax`, `nvcdl`** | `lxqt`, `gnome` (Flashback) | `gnome` |
+| **`debian`** (13) | *(Already has 1 desktop `gnome`; `desktops` can alias `gnome` for uniform CLI/Dashboard UX)* | `gnome` |
+
+#### Key Implementation Mechanics for `container/desktops/`
+
+1. **Named Session Launchers (`/usr/local/bin/vnc-session.<de>`):**
+   - Each co-installed desktop registers `/usr/local/bin/vnc-session.<de>` (`vnc-session.gnome`, `vnc-session.lxqt`, `vnc-session.kde`, `vnc-session.labwc`, `vnc-session.gnomewl`, …).
+   - `/usr/local/bin/vnc-session` resolves the active desktop in priority order:
+     1. `$VNC_DESKTOP` environment variable (passed by `d_desktop=<de> d_run`), if non-empty;
+     2. `~/.config/vnc-desktop/desktop` file in `$HOME` (written by the in-desktop switcher);
+     3. Distro default (`gnome` on Ubuntu/Debian/NGC, `lxqt` on Fedora, `openbox` on Arch).
+   - Validates that `/usr/local/bin/vnc-session.$de` exists (falling back to the distro default with a log warning if a shared home's `~/.config/vnc-desktop/desktop` names `kde` when booted on Fedora where only `lxqt` and `xfce` exist!).
+
+2. **Dynamic Display Server Dispatch in `start.sh` (Wayland vs. X11):**
+   - Update [../../container/start.sh](../../container/start.sh#L123): instead of running `vnc-wayland` unconditionally whenever `/usr/local/bin/vnc-wayland` exists, resolve the active desktop first and run `vnc-wayland` **only** when the active desktop is a `wayvnc` compositor (`labwc` or `hyprland`); otherwise run `vncserver :1` (used by all X11 desktops and `gnomewl`)!
+   - Matching host-side `d_vnc` & `d_rdp` in `container/desktops/env.rc`:
+     - When `d_target=desktops`, inspect the effective desktop (`$d_desktop`, else `$d_home/.config/vnc-desktop/desktop`, else distro default) so `d_vnc` automatically uses `wayvnc` RA2 user+password login when `labwc` is active and standard `VncAuth` `-passwd` otherwise, and `d_rdp=1` publishes RDP `7450+N` when `gnomewl` is active!
+
+3. **Co-Installation Hygiene (Preventing Cross-DE Autostart & D-Bus Collisions):**
+   - Scope `/etc/xdg/autostart/*.desktop` entries so DE-specific daemons (`baloo_file`, `kaccess`, `xfce4-notifyd`, polkit agents, screen lockers) carry `OnlyShowIn=` (or are removed where unneeded in containers) and never launch inside other desktops.
+   - Ensure D-Bus `org.freedesktop.Notifications` doesn't race across multiple installed notification `.service` files (remove generic D-Bus autostart activation where the DE's own session starts its notification daemon, or route via a thin `XDG_CURRENT_DESKTOP` wrapper).
+   - Verify `tests/lock.sh` and `tests/screenshot.sh` pass across **every** `d_desktop=<de>` inside the single `desktops` image!
+
+4. **In-Desktop "Switch Desktop" Launcher (`vnc-switch-desktop`):**
+   - Install `/usr/local/bin/vnc-switch-desktop` + `/usr/share/applications/vnc-switch-desktop.desktop` (*System → Switch Desktop Environment*):
+     - Lists the desktops installed in the current image (`/usr/local/bin/vnc-session.*`), using `zenity` / `kdialog` / terminal selector.
+     - Writes the chosen `<de>` to `~/.config/vnc-desktop/desktop`.
+     - Offers to **Switch Now** (restarts the display session inside `start.sh` when `VNC_DESKTOP` wasn't pinned on the command line—by letting `start.sh` loop when `~/.config/vnc-desktop/restart-session` is touched, so switching from `gnome` → `kde` or `lxqt` → `labwc` happens live in 3 seconds **without stopping the container**!).
+
+### 2.2 Runtime `$HOME` Installers for GUI Agent Apps (`container/cli-installers/`)
+
+Instead of bloating the unified `desktops` image with 5 Electron apps (~2.5 GB), extend `container/cli-installers/` (already in every `browser` and `desktops` image!) with architecture-neutral (`amd64` + `arm64`) `$HOME` GUI installers:
+
+| Installer Script | Installed Location in `$HOME` | Launcher & Wrapper |
+|---|---|---|
+| `install_antigravity_desktop` | `~/.local/opt/Antigravity` + `~/.local/opt/agy-venv` (`uv`) | `~/.local/bin/antigravity` (`--no-sandbox --password-store=basic`) + `~/.local/share/applications/antigravity.desktop` |
+| `install_opencode_desktop` | `~/.local/opt/OpenCode` (extracted from upstream `.deb`/`.rpm`/archive without root, or `vnc-pkg` fallback) | `~/.local/bin/ai.opencode` + `opencode` symlink + `.desktop` |
+| `install_claude_desktop` | `~/.local/opt/claude-desktop` (or `vnc-pkg` Anthropic repo on Debian/Ubuntu + passwordless keyring seed) | `~/.local/bin/claude-desktop` + `.desktop` |
+| `install_codex_desktop` | `~/.local/opt/chatgpt` | `~/.local/bin/chatgpt` (`--no-sandbox --password-store=basic`) + `.desktop` |
+| `install_cursor_desktop` | `~/.local/opt/cursor` + optional `xai-sdk` venv | `~/.local/bin/cursor` (`--no-sandbox --password-store=basic`) + `.desktop` |
+| `install_podman_desktop` | `~/.local/opt/podman-desktop` (see [Plan 04](04-podman-nested-and-desktop.md)) | `~/.local/bin/podman-desktop` (auto-starts `vnc-podman-sock`) + `.desktop` |
+
+**Why this pairs so cleanly with Shared Homes:**
+- Run `install_antigravity_desktop` or `install_cursor_desktop` **once** inside your shared home (`d_home_name=work`), and the desktop icon + binary + login state immediately appear in **XFCE, LXQt, GNOME, KDE, MATE, Cinnamon, labwc, and gnomewl**, and persist across image rebuilds!
+- Shared C/GTK/X11/NSS/alsa runtime libraries needed by Electron (`libnss3`, `libatk-bridge2.0-0`, `libgbm1`, `libasound2t64`, etc.) are already present in `browser` because Google Chrome Stable is installed in `browser`! Each installer runs an `ldd` check after extraction and prints an exact `vnc-pkg install ...` hint if any optional library is missing.
+
+---
+
+## 3. Phased Implementation Plan
+
+1. **Phase 1 — Shared Homes (`env.rc`, `start.sh`, `vncserver-wrapper`):**
+   - Add `d_home_name` & `d_home_dir`, active-mount sequential lock check (host + nested cross-check), and `d_rm` shared-home protection (`--rm-home`).
+   - Move `XAUTHORITY` to `/tmp/.Xauthority`, fix `start.sh` `passwd.plain` / `rdp-pass` refresh on existing homes, and add Podman 4 (`storage-cni`) vs. Podman 5 (`storage`) separation.
+   - Add unit tests in `tests/test_env.sh` and sequential multi-desktop boot verification.
+2. **Phase 2 — `$HOME` GUI Agent Installers (`container/cli-installers/`):**
+   - Implement `install_{antigravity,opencode,claude,codex,cursor,podman}_desktop` with `amd64`/`arm64` support, `ldd` checks, `--no-sandbox` wrappers, and `.desktop` entries.
+3. **Phase 3 — Unified `desktops` Target (`container/desktops/`):**
+   - Implement `/usr/local/bin/vnc-session.<de>`, `start.sh` dynamic Wayland/X11 + live session-switch restart loop (`~/.config/vnc-desktop/restart-session`), `vnc-switch-desktop`, autostart hygiene, and `container/desktops/env.rc` (`d_desktop=<de>`).
+   - Run `d_test` across every desktop inside `vnc-desktop-<distro>:desktops`.

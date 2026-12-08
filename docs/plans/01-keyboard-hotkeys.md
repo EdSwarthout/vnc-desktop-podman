@@ -1,86 +1,63 @@
 # Keyboard & Desktop Hotkeys Plan
 
+> **Design Status:** Locked (`/grill-me` review complete)
+> - **Scope:** **Transport and client fixes only** (`d_vnc`, `noVNC`, and the `gnomewl` RDP bridge).
+> - **Non-Goal:** **Do not alter any desktop environment's stock shortcuts.** Every X11 and Wayland desktop keeps its upstream default bindings untouched (other than the existing `tests/lock.sh` screen-lock prevention invariant).
+
+---
+
 ## 1. Problem Statement & Goals
 
-Working inside a desktop over VNC, noVNC (browser), or RDP—and especially inside a **nested** VNC desktop inside an outer VNC desktop—suffers from three layers of keyboard friction:
+Working inside a desktop over VNC, noVNC (browser), or RDP—and especially inside a **nested** VNC desktop inside an outer VNC desktop—hits transport-level keyboard interception:
 
-1. **Transport / Client Interception:** The host OS window manager, web browser (for noVNC), TigerVNC `vncviewer`, or `xfreerdp3` bridge (`gnomewl`) intercepts system chords (`Alt+Tab`, `Super`, `Super+Space`, `Ctrl+W`, `Ctrl+Shift+T`, `Alt+F4`) before they ever reach the container's display server.
-2. **Inconsistent Desktop Bindings:** `vnc-desktop-podman` supports 11 desktop environments across X11 (`xfce`, `lxqt`, `gnome` Flashback, Debian `gnome` Shell, `kde`, `mate`, `cinnamon`, `openbox`) and Wayland (`labwc`, `hyprland`, `gnomewl`), each with different default shortcuts (or none at all, as in minimal `openbox`/`labwc`).
-3. **Outer vs. Nested Collision:** When running a nested desktop container inside a parent desktop container, pressing a hotkey triggers the **outer** container's window manager unless there is a clean grab toggle or distinct modifier chord.
+1. **VNC Viewer & Host WM Interception (`d_vnc`):** The host OS window manager or outer VNC viewer eats system chords (`Alt+Tab`, `Super`, `Super+Space`, `Alt+F4`), and pressing `F8` inside a nested VNC desktop opens the **outer** viewer's popup menu instead of the inner viewer's menu.
+2. **Browser Tab Shortcut Interception (`d_novnc`):** Normal browser tabs intercept `Ctrl+W`, `Ctrl+T`, `Ctrl+N`, and OS-level `Alt+Tab` / `Super+Space` unless noVNC engages the W3C Keyboard Lock API in fullscreen over a secure context.
+3. **`gnomewl` RDP-in-VNC Bridge Chords:** As tracked in [../../TODO.md](../../TODO.md), `Super+Space` and multi-key chords passing through `noVNC` → `Xvnc :1` → `xfreerdp3` → `gnome-remote-desktop` → `gnome-shell` can lose modifier state or keyboard layout unless `xfreerdp3` grabs the keyboard and forwards layout metadata cleanly.
 
 ### Goals
-- Ensure system chords (`Alt+Tab`, `Super+Space`, `Super+Return`, workspace switches) reliably reach the container in `d_vnc`, `d_novnc`, and `d_rdp` / `gnomewl`.
-- Establish a **small, predictable baseline hotkey set** across every desktop while keeping each DE's native feel.
-- Keep screen-lock hotkeys (`Super+L`, `Ctrl+Alt+L`) strictly inert (`tests/lock.sh` invariant).
-- Prevent outer-vs-nested hotkey collisions when testing or working in nested desktops.
+- Ensure system chords (`Alt+Tab`, `Super`, `Super+Space`, `Super+Return`, workspace switches) reach each desktop's stock bindings reliably in `d_vnc`, `d_novnc`, and `d_rdp` / `gnomewl`.
+- Prevent outer-vs-nested VNC menu key collisions (`F8` vs `F9`).
+- Keep every desktop's stock shortcuts untouched and keep screen-lock hotkeys (`Super+L`, `Ctrl+Alt+L`) strictly inert (`tests/lock.sh`).
 
 ---
 
-## 2. Codebase & Protocol Findings
+## 2. Locked Design & Implementation Steps
 
-| Access Path | Current Implementation | Hotkey Behavior & Gap |
-|---|---|---|
-| **`d_vnc` (TigerVNC `vncviewer`)** | `vncviewer :PORT -Shared=1 -passwd ...` ([env.rc](../../env.rc)) | TigerVNC passes `PassSystemKeys=1` by default **only** when the viewer window has keyboard grab / fullscreen (`FullScreenSystemKeys=1`), or when `F8` → *Pass special keys directly to server* is active. On Wayland hosts (GNOME/KDE), the host compositor eats `Super` and `Alt+Tab` unless `vncviewer` requests Xwayland/Wayland shortcuts-inhibit. |
-| **`d_novnc` (Browser WebSockets)** | `http(s)://.../vnc.html` via `websockify` ([container/start.sh](../../container/start.sh)) | Normal browser tabs **cannot** intercept `Ctrl+W`, `Ctrl+N`, `Ctrl+T`, or OS-level `Alt+Tab` / `Super+Space`. However, Chromium/Chrome in **Fullscreen mode** over a **secure context** (`127.0.0.1` or `https://`) supports the W3C **Keyboard Lock API** (`navigator.keyboard.lock()`), which noVNC uses when entering noVNC's fullscreen button! Outside fullscreen, users must rely on noVNC's expandable left control bar (*Extra Keys*: `Super/Win`, `Alt`, `Tab`, `Ctrl+Alt+Del`). |
-| **`gnomewl` RDP-in-VNC bridge** | Xvnc `:1` running fullscreen `xfreerdp3` → `gnome-remote-desktop` ([container/gnomewl/](../../container/gnomewl)) | Tracked in [TODO.md](../../TODO.md): `Super+Space` and multi-key chords through noVNC → Xvnc → `xfreerdp3` → `gnome-remote-desktop` → `gnome-shell` can lose modifier state or keyboard layout unless `xfreerdp3` runs with `+grab-keyboard` and explicit `/kbd:layout:...` matching Xvnc. |
-| **Wayland `labwc` / `hyprland`** | `wayvnc` on headless wlroots ([container/vnc-wayland](../../container/vnc-wayland)) | Real RFB key events trigger compositor binds properly (`Super+Return`, `Super+Shift+E`), whereas synthetic `wtype` does not trigger Hyprland binds (documented in `wayland-desktops` skill). `wayvnc` supports `-k <kb_layout>` if non-US layouts are needed. |
+### 2.1 `d_vnc` TigerVNC Viewer Improvements (`env.rc`)
+1. **Explicit System-Key Forwarding & User Options:**
+   - Support an optional `d_vnc_opts=()` array in `.env` (or per command) so users can customize viewer behavior without editing `env.rc`.
+   - Pass `-FullScreenSystemKeys=1` and `-PassSystemKeys=1` so TigerVNC requests system-key inhibition (Xwayland `wp_keyboard_shortcuts_inhibit` / X11 grab) whenever focused/fullscreen.
+2. **Automatic Outer vs. Nested `MenuKey` Split (`F8` vs `F9`):**
+   - Top-level `d_vnc` (`$container` unset): keeps TigerVNC's standard `MenuKey=F8`.
+   - Nested `d_vnc` (`$container` set): passes `-MenuKey=F9` (unless overridden in `d_vnc_opts`), so pressing `F8` controls the outer container's VNC viewer and pressing `F9` controls the nested container's VNC viewer (including toggling *Pass special keys directly to server* or fullscreen on just the inner desktop!).
 
----
+### 2.2 `d_novnc` Browser Chord Capture (`env.rc` & `docs/README.md`)
+1. **Configurable URL Parameters (`d_novnc_params`):**
+   - Allow optional `d_novnc_params` in `.env` (e.g. `resize=remote` or `autoconnect=true`), never putting `password=` in the query string.
+2. **Fullscreen Keyboard Lock Verification:**
+   - Chromium/Chrome supports `navigator.keyboard.lock()` **only** in a secure context (`http://127.0.0.1:<port>/vnc.html` locally, or `https://<host>:<port>/vnc.html` across the LAN—both already served by `start.sh`'s dual HTTP/HTTPS `websockify`!).
+   - Document clearly in `docs/README.md`:
+     - Clicking noVNC's **Fullscreen** button activates browser Keyboard Lock so `Alt+Tab`, `Super+Space`, and `Ctrl+W` pass straight to the container desktop (hold `Esc` to exit fullscreen).
+     - In windowed browser tabs, use noVNC's left sidebar **Extra Keys** (`Super/Win`, `Alt`, `Tab`) when the host OS intercepts `Super` or `Alt+Tab`.
 
-## 3. Proposed Design
-
-### Phase 1: Client & Transport Fixes (`d_vnc`, `noVNC`, `gnomewl`)
-
-1. **`d_vnc` TigerVNC Viewer Options (`env.rc`):**
-   - Pass `-AlertOnFatalError=0` / `-FullScreenSystemKeys=1` / `-PassSystemKeys=1` explicitly (and allow `d_vnc_opts=()` in `.env`, e.g. `-MenuKey=F8` or `-MenuKey=F9` for nested viewers so `F8` in the outer viewer opens the outer menu while `F9` opens the inner viewer's menu!).
-   - In nested containers (`[ -n "${container:-}" ]`), automatically default `MenuKey` of nested `d_vnc` to `F9` so outer (`F8`) and nested (`F9`) VNC menus never collide.
-
-2. **noVNC Ergonomics & Keyboard Lock Guidance (`start.sh` / noVNC defaults):**
-   - Document and preconfigure noVNC URL defaults in `d_novnc` (e.g. `?resize=remote` or `?autoconnect=true&resize=scale` optional via `d_novnc_params`).
-   - Verify `navigator.keyboard.lock()` in Chrome/Edge over `http://127.0.0.1:<port>/vnc.html` and `https://<host>:<port>/vnc.html`: clicking noVNC's **Fullscreen** button engages browser Keyboard Lock so `Alt+Tab`, `Super+Space`, and `Ctrl+W` go straight to the container desktop (`Esc` held for 2s exits fullscreen).
-   - Test `Super+Space` and chorded modifiers end-to-end in a real Chrome browser via `devtools` (`chrome-devtools-mcp` / Playwright) against X11, `labwc`, and `gnomewl`.
-
-3. **`gnomewl` Bridge Keyboard & Chord Reliability (`container/gnomewl/vnc-session`):**
-   - Audit `xfreerdp3` flags on `:1`: ensure `/kbd:remap` / `+grab-keyboard` (or `/kbd:layout:0x00000409` configurable via `VNC_KBD_LAYOUT`) forwards `Super_L` (`0xFFEB`) + `space` without dropping the modifier release event.
-   - Ensure `d_rdp` passes keyboard grab options cleanly to external `xfreerdp3`.
-
-### Phase 2: Baseline Cross-Desktop Hotkey Table
-
-Define a small **non-intrusive common hotkey baseline** across desktops (configured via `/etc/xdg/...` or `/usr/share/glib-2.0/schemas/99_vnc-desktop.gschema.override` so user overrides in `$HOME` always win):
-
-| Action | Primary Chord | Fallback (Browser/noVNC safe, no `Super` or `Alt+Tab`) |
-|---|---|---|
-| **Open Terminal** | `Super+Return` (or `Ctrl+Alt+T`) | `Ctrl+Alt+T` (works inside browser tabs without OS eating `Super`) |
-| **App Launcher / Run** | `Super+Space` (or `Alt+F2`) | `Ctrl+Alt+Space` or `Alt+F1` |
-| **Switch Windows** | `Alt+Tab` | `Alt+Escape` or `Super+Tab` |
-| **Close Window** | `Alt+F4` (or `Super+Q` on tiling) | Desktop titlebar / `Ctrl+Shift+Q` |
-| **Maximize / Tile** | `Super+Up` / `Super+Left` / `Super+Right` | `Alt+F10` |
-| **Lock Screen (`Super+L`, `Ctrl+Alt+L`)** | **Disabled / No-op** (Mandatory invariant) | Verified by `tests/lock.sh` |
-
-Per-desktop implementation notes:
-- **`openbox` (Arch) & `labwc` (Ubuntu/Arch):** Add `C-A-t` (terminal), `C-A-space` / `W-space` (menu/launcher), and `A-Tab` to `rc.xml` alongside `W-Return`.
-- **`lxqt` (Ubuntu/Fedora/NGC):** Seed `/etc/xdg/lxqt/globalkeyshortcuts.conf` (or Openbox `rc.xml`) so `Ctrl+Alt+T` launches `qterminal` and `Super+Space` / `Alt+F2` opens `lxqt-runner`.
-- **`gnome` (Flashback & Shell) / `gnomewl`:** Add `org.gnome.settings-daemon.plugins.media-keys` custom keybinding or verify built-in `Ctrl+Alt+T` → `gnome-terminal` in `99_vnc-desktop.gschema.override`.
-- **`xfce`, `mate`, `cinnamon`, `kde`:** Verify `Ctrl+Alt+T` opens the installed terminal (many distros map `Ctrl+Alt+T` to `exo-open --launch TerminalEmulator` or `x-terminal-emulator`; verify the alternative is registered so it doesn't fail silently under `--no-install-recommends`!).
-- **`hyprland`:** Add `CTRL + ALT + T` → `foot` alongside `SUPER + RETURN` in `container/hyprland/hyprland.lua` so browser-tab noVNC users without `Super` capture can still open a terminal immediately.
-
-### Phase 3: Nested Desktop Modifier Escape Strategy
-
-When running a nested desktop inside an outer VNC desktop:
-- Nested `d_vnc` uses `-MenuKey=F9` (outer uses `F8`).
-- Document & optionally support `VNC_MOD_PREFIX` (or recommend `Ctrl+Alt+*` in outer vs `Super+*` in fullscreen viewer, or toggling TigerVNC's `F8`/`F9` *Pass special keys* on the inner window only when focused).
+### 2.3 `gnomewl` RDP Bridge & `d_rdp` Chord / Layout Fixes (`container/gnomewl/`)
+1. **In-Container Bridge (`container/gnomewl/vnc-session`):**
+   - Audit and update the fullscreen `xfreerdp3` invocation on `:1`:
+     - Ensure `+grab-keyboard` (and `+kbd-lang` / `/kbd:layout:...` derived from `VNC_KBD_LAYOUT` when set) is enabled on `:1` so `Super_L` press/release and `Super+Space` chords are forwarded atomically over RDP to `gnome-remote-desktop`.
+     - Verify modifier state never gets "stuck" (`Super` held down) across focus changes in noVNC and `vncviewer`.
+2. **External RDP Client (`d_rdp` in `env.rc`):**
+   - Support `d_rdp_opts=()` in `.env` (for `/kbd:layout:...` or multi-monitor flags) and ensure `+grab-keyboard` works cleanly when the `xfreerdp3` window is focused.
 
 ---
 
-## 4. Verification & Testing Plan
+## 3. Verification & Testing Plan
 
-1. **Automated Hotkey Test (`tests/hotkeys.sh`):**
-   - Similar to `tests/lock.sh`, run inside `d_test` (or standalone) via `d_exec -s`:
-     - Inject `Ctrl+Alt+T` via `xdotool key ctrl+alt+t` (X11 / `gnomewl` `VNC_DISPLAY`) or RFB client (`wayvnc`), and assert a new terminal window PID/XID appears within 5 seconds!
-     - Re-verify `Super+L` and `Ctrl+Alt+L` do **not** lock or block input (`tests/lock.sh`).
-2. **Real Browser Chord Test (Playwright / `devtools`):**
-   - Connect headless/headed Chrome to noVNC `vnc.html`, focus `#noVNC_canvas`, send `Control+Alt+KeyT` and `Meta+Space`, and capture a screenshot confirming launcher/terminal response across `gnome`, `lxqt`, `labwc`, and `gnomewl`.
-
-## 5. Open Decisions
-1. Should `Ctrl+Alt+T` (terminal) and `Ctrl+Alt+Space` (launcher/menu) be standardized across **all** 11 desktops as the universal "noVNC browser-tab-safe" chords?
-2. On `gnome` / `lxqt` Agent Desktops (`gnome-antigravity`, `gnome-claude`, `lxqt-opencode`, `lxqt-codex`, `gnome-grok`), should we also bind a dedicated hotkey (e.g. `Ctrl+Alt+A` or `Super+A`) to launch/focus the primary AI Agent GUI app?
+1. **Automated Transport Chord Test (`tests/hotkeys.sh`):**
+   - Without adding custom DE shortcuts, test that key chords injected at the **display transport boundary** reach the active desktop session:
+     - **X11 desktops:** Verify `xdotool` chord delivery on `:1` and re-verify `tests/lock.sh` (`Super+L`, `Ctrl+Alt+L` never lock).
+     - **`gnomewl` bridge:** Send `Super_L` / `Super+s` / `Super+Space` on `VNC_DISPLAY` (`:1`, outside RDP) → verify `gnome-shell` on `wayland-0` receives the chord through `xfreerdp3` → `gnome-remote-desktop`!
+     - **`labwc` / `hyprland` (`wayvnc`):** Drive a throwaway `vncviewer` on a private `Xtigervnc :55` (as documented in `wayland-desktops` skill) sending stock `Super+Return` and confirm `foot` opens on `wayland-0` / `wayland-1`.
+2. **Real Browser `noVNC` Test (`devtools` / Playwright):**
+   - Open `http://127.0.0.1:<novnc_port>/vnc.html` in Chrome via `d_chrome` / Playwright against `gnome`, `lxqt`, `labwc`, and `gnomewl`, authenticate, send chorded modifier keystrokes (`Alt+F2`, `Super+Space`, noVNC Extra Keys toggle), and inspect screenshots to confirm clean modifier press + release.
+3. **Unit Tests (`tests/test_env.sh` & `tests/shellcheck.sh`):**
+   - Assert `d_vnc` passes `-MenuKey=F9` when `$container` is set, omits `-MenuKey=F9` on the host, and honors `d_vnc_opts=()`.

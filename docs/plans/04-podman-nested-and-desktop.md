@@ -1,143 +1,108 @@
 # Podman: Mix-and-Match Nested Images, Nested Homes & Podman Desktop Plan
 
-## 1. Problem Statement & Use Cases
-
-Because coding agents (`antigravity`, `claude`, `opencode`, `codex`, `cursor`) frequently run **inside** a `vnc-desktop-podman` container instance (`$container` set) and use **nested rootless Podman** to build, test, and prototype new images and containers, two storage trees exist side by side:
-
-1. **Host Podman & Host Homes:**
-   - Images live in host `~/.local/share/containers/storage`.
-   - Instance homes live in `$d_dir/<name>` (e.g. `~/.local/share/vnc-desktop/u26-gnome-agy-7201`).
-   - Can use host NVIDIA GPU CDI (`d_gpu=1`), host DRI render nodes, and LAN port bindings.
-2. **Nested Podman & Nested Homes (inside container `u26-gnome-agy-7201`):**
-   - Nested images live inside the parent container's home volume: `$parent_d_home/.local/share/containers/storage`.
-   - Nested instance homes live inside `$parent_d_home/Containers/<parent_port>-<name>` (e.g. `$parent_d_home/Containers/7201-u26-lxqt-6901`).
-   - Isolated from the host's Podman daemon/storage, **cannot** use NVIDIA CDI GPUs (`/dev/nvidiactl` absent nested), and ports are only published inside the parent container.
-
-### Key Workflows to Enable ("Mix and Match")
-1. **Image Pull from Container (Nested → Host, and Host → Nested):** Pull an image that an agent built or committed *inside* a container out into the host's Podman storage (or push a host-built base image into a container so nested builds don't re-build/re-pull from scratch!).
-2. **Create Host Container from Nested Container Image:** Promote a prototype/committed nested image straight into a top-level host container (e.g. to attach a real NVIDIA GPU via `d_gpu=1`, publish ports to the LAN, or keep it after deleting the parent sandbox).
-3. **Create Host Container from Nested Container Home (and Vice Versa):** Take a nested home (`$parent_d_home/Containers/7201-u26-lxqt-6901`) and boot it as a top-level host container—or mount an existing host home inside a nested container for safe sandboxed experimentation.
-4. **Podman Desktop Integration:** Provide a GUI for managing containers, images, volumes, and logs—both **inside** a VNC desktop container (driving nested Podman without systemd) and **on the host** (driving both host Podman and remote-attached nested Podman engines).
+> **Design Status:** Locked (`/grill-me` review complete)
+> - **Nested ↔ Host Mix-and-Match (Minimal & Composable):**
+>   1. **`d_img_pull_from` & `d_img_push_to`** streaming `podman save --format oci-archive | podman load` across the container boundary (no SSH prerequisite, works on running containers via `d_exec` and stopped homes via `d_run_cmd`).
+>   2. **Manual `d_home_dir=<nested_home_path>`** (from [Plan 02](02-shared-homes-and-unified-images.md)) to boot a top-level host container directly on a nested container's home directory (`$parent_home/Containers/<nested_name>`), guarded by the cross-level sequential active-container lock—**no separate `d_promote_nested` command needed**.
+> - **Podman Desktop:**
+>   1. Ship `/usr/local/bin/vnc-podman-sock` in `base` (systemd-less `podman system service --time=0` on `/tmp/runtime-<uid>/podman/podman.sock`).
+>   2. Ship `install_podman_desktop` in `container/cli-installers/` (installs into `$HOME/.local/` on any desktop with 0 MB base-image bloat).
+>   3. Ship `d_podman_remote` helper (`podman system connection add` over `d_ssh=1`) so **Host Podman Desktop** can attach to and inspect nested Podman engines inside instances.
 
 ---
 
-## 2. Technical Deep-Dive: Storage & UID/GID Mapping Proof
+## 1. Storage & UID/GID Equivalence (Why Minimal Mix-and-Match Works)
 
-Understanding why nested homes work on the host (and where the traps lie) comes straight from [env.rc](../../env.rc#L430) and [container/nested-subids](../../container/nested-subids):
+From [../../env.rc](../../env.rc#L430) (`PODMAN_USERNS=keep-id`) and [../../container/nested-subids](../../container/nested-subids):
 
-- **Primary User Files Match Host UID/GID (`keep-id` × `keep-id`):**
-  - Host `d_run` runs with `PODMAN_USERNS=keep-id`: host UID `1001` (`$d_user`) maps to outer container UID `1001`.
-  - Inside the outer container, `env.rc` *also* exports `PODMAN_USERNS=keep-id`: outer container UID `1001` maps to **nested container UID `1001`**!
-  - **Result:** Every normal user file inside a nested home (`$parent_d_home/Containers/7201-u26-lxqt-6901/*`—code, `.config`, `.bashrc`, `.ssh`, `uv` venvs) is **already owned by host UID `1001` (`$d_user`) on the host filesystem**! No `chown` is needed to boot a nested home on the host!
-- **Where Subordinate UIDs Differ (Double-Nested Storage & Nested Podman Graphroot):**
-  - Files owned by *other* UIDs inside a container (e.g. `root` UID `0` or `_apt` inside a nested `containers/storage` overlay layer) are mapped to subordinate UIDs (`1..1000`, `1002..65535` inside the outer container → host subuids `100000+`).
-  - **Good news:** When a nested home is booted directly on the host (1 level deep instead of 2 levels deep), [container/start.sh](../../container/start.sh#L59-L65) automatically runs `sudo /usr/local/sbin/nested-subids` followed by `podman system migrate` whenever `/etc/subuid` / `/etc/subgid` differs!
-  - **Why you MUST NOT bind-mount host `~/.local/share/containers/storage` directly into a container:** Host storage uses 65,536 subuids (`100000..165535`) plus host user `1001`, whereas inside the outer container `0` is host subuid `100000` and subid extents split around `1001`. Direct graphroot sharing corrupts layer ownership; **streaming OCI archives or `podman image scp`** cleanly translates layer tarballs across the userns boundary!
+1. **Primary User Files Have Identical Host UID/GID (`keep-id` × `keep-id`):**
+   - Host `d_run` maps host `$d_user` (e.g. `1001`) → outer container `1001`.
+   - Nested `d_run` inside the outer container *also* uses `keep-id`, mapping outer `1001` → nested `1001` (= **host `1001`**).
+   - Therefore, every user file inside `$parent_d_home/Containers/7201-u26-lxqt-6901` is **already owned by `$d_user` on the host filesystem** and can be mounted directly by a top-level host container via `d_home_dir=...` without `chown`!
+2. **Subordinate UIDs Migrate Automatically on Boot:**
+   - If that nested home itself holds double-nested container storage (`~/.local/share/containers/storage`), [../../container/start.sh](../../container/start.sh#L59-L65) automatically runs `sudo /usr/local/sbin/nested-subids` + `podman system migrate` whenever `/etc/subuid` / `/etc/subgid` changes between nested and top-level boots.
+3. **Why Images Must Stream via `podman save | podman load`:**
+   - You cannot bind-mount host `~/.local/share/containers/storage` directly into a container's user namespace without sub-UID mismatch corruption. Streaming an OCI archive over stdin/stdout translates layer ownership cleanly across the userns boundary in memory with zero temporary disk files.
 
 ---
 
-## 3. Proposed Design: Nested Image & Home Mix-and-Match (`container/nested-mix/env.rc`)
+## 2. Locked Design: Nested Image & Home Mix-and-Match
 
-Following the `self-contained-layer` pattern, add helpers in `container/nested-mix/env.rc` (or top-level `env.rc`):
+### 2.1 `d_img_pull_from` & `d_img_push_to` (`container/nested-mix/env.rc`)
 
-### 3.1 Image Pull from Container & Push to Container
-
-1. **`d_img_pull_from <container_name> <image[:tag]> [host_tag]`** (Pull image *from* a running container's nested Podman into host Podman):
-   - **Primary transport (Zero temp disk, zero SSH setup required):**
+1. **`d_img_pull_from <container_or_home> <nested_image[:tag]> [host_image[:tag]]`** (Pull image *from* a container into host Podman):
+   - **When `<container>` is running:**
      ```bash
-     podman exec "$src_container" setpriv --inh-caps=-all --ambient-caps=-all \
+     podman exec "$src" setpriv --inh-caps=-all --ambient-caps=-all \
          podman save --format oci-archive "$nested_img" \
          | podman load
      ```
-     *(Optional faster incremental path when images share base layers: `podman image scp` over `d_ssh` port `ssh://$d_user@127.0.0.1:$ssh_port`, or skopeo/podman `--remote` over a forwarded `podman.sock`, which transfers **only changed layers** instead of re-streaming `base`/`browser`/`gnome`!)*
-   - Retags the loaded image on the host (e.g. `localhost/vnc-desktop-ubuntu:lxqt-2604` or an instance commit tag `localhost/vnc-desktop-ubuntu:lxqt-2604-6905`).
+   - **When `<container>` is stopped (or a `<home_dir>` path is passed):**
+     Runs a one-shot throwaway container (`podman run --rm` with `setpriv` and `-v "$src_home:/home/$d_user"`) executing `podman save --format oci-archive "$nested_img"` piped straight into host `podman load`—no need to boot the parent's VNC desktop!
+   - **Optional `[host_image[:tag]]` retag:** Automatically `podman tag`s the loaded image on the host (for example, retagging a nested `d_commit` snapshot `vnc-desktop-ubuntu:lxqt-2604-6901` to match a host slot `vnc-desktop-ubuntu:lxqt-2604-6905`, or updating `localhost/vnc-desktop-ubuntu:lxqt-2604`).
 
-2. **`d_img_push_to <container_name> [image[:tag]]`** (Seed a host-built image *into* a running container's nested Podman):
-   - Streams `podman save "$host_img" | d_exec -i podman load` (or incremental `podman image scp` when `d_ssh=1`).
-   - Huge developer productivity win: inside an instance, an agent testing a Layer 3 `<desktop>-<agent>` change no longer needs to rebuild `base` → `vnc` → `browser` → `<desktop>` inside nested Podman—it receives the cached parent image from the host in seconds!
+2. **`d_img_push_to <container> [host_image[:tag]]`** (Push image *from* host Podman into a running container):
+   - Defaults `[host_image[:tag]]` to the currently selected `localhost/$_d_image:$_d_tag`.
+   - Streams `podman save --format oci-archive "$host_img" | podman exec -i "$dst" setpriv --inh-caps=-all --ambient-caps=-all podman load`.
+   - Lets an agent inside a container receive a prebuilt `browser` or `<desktop>` base layer from the host in seconds instead of rebuilding Layer 1/2 nested.
 
-3. **Pulling from an *Exited* Container's Home (`d_img_pull_from_home <home_dir> <image[:tag]>`):**
-   - What if the parent container is **stopped**? Spin up a 2-second throwaway `d_run_cmd podman save "$nested_img" | podman load` on that parent's home without even starting its VNC desktop!
+3. **`d_img_list_in <container_or_home>`:**
+   - Convenience listing (`podman images` inside the target container or stopped home) so you can see exact nested tags and committed snapshots before pulling.
 
-### 3.2 Create Host Container from Nested Container Image & Nested Home
+### 2.2 Booting a Host Container from a Nested Home (and Vice Versa) via `d_home_dir`
 
-1. **`d_promote_nested <parent_container_or_home> <nested_instance_name> [host_slot_N]`:**
-   - End-to-end promotion of a nested instance (e.g. `7201-u26-lxqt-6901` inside `u26-gnome-agy-7201`) to a top-level host instance (e.g. `u26-lxqt-6905` on slot `N=5`, or next free slot via `d_run_new`):
-     1. **Safety check:** Verify `7201-u26-lxqt-6901` is **stopped** inside `u26-gnome-agy-7201` (or stop it cleanly first so Chrome/SQLite/nested-podman flush cleanly).
-     2. **Image check / promotion:** Check whether the nested instance has a committed image (`<image>:<tag>-6901`) or a custom nested-built `<image>:<tag>` inside the parent container; if so (or if `--with-image` is passed), pull it to the host via `d_img_pull_from` (and retag committed `-6901` → `-<new_host_vnc_port>`!).
-     3. **Home Linking / Move / Copy (`--mode=move|copy|bind`, default `move` or `bind`):**
-        - Locate nested home at `$parent_d_home/Containers/7201-u26-lxqt-6901`.
-        - **`--mode=bind` (Mix-and-Match in place!):** Keep the home at `$parent_d_home/Containers/7201-u26-lxqt-6901` (or move it to a shared home `$d_dir/home-<name>` and symlink `$parent_d_home/Containers/...` to a relative mount or bind-mount `-v` into the parent!) so **both** host and nested workflows can take turns booting it!
-        - **`--mode=move`:** Move directory to `$d_dir/$new_d_name` (`mv` on same filesystem is instantaneous `O(1)` rename!).
-        - **`--mode=copy`:** Clone via `podman unshare cp -a` (using `podman unshare` so any double-nested sub-UID files copy without `EACCES`!).
-     4. **Credential fixup:** If the nested home only received a copied 8-char `passwd` (no `passwd.plain` or `rdp-pass`) and is being booted on `labwc`/`gnomewl`, `_d_vnc_password` refreshes via `passwd.init` from host `$VNC_PASSWORD`.
-     5. Boot top-level `d_run` on host slot `N`!
+Using `d_home_dir` from [Plan 02](02-shared-homes-and-unified-images.md):
 
-2. **Reverse Direction — `d_demote_to_nested` / Mounting Host Homes into a Parent Instance:**
-   - Pass `-v "$host_target_home:/home/$d_user/Containers/$nested_name"` (or `d_extra_homes=(...)` in `env.rc`) when starting a parent agent container so an AI agent inside the parent container can inspect, test, or run a nested container against that specific workspace/home without exposing your entire host `$d_dir`!
+```bash
+# 1. Optional: pull an experimental or committed image built inside u26-gnome-agy-7201
+d_img_pull_from u26-gnome-agy-7201 vnc-desktop-ubuntu:lxqt-2604-6901 vnc-desktop-ubuntu:lxqt-2604-6905
 
----
+# 2. Stop the nested container inside u26-gnome-agy-7201 (if running), then boot its home directly on the host!
+d_select 5
+d_target=lxqt d_home_dir="$d_dir/u26-gnome-agy-7201/Containers/7201-u26-lxqt-6901" d_run
+```
 
-## 4. Podman Desktop Integration Plan
-
-### 4.1 Why Podman Desktop Needs Special Handling in `vnc-desktop-podman`
-- **No systemd inside containers:** Podman Desktop is an Electron GUI that talks to Podman over a REST API Unix socket (`$XDG_RUNTIME_DIR/podman/podman.sock`). On normal Linux hosts, `systemd --user` socket-activates `podman.socket`. Inside our containers, there is no `systemd` and `XDG_RUNTIME_DIR` is not set by default on X11 desktops!
-- **Electron in Rootless Container:** Like Antigravity, OpenCode, and Cursor, Podman Desktop requires `--no-sandbox` (and `--password-store=basic` on desktops without `gnome-keyring`).
-
-### 4.2 Option A: Podman Desktop *Inside* VNC Desktop Containers (`container/podman-desktop/`)
-Package Podman Desktop as a self-contained layer (or installable runtime helper / `<desktop>-podman` target, and/or optional bundle in `devtools` / `omni`):
-
-1. **Architecture-Neutral Binary Installation (`amd64` + `arm64`):**
-   - Check upstream [podman-desktop/podman-desktop GitHub releases](https://github.com/podman-desktop/podman-desktop/releases): upstream publishes `podman-desktop-<ver>-linux-x64.tar.gz` and `podman-desktop-<ver>-linux-arm64.tar.gz` (verify `arm64` tarball availability per release; validate shared libs at build time with `ldd` just like `antigravity`).
-   - Extract to `/opt/podman-desktop` and create `.desktop` launcher `/usr/share/applications/podman-desktop.desktop`.
-
-2. **Smart Wrapper (`/usr/local/bin/podman-desktop`) — Auto-Starting `podman.sock` Without Systemd:**
-   ```bash
-   #!/bin/bash
-   set -e
-   export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/runtime-$(id -u)}"
-   mkdir -p -m 700 "$XDG_RUNTIME_DIR/podman"
-   sock="$XDG_RUNTIME_DIR/podman/podman.sock"
-   if ! curl -sf --unix-socket "$sock" http://d/v5.0.0/libpod/_ping >/dev/null 2>&1; then
-       rm -f "$sock"
-       podman system service --time=0 "unix://$sock" >/tmp/podman-service.log 2>&1 &
-       for _ in $(seq 30); do
-           curl -sf --unix-socket "$sock" http://d/v5.0.0/libpod/_ping >/dev/null 2>&1 && break
-           sleep 0.2
-       done
-   fi
-   export DOCKER_HOST="unix://$sock"
-   exec /opt/podman-desktop/podman-desktop --no-sandbox --password-store=basic "$@"
-   ```
-   - Notice how clean this is:
-     - Zero background cost when Podman Desktop is not running!
-     - Starts `podman system service --time=0` on demand in `/tmp/runtime-<uid>/podman/podman.sock` (`--tmpfs=/tmp` automatically cleans stale sockets across container restarts!).
-     - Also enables Docker-socket-compatible tools (`DOCKER_HOST`, Testcontainers, `lazydocker`, VS Code / Cursor Docker extensions) inside the container!
-
-### 4.3 Option B: Host Podman Desktop Connecting to Nested Containers (`d_podman_remote`)
-For users running **Podman Desktop on their Linux/macOS/Windows host**:
-- Host Podman Desktop natively sees all top-level `vnc-desktop-*` containers and `org.opencontainers.image.description` labels!
-- **Connecting Host Podman Desktop to an Instance's *Nested* Podman Engine:**
-  - Add a helper `d_podman_service` / `d_podman_remote_add` (using Dropbear SSH `d_ssh=1`!):
-    1. Starts `podman system service --time=0 unix:///tmp/runtime-<uid>/podman/podman.sock` inside the container (or via `sshd-start.sh` when `VNC_PODMAN_SOCK=1`).
-    2. Registers the nested engine on the host via:
-       ```bash
-       podman system connection add "$d_name" \
-           --identity ~/.ssh/id_ed25519 \
-           "ssh://$d_user@127.0.0.1:$ssh_port/tmp/runtime-$uid/podman/podman.sock"
-       ```
-    3. Host **Podman Desktop** (and host `podman --connection $d_name ps` / `podman image scp $d_name::<img:tag> localhost::<img:tag>`) immediately sees and manages the nested containers & images inside `$d_name`—and `podman image scp` gets native layer-deduplicated transfers between host and nested Podman!
+- **Cross-Level Sequential Lock Check (in `d_run`):**
+  - Before starting on `d_home_dir=.../u26-gnome-agy-7201/Containers/7201-u26-lxqt-6901`:
+    - Host `d_run` verifies no top-level running container mounts that path **and**, if parent `u26-gnome-agy-7201` is running, checks `podman exec u26-gnome-agy-7201 podman ps` to verify no nested container inside `u26-gnome-agy-7201` currently mounts `/home/$d_user/Containers/7201-u26-lxqt-6901`!
+    - Conversely, when running nested inside `u26-gnome-agy-7201`, if a host container has locked that home (recorded via an advisory lockfile or `podman` check), `d_run` refuses cleanly until the other container stops.
+- **Credential Refresh:** Because nested homes created without `$VNC_PASSWORD` only received an 8-char copied `passwd`, Plan 02's `_d_vnc_password` / `start.sh` fix automatically populates `passwd.plain` / `rdp-pass` when booting that nested home on a host Wayland / `gnomewl` target!
 
 ---
 
-## 5. Implementation Phases & Verification
+## 3. Locked Design: Podman Desktop Integration
 
-1. **Phase 1 — `podman.sock` Helper & `d_img_pull_from` / `d_img_push_to`:**
-   - Ship `/usr/local/bin/vnc-podman-sock` in `base` (tiny 20-line script that ensures `podman system service` is listening on `/tmp/runtime-<uid>/podman/podman.sock`).
-   - Implement `d_img_pull_from`, `d_img_push_to`, and `d_podman_connection` in `container/nested-mix/env.rc`.
-2. **Phase 2 — `d_promote_nested` (Nested Home + Committed Image → Host Container):**
-   - Implement `d_promote_nested` with `--mode=move|copy|bind`, lock checks, `podman unshare` copy support, and committed-tag port rewriting.
-   - Test round-trip: create nested instance → write file + `vnc-pkg install` + nested `d_commit` → stop nested → `d_promote_nested` to host → verify file, installed package, and `tests/tests.sh` pass on promoted host container!
-3. **Phase 3 — Podman Desktop Layer (`container/podman-desktop/`):**
-   - Add `container/podman-desktop/{Containerfile,env.rc,README.md}` (or CLI installer `install_podman_desktop` into `~/.local/opt/podman-desktop` + `~/.local/share/applications/` so **any** desktop image can install Podman Desktop into `$HOME` on demand without rebuilding the image!).
-   - *Design highlight:* An `install_podman_desktop` script in `container/cli-installers/` (just like `install_claude` / `install_t3code`) means **every existing image** gets Podman Desktop in 1 command with 0 MB base image bloat, while an optional `lxqt-podmandesktop` / `gnome-podmandesktop` stage bakes it in!
+### 3.1 `/usr/local/bin/vnc-podman-sock` in Every `base` Stage
+Because containers have no `systemd --user` socket activation, ship a tiny helper `/usr/local/bin/vnc-podman-sock` in `container/podman-sock` (`COPY`ed into `deb`, `fedora`, `archlinux`, and `nvidia` base stages):
+- Ensures `XDG_RUNTIME_DIR` (default `/tmp/runtime-$(id -u)`, mode `700`, on `--tmpfs=/tmp`) and `$XDG_RUNTIME_DIR/podman` exist.
+- Checks whether `$XDG_RUNTIME_DIR/podman/podman.sock` responds to `_ping`; if not, removes any stale socket, launches `podman system service --time=0 "unix://$sock"` in the background (with ambient caps stripped via `setpriv`), waits until ready, and prints the socket URI (`unix:///tmp/runtime-<uid>/podman/podman.sock`).
+- Zero idle overhead when unused; also powers `DOCKER_HOST=unix://...` tools inside containers.
+
+### 3.2 `install_podman_desktop` in `container/cli-installers/` (In-Container GUI, 0 MB Image Bloat)
+- Downloads the official Podman Desktop Linux release archive matching `uname -m` (`x64` / `arm64`) into `~/.local/opt/podman-desktop`.
+- Runs an `ldd` check on the binary (all Electron shared libs are already satisfied by `browser`'s Chrome dependencies).
+- Writes `~/.local/bin/podman-desktop`:
+  1. Calls `/usr/local/bin/vnc-podman-sock` and exports `XDG_RUNTIME_DIR` + `DOCKER_HOST`.
+  2. `exec ~/.local/opt/podman-desktop/podman-desktop --no-sandbox --password-store=basic "$@"`.
+- Writes `~/.local/share/applications/podman-desktop.desktop` + icon so it appears immediately in the desktop application menu—and **persists across image rebuilds and shared homes**!
+
+### 3.3 `d_podman_remote` Helper (Host Podman Desktop → Nested Podman over `d_ssh=1`)
+In `container/nested-mix/env.rc`:
+- `d_podman_remote [add|rm]`:
+  1. Verifies the selected instance is running with `d_ssh=1` (`_d_ssh_published`) and an enrolled SSH key.
+  2. Runs `d_exec /usr/local/bin/vnc-podman-sock` inside the instance to ensure its API socket is listening.
+  3. Registers (or removes) the connection on the host via:
+     ```bash
+     podman system connection add "$d_name" \
+         --identity "$identity_privkey" \
+         "ssh://$d_user@127.0.0.1:$ssh_port/tmp/runtime-$remote_uid/podman/podman.sock"
+     ```
+  4. **Host Podman Desktop** (as well as `podman --connection "$d_name" ps` and `podman image scp`) immediately discovers and manages the instance's nested containers and images!
+
+---
+
+## 4. Implementation & Test Plan
+
+1. **Step 1 (`vnc-podman-sock`):** Add `container/vnc-podman-sock`, allow-list in `.containerignore` and `tests/shellcheck.sh`, `COPY` into `deb`, `fedora`, `archlinux`, and `nvidia` Containerfiles, and assert `vnc-podman-sock` serves `/libpod/_ping` in `tests/tests.sh`.
+2. **Step 2 (`container/nested-mix/env.rc`):** Implement `d_img_pull_from`, `d_img_push_to`, `d_img_list_in`, and `d_podman_remote`; wire into `env.rc`, `tests/shellcheck.sh`, and `tests/test_env.sh`.
+3. **Step 3 (`install_podman_desktop`):** Add `container/cli-installers/install_podman_desktop` (`amd64` + `arm64`), test launch via `d_exec -s -d podman-desktop` + `tests/screenshot.sh`, and document in `docs/README.md`.
