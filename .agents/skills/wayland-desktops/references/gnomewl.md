@@ -22,8 +22,10 @@ Files: `container/gnomewl/{Containerfile,vnc-session,mock-logind.py,mock-session
    `grd-set-credentials` (stdin), grd in a restart loop while the Shell lives.
 6. `exec "$0" bridge <shell pid>`: the bridge loop runs `xfreerdp3 /args-from:stdin`
    (one argument per line incl. `/p:` and empty `/d:`; `/from-stdin` prompts for the
-   domain) with `-clipboard /f /cert:ignore`, in the background with `wait -n` on it and
-   a Shell watcher, so SIGTERM is handled at once. When the Shell ends: kill all
+   domain) with `-clipboard /f -decorations -toggle-fullscreen +grab-keyboard /cert:ignore`
+   (plus optional `/kbd:layout:$VNC_KBD_LAYOUT`), in the background with `wait -n` on it and
+   a Shell watcher, so SIGTERM is handled at once and `Ctrl+Alt+Enter` never drops the
+   bare-Xvnc bridge out of fullscreen. When the Shell ends: kill all
    descendants, exit → `vncserver` exits → the container stops.
 
 ## Key facts and traps

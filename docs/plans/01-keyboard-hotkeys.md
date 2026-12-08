@@ -26,7 +26,7 @@ Working inside a desktop over VNC, noVNC (browser), or RDP—and especially insi
 ### 2.1 `d_vnc` TigerVNC Viewer Improvements (`env.rc`)
 1. **Explicit System-Key Forwarding & User Options:**
    - Support an optional `d_vnc_opts=()` array in `.env` (or per command) so users can customize viewer behavior without editing `env.rc`.
-   - Pass `-FullScreenSystemKeys=1` and `-PassSystemKeys=1` so TigerVNC requests system-key inhibition (Xwayland `wp_keyboard_shortcuts_inhibit` / X11 grab) whenever focused/fullscreen.
+   - TigerVNC 1.15 enables `FullscreenSystemKeys=1` by default (requesting Xwayland `wp_keyboard_shortcuts_inhibit` / X11 system-key grab when fullscreen; there is no `-PassSystemKeys` CLI flag).
 2. **Automatic Outer vs. Nested `MenuKey` Split (`F8` vs `F9`):**
    - Top-level `d_vnc` (`$container` unset): keeps TigerVNC's standard `MenuKey=F8`.
    - Nested `d_vnc` (`$container` set): passes `-MenuKey=F9` (unless overridden in `d_vnc_opts`), so pressing `F8` controls the outer container's VNC viewer and pressing `F9` controls the nested container's VNC viewer (including toggling *Pass special keys directly to server* or fullscreen on just the inner desktop!).
@@ -34,16 +34,17 @@ Working inside a desktop over VNC, noVNC (browser), or RDP—and especially insi
 ### 2.2 `d_novnc` Browser Chord Capture (`env.rc` & `docs/README.md`)
 1. **Configurable URL Parameters (`d_novnc_params`):**
    - Allow optional `d_novnc_params` in `.env` (e.g. `resize=remote` or `autoconnect=true`), never putting `password=` in the query string.
-2. **Fullscreen Keyboard Lock Verification:**
-   - Chromium/Chrome supports `navigator.keyboard.lock()` **only** in a secure context (`http://127.0.0.1:<port>/vnc.html` locally, or `https://<host>:<port>/vnc.html` across the LAN—both already served by `start.sh`'s dual HTTP/HTTPS `websockify`!).
+2. **Fullscreen Keyboard Lock Hook (`container/novnc-kbd-lock.js`):**
+   - Upstream noVNC 1.6.0 calls `requestFullscreen()` without `navigator.keyboard.lock()`. Each distro's `vnc` stage installs `container/novnc-kbd-lock.js` at `/usr/share/novnc/app/kbd-lock.js` and loads it from `/usr/share/novnc/vnc.html`, calling `navigator.keyboard.lock()` on `fullscreenchange` (and `unlock()` on exit).
+   - Chromium/Chrome supports `navigator.keyboard.lock()` **only** in a secure context (`http://127.0.0.1:<port>/vnc.html` locally, or `https://<host>:<port>/vnc.html` across the LAN—both already served by `start.sh`'s dual HTTP/HTTPS `websockify`!). Firefox doesn't support Keyboard Lock.
    - Document clearly in `docs/README.md`:
-     - Clicking noVNC's **Fullscreen** button activates browser Keyboard Lock so `Alt+Tab`, `Super+Space`, and `Ctrl+W` pass straight to the container desktop (hold `Esc` to exit fullscreen).
-     - In windowed browser tabs, use noVNC's left sidebar **Extra Keys** (`Super/Win`, `Alt`, `Tab`) when the host OS intercepts `Super` or `Alt+Tab`.
+     - Clicking noVNC's **Fullscreen** button in a Chromium-based browser activates Keyboard Lock so `Alt+Tab`, `Super+Space`, and `Ctrl+W` pass straight to the container desktop (hold `Esc` to exit fullscreen).
+     - In Firefox or windowed browser tabs, use noVNC's left sidebar **Extra Keys** (`Super/Win`, `Alt`, `Tab`) when the host OS intercepts `Super` or `Alt+Tab`.
 
 ### 2.3 `gnomewl` RDP Bridge & `d_rdp` Chord / Layout Fixes (`container/gnomewl/`)
 1. **In-Container Bridge (`container/gnomewl/vnc-session`):**
    - Audit and update the fullscreen `xfreerdp3` invocation on `:1`:
-     - Ensure `+grab-keyboard` (and `+kbd-lang` / `/kbd:layout:...` derived from `VNC_KBD_LAYOUT` when set) is enabled on `:1` so `Super_L` press/release and `Super+Space` chords are forwarded atomically over RDP to `gnome-remote-desktop`.
+     - Pass `+grab-keyboard`, `-toggle-fullscreen` (prevents `Ctrl+Alt+Enter` from dropping the bare-Xvnc bridge out of fullscreen), and `-decorations` (plus optional `/kbd:layout:$VNC_KBD_LAYOUT`) on `:1` so `Super_L` press/release and `Super+Space` chords are forwarded atomically over RDP to `gnome-remote-desktop`.
      - Verify modifier state never gets "stuck" (`Super` held down) across focus changes in noVNC and `vncviewer`.
 2. **External RDP Client (`d_rdp` in `env.rc`):**
    - Support `d_rdp_opts=()` in `.env` (for `/kbd:layout:...` or multi-monitor flags) and ensure `+grab-keyboard` works cleanly when the `xfreerdp3` window is focused.

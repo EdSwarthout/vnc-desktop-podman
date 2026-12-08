@@ -48,9 +48,14 @@ if [ "${1:-}" = bridge ]; then
     watch=$!
     while kill -0 "$shell" 2>/dev/null; do
         # /args-from:stdin: one argument per line, the password among them (/from-stdin
-        # would prompt for the domain first)
-        printf '%s\n' /v:127.0.0.1 "/u:$USER" "/p:$(cat "$cfg/rdp-pass")" /d: /f -clipboard \
-                /cert:ignore /log-level:WARN \
+        # would prompt for the domain first). +grab-keyboard forwards system chords
+        # (Super+Space, Alt+Tab) to GNOME Shell; -toggle-fullscreen and -decorations keep
+        # Ctrl+Alt+Enter from dropping the bare-Xvnc bridge out of fullscreen; optional
+        # VNC_KBD_LAYOUT sets /kbd:layout:<id_or_name>.
+        rdp_args=(/v:127.0.0.1 "/u:$USER" "/p:$(cat "$cfg/rdp-pass")" /d: /f -decorations
+                  -toggle-fullscreen +grab-keyboard -clipboard /cert:ignore /log-level:WARN)
+        [ -z "${VNC_KBD_LAYOUT:-}" ] || rdp_args+=("/kbd:layout:$VNC_KBD_LAYOUT")
+        printf '%s\n' "${rdp_args[@]}" \
             | DISPLAY=$VNC_DISPLAY xfreerdp3 /args-from:stdin >>"$logs/xfreerdp.log" 2>&1 &
         rdp=$!
         wait -n "$rdp" "$watch"

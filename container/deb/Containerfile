@@ -243,6 +243,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # /usr/bin/vncserver on PATH.
 COPY --chmod=755 container/vncserver-wrapper /usr/local/bin/vncserver
 
+# Fullscreen Keyboard Lock hook for noVNC (Chromium in a secure context): passes
+# Alt+Tab, Super+Space, Ctrl+W, etc. to the remote desktop while fullscreen.
+COPY --chmod=644 container/novnc-kbd-lock.js /usr/share/novnc/app/kbd-lock.js
+RUN sed -i 's|</body>|    <script src="app/kbd-lock.js"></script>\n</body>|' /usr/share/novnc/vnc.html \
+    && grep -q 'app/kbd-lock.js' /usr/share/novnc/vnc.html
+
 # The session: closing it (exit the xterm, or log out of a desktop) stops the container.
 RUN printf '#!/bin/sh\nexec xterm\n' > /usr/local/bin/vnc-session \
     && chmod +x /usr/local/bin/vnc-session

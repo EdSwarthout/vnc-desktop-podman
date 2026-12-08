@@ -1278,5 +1278,54 @@ else
     fail "d_podman_remote" "got: $out_rem"
 fi
 
+# 18. Transport-only client hotkey & viewer options (Wave 1C):
+# - d_vnc: host keeps default MenuKey (F8), nested adds -MenuKey=F9 unless d_vnc_opts overrides MenuKey (X11 & Wayland)
+# - d_novnc: d_novnc_params appends query string and rejects password=
+# - d_rdp: includes +grab-keyboard and honors d_rdp_opts=()
+mkdir -p "$tmp/hk/u26-xfce-6901/.config/tigervnc" "$tmp/hk/Containers/7201-u26-xfce-6901/.config/tigervnc" "$tmp/hk/Containers/7201-u26-labwc-6901/.config/tigervnc" "$tmp/hk/u26-gnomewl-6901/.config/vnc-desktop"
+echo x > "$tmp/hk/u26-xfce-6901/.config/tigervnc/passwd"
+echo x > "$tmp/hk/Containers/7201-u26-xfce-6901/.config/tigervnc/passwd"
+printf 'WaylandPass' > "$tmp/hk/Containers/7201-u26-labwc-6901/.config/tigervnc/passwd.plain"
+printf 'RdpPass' > "$tmp/hk/u26-gnomewl-6901/.config/vnc-desktop/rdp-pass"
+out_vnc_host=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/hk'; d_target=xfce; d_select 1 >/dev/null
+    vncviewer() { echo \"[vncviewer \$*]\"; }; d_vnc_opts=(-FullScreen=1); d_vnc")
+out_vnc_nest=$(run_env "container=podman D_NAME=u26-gnome-agy-7201; source '$repo/env.rc'; d_dir='$tmp/hk/Containers'; d_target=xfce; d_select 1 >/dev/null
+    vncviewer() { echo \"[vncviewer \$*]\"; }; d_vnc")
+out_vnc_nest_wl=$(run_env "container=podman D_NAME=u26-gnome-agy-7201; source '$repo/env.rc'; d_dir='$tmp/hk/Containers'; d_target=labwc; d_select 1 >/dev/null
+    vncviewer() { echo \"[vncviewer \$*]\"; }; d_vnc")
+out_vnc_override=$(run_env "container=podman D_NAME=u26-gnome-agy-7201; source '$repo/env.rc'; d_dir='$tmp/hk/Containers'; d_target=xfce; d_select 1 >/dev/null
+    vncviewer() { echo \"[vncviewer \$*]\"; }; d_vnc_opts=(-MenuKey=F10); d_vnc")
+if grep -Fq -- '[vncviewer :6901 -Shared=1 -passwd ' <<< "$out_vnc_host" \
+   && grep -Fq -- ' -FullScreen=1]' <<< "$out_vnc_host" \
+   && ! grep -Fq -- '-MenuKey=' <<< "$out_vnc_host" \
+   && grep -Fq -- ' -MenuKey=F9]' <<< "$out_vnc_nest" \
+   && grep -Fq -- '[vncviewer :6901 -Shared=1 -MenuKey=F9]' <<< "$out_vnc_nest_wl" \
+   && grep -Fq -- ' -MenuKey=F10]' <<< "$out_vnc_override" \
+   && ! grep -Fq -- '-MenuKey=F9' <<< "$out_vnc_override"; then
+    pass "d_vnc passes d_vnc_opts, adds -MenuKey=F9 nested (X11 & Wayland), and yields to explicit MenuKey override"
+else
+    fail "d_vnc hotkeys" "host=$out_vnc_host | nest=$out_vnc_nest | wl=$out_vnc_nest_wl | ov=$out_vnc_override"
+fi
+
+out_novnc_q=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/hk'; d_target=xfce; d_select 1 >/dev/null
+    hostname() { echo hosty; }; xdg-open() { echo \"[xdg-open \$*]\"; }
+    d_novnc_params='resize=remote&autoconnect=true' d_novnc")
+out_novnc_bad=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/hk'; d_target=xfce; d_select 1 >/dev/null
+    xdg-open() { echo \"[xdg-open \$*]\"; }
+    d_novnc_params='autoconnect=true&PASSWORD=leak' d_novnc" 2>&1 || true)
+out_rdp_hk=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/hk'; d_target=gnomewl; d_select 1 >/dev/null
+    xfreerdp3() { sed 's/^/stdin: /'; }
+    d_rdp_opts=('/kbd:layout:0x00000409'); d_rdp")
+if grep -Fxq 'http://127.0.0.1:6081/vnc.html?resize=remote&autoconnect=true' <<< "$out_novnc_q" \
+   && grep -Fxq 'd_novnc: from another machine: https://hosty:6081/vnc.html?resize=remote&autoconnect=true' <<< "$out_novnc_q" \
+   && grep -Fq 'must not contain password=' <<< "$out_novnc_bad" \
+   && ! grep -Fq '[xdg-open' <<< "$out_novnc_bad" \
+   && grep -Fxq 'stdin: +grab-keyboard' <<< "$out_rdp_hk" \
+   && grep -Fxq 'stdin: /kbd:layout:0x00000409' <<< "$out_rdp_hk"; then
+    pass "d_novnc supports d_novnc_params while refusing password=, and d_rdp forwards +grab-keyboard and d_rdp_opts"
+else
+    fail "d_novnc / d_rdp hotkeys" "novnc=$out_novnc_q | bad=$out_novnc_bad | rdp=$out_rdp_hk"
+fi
+
 echo "$fails failed"
 [ "$fails" -eq 0 ]

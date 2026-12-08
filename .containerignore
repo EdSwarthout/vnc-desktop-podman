@@ -18,6 +18,7 @@
 !container/labwc/menu.xml
 !container/labwc/rc.xml
 !container/nested-subids
+!container/novnc-kbd-lock.js
 !container/opencode/setup-opencode.sh
 !container/codex/setup-chatgpt.sh
 !container/sshd/session-env.sh

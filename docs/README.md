@@ -670,7 +670,14 @@ which one exited.
 - **Browser (noVNC):** `d_novnc` opens the selected instance's local page
   (`http://127.0.0.1:<port>/vnc.html`, which browsers treat as a secure context) in your
   default browser (`xdg-open`), and prints the remote URL for other machines:
-  `https://<host>:6081/vnc.html` for Ubuntu instance 1 (see the table above). Then
+  `https://<host>:6081/vnc.html` for Ubuntu instance 1 (see the table above). Set
+  `d_novnc_params='resize=remote'` in `.env` (or per command) to append query options
+  (`password=` is refused so secrets never leak into URLs or browser history). Clicking
+  noVNC's **Fullscreen** button in a Chromium-based browser over a secure context
+  (`127.0.0.1` or `https://`) activates the Keyboard Lock API (`app/kbd-lock.js`) so
+  system chords (`Alt+Tab`, `Super+Space`, `Ctrl+W`) pass straight to the desktop (hold
+  `Esc` to exit fullscreen; Firefox doesn't support Keyboard Lock — in Firefox or a
+  normal tab, use noVNC's left sidebar **Extra Keys**). Then
   enter the VNC password. The port serves both HTTP and HTTPS. Use HTTPS from other
   machines: browsers give noVNC the Web Crypto API only over HTTPS or on `localhost`/`127.0.0.1`,
   and `labwc`'s and `hyprland`'s login needs it ("Cannot read properties of undefined (reading
@@ -680,7 +687,10 @@ which one exited.
   certificate error. To avoid both, give it a certificate your browser trusts: see
   [Trusted noVNC certificate](#trusted-novnc-certificate-mkcert).
 - **VNC client:** `d_vnc` runs `vncviewer` against the selected instance using
-  its stored password file. From another machine, point a VNC client at
+  its stored password file (`FullscreenSystemKeys=1` is on by default in TigerVNC so
+  fullscreen passes `Alt+Tab` and `Super` chords straight to the desktop; nested `d_vnc`
+  automatically sets `-MenuKey=F9` so outer `F8` and nested `F9` popup menus don't
+  collide; override viewer flags with `d_vnc_opts=(...)`). From another machine, point a VNC client at
   `<host>:6901` (Ubuntu instance 1).
 - `labwc` and `hyprland` ask for a user name too (the container user), and `gnomewl` can
   also be reached over RDP (`d_rdp=1 d_run`, then `d_rdp`): see
@@ -1034,6 +1044,8 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_gpu` | `auto` | NVIDIA distros (`nvpt`, `nvjax`, `nvcdl`) only: GPU via CDI (`auto`: when the host has a spec; `0`; `1`) |
 | `d_nvidia_shm_size` | `8g` | NVIDIA distros only: `/dev/shm` size |
 | `d_all_cmd` | `d_vnc` | Command `d_all` runs once each desktop is ready (empty for none) |
+| `d_vnc_opts` / `d_rdp_opts` | `()` / `()` | Extra flags for `d_vnc` (`vncviewer`; nested defaults `-MenuKey=F9`) and `d_rdp` (`xfreerdp3`) |
+| `d_novnc_params` | *(empty)* | Optional query string appended by `d_novnc` (e.g. `resize=remote`; `password=` is refused) |
 | `d_info_dir` | *(unset)* | Optional subdir of `$d_home` for `d_info` to list when it exists (e.g. `Projects`) |
 | `d_shot_wait` | `30` | Extra settle seconds before screenshots in `d_screenshots` / `d_test` |
 | `d_test_dir` / `d_test_keep` | `/tmp/d_test` / *(unset)* | `d_test` log directory; set `d_test_keep=1` to keep test instances |

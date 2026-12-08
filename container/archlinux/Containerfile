@@ -256,6 +256,12 @@ RUN python -m venv /opt/websockify \
 # shadows /usr/bin/vncserver on PATH.
 COPY --chmod=755 container/vncserver-wrapper /usr/local/bin/vncserver
 
+# Fullscreen Keyboard Lock hook for noVNC (Chromium in a secure context): passes
+# Alt+Tab, Super+Space, Ctrl+W, etc. to the remote desktop while fullscreen.
+COPY --chmod=644 container/novnc-kbd-lock.js /usr/share/novnc/app/kbd-lock.js
+RUN sed -i 's|</body>|    <script src="app/kbd-lock.js"></script>\n</body>|' /usr/share/novnc/vnc.html \
+    && grep -q 'app/kbd-lock.js' /usr/share/novnc/vnc.html
+
 # The session: closing it (exit the xterm, or log out of a desktop) stops the container.
 # Its own dbus-launch: xstartup's `dbus-launch --exit-with-session` gives no usable bus
 # here. Arch builds dbus-launch without X11, so all it can watch is its stdin, which is
