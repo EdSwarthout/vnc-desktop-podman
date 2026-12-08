@@ -96,6 +96,12 @@ The apt cache stays `ubuntu`'s, also when NGC moves to a newer Ubuntu.
 ## Ubuntu 24.04 limits
 - podman 4.9, nested on **CNI** with pasta: stays so until the NGC base moves to 26.04
   (podman 5). Don't propose netavark before then; `TODO.md` has the experiment's notes.
+  While `netavark` is absent, `container/nvidia/Containerfile` writes
+  `/etc/containers/storage.conf` setting
+  `rootless_storage_path = "$HOME/.local/share/containers/storage-cni"` (checked in
+  `tests/nvidia.sh`) so a sequential shared home (`d_home_name` / `d_home_dir`) never
+  collides with Podman 5's `defaultNetworkBackend = netavark` in
+  `~/.local/share/containers/storage`.
 - Development tools are listed explicitly in stage `nvidia` (from `../deb`'s base list +
   `graphviz`; `apt-get` treats already-installed packages as no-ops); deliberately out:
   npm (hundreds of node-* packages; `vnc-pkg install npm`), gitg, freerdp3-x11 (not in

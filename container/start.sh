@@ -17,6 +17,22 @@ fi
 SHELL=$(getent passwd "$(id -u)" | cut -d: -f7)
 export SHELL=${SHELL:-/bin/bash}
 
+# Strictly sequential home sharing: hold an exclusive kernel lock on
+# ~/.config/vnc-desktop/.home.lock for the lifetime of start.sh so a second container
+# (on the host or nested) can't mount and corrupt the same home concurrently. Opened
+# with <> (no O_TRUNC) so an active holder's name isn't wiped before flock -n; background
+# children close fd 9 (9>&-) so only start.sh (or stage base's sleep) holds it.
+if command -v flock >/dev/null; then
+    mkdir -p ~/.config/vnc-desktop
+    exec 9<>~/.config/vnc-desktop/.home.lock
+    if ! flock -n 9; then
+        holder=$(head -n 1 ~/.config/vnc-desktop/.home.lock 2>/dev/null || true)
+        echo "start.sh: home $HOME is already in use${holder:+ by $holder}; refusing concurrent start" >&2
+        exit 1
+    fi
+    printf '%s\n' "${D_NAME:-$(hostname)}" > ~/.config/vnc-desktop/.home.lock
+fi
+
 # First-boot setup in the (volume-mounted) home dir
 
 # New home: seed dotfiles from /etc/skel (the volume mount hides what useradd copied)
@@ -60,7 +76,7 @@ if [ -x /usr/local/sbin/nested-subids ]; then
     old=$(cat /etc/subuid /etc/subgid)
     sudo /usr/local/sbin/nested-subids || echo "start.sh: nested-subids failed; nested podman may not work" >&2
     if [ "$old" != "$(cat /etc/subuid /etc/subgid)" ]; then
-        podman system migrate || echo "start.sh: podman system migrate failed" >&2
+        podman system migrate 9>&- || echo "start.sh: podman system migrate failed" >&2
     fi
 fi
 
@@ -73,28 +89,32 @@ fi
 
 vncdir=~/.config/tigervnc
 mkdir -p "$vncdir"
-# First boot: make passwd from passwd.init, which d_run left in the home (or from
-# $VNC_PASSWORD, for a plain `podman run -e`). -s, not -f: a failed vncpasswd leaves an
-# empty file. Either way the clear-text copies go: the file is deleted and the variable
-# isn't passed on to the VNC server and the desktop.
+# First boot — or a shared home previously booted on X11 and now booted on Wayland
+# (wayvnc needs passwd.plain) or gnomewl (grd/d_rdp needs rdp-pass): populate any
+# missing credential file from passwd.init (written by d_run) or $VNC_PASSWORD (plain
+# `podman run -e`). -s, not -f: a failed vncpasswd leaves an empty file. Either way the
+# clear-text copies go: passwd.init is deleted and VNC_PASSWORD isn't passed on.
+pw=
+if [ -s "$vncdir/passwd.init" ]; then
+    pw=$(cat "$vncdir/passwd.init")
+elif [ ! -s "$vncdir/passwd" ]; then
+    pw=${VNC_PASSWORD:?no $vncdir/passwd or passwd.init, and VNC_PASSWORD not set}
+elif [ -n "${VNC_PASSWORD:-}" ]; then
+    pw=$VNC_PASSWORD
+fi
 if [ ! -s "$vncdir/passwd" ]; then
-    if [ -s "$vncdir/passwd.init" ]; then
-        pw=$(cat "$vncdir/passwd.init")
-    else
-        pw=${VNC_PASSWORD:?no $vncdir/passwd or passwd.init, and VNC_PASSWORD not set}
-    fi
     ( umask 077; printf '%s\n' "$pw" | vncpasswd -f > "$vncdir/passwd" )
-    # A Wayland desktop's wayvnc logs in with user name + password, and TigerVNC's passwd
-    # file keeps only the first 8 characters: keep the whole password for it (vnc-wayland)
-    if [ -x /usr/local/bin/vnc-wayland ]; then
-        ( umask 077; printf '%s' "$pw" > "$vncdir/passwd.plain" )
-    fi
-    # gnomewl's RDP login (gnome-remote-desktop, for the bridge and d_rdp) is the VNC
-    # password too; without this first boot (nested: a copy of the parent's passwd)
-    # vnc-session makes a random one
-    if [ -x /usr/libexec/gnome-remote-desktop-daemon ]; then
-        ( umask 077; mkdir -p ~/.config/vnc-desktop && printf '%s' "$pw" > ~/.config/vnc-desktop/rdp-pass )
-    fi
+fi
+# A Wayland desktop's wayvnc logs in with user name + password, and TigerVNC's passwd
+# file keeps only the first 8 characters: keep the whole password for it (vnc-wayland).
+if [ -x /usr/local/bin/vnc-wayland ] && [ ! -s "$vncdir/passwd.plain" ] && [ -n "$pw" ]; then
+    ( umask 077; printf '%s' "$pw" > "$vncdir/passwd.plain" )
+fi
+# gnomewl's RDP login (gnome-remote-desktop, for the bridge and d_rdp) is the VNC
+# password too; without passwd.init/VNC_PASSWORD (nested: a copy of the parent's passwd)
+# vnc-session makes a random one.
+if [ -x /usr/libexec/gnome-remote-desktop-daemon ] && [ ! -s ~/.config/vnc-desktop/rdp-pass ] && [ -n "$pw" ]; then
+    ( umask 077; mkdir -p ~/.config/vnc-desktop && printf '%s' "$pw" > ~/.config/vnc-desktop/rdp-pass )
 fi
 rm -f "$vncdir/passwd.init"
 unset VNC_PASSWORD pw
@@ -122,10 +142,10 @@ trap 'stopping=1; _kill_jobs' TERM INT
 # hostname is its parent's.
 if [ -x /usr/local/bin/vnc-wayland ]; then
     vnc="vnc-wayland"
-    vnc-wayland &
+    vnc-wayland 9>&- &
 else
     vnc="vncserver"
-    vncserver :1 -fg -desktop "${D_NAME:-$(hostname)}:1 ($(id -un))" -geometry "${VNC_RESOLUTION:-1440x900}" -depth 24 -localhost no -SecurityTypes VncAuth &
+    vncserver :1 -fg -desktop "${D_NAME:-$(hostname)}:1 ($(id -un))" -geometry "${VNC_RESOLUTION:-1440x900}" -depth 24 -localhost no -SecurityTypes VncAuth 9>&- &
 fi
 vnc_pid=$!
 
@@ -159,7 +179,7 @@ listen=6080
 if [ -n "$(cat /proc/net/if_inet6 2>/dev/null)" ] && [ "$(cat /proc/sys/net/ipv6/bindv6only 2>/dev/null)" = 0 ]; then
     listen='[::]:6080'
 fi
-websockify "${tls[@]}" --web=/usr/share/novnc "$listen" 127.0.0.1:5901 &
+websockify "${tls[@]}" --web=/usr/share/novnc "$listen" 127.0.0.1:5901 9>&- &
 
 rc=0
 wait -n -p done_pid || rc=$?

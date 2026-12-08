@@ -605,6 +605,29 @@ image's session, unless the home has one (a customised one is kept).
 `d_run` uses `--replace`, so running it again restarts the instance from the
 current image; the home dir is kept.
 
+**Sharing one home across desktops, distros, and agent desktops (`d_home_name`,
+`d_home_dir`):** by default each `(distro, target, N)` has its own home directory. Since
+`xstartup` delegates to the image's `/usr/local/bin/vnc-session`, one home works across
+desktops, distros, and agent desktops:
+- `d_home_name=work` (in `.env` or per command) mounts `<homes dir>/home-work` (nested:
+  `~/Containers/home-work`) instead of `<homes dir>/<instance name>`.
+- `d_home_dir=/path/to/home` mounts an explicit host path (overriding `d_home_name` — for
+  example `$d_dir/u26-gnome-agy-7201/Containers/7201-u26-lxqt-6901` to run a nested
+  instance's home directly on the host).
+- **Strictly sequential:** only one running container may use a given home at a time
+  (checked via both `podman` mounts and an active kernel `flock` on
+  `~/.config/vnc-desktop/.home.lock`, including across host and nested containers). Stop
+  the running container before starting another on the same home, so Chrome and Electron
+  agent profiles never collide.
+- Switching an X11-initialized home to `labwc`/`hyprland` or `gnomewl` automatically
+  populates `passwd.plain` or `rdp-pass` from `$VNC_PASSWORD` on `d_run`, and NVIDIA NGC
+  images (Podman 4 / CNI) isolate their nested container storage at
+  `~/.local/share/containers/storage-cni` so sharing a home with Podman 5 distros
+  (`netavark`) never clashes.
+- `d_rm` keeps a shared or custom home by default; pass `d_rm --rm-home` to delete it
+  (refused while any other container still mounts it). `d_test` and `d_screenshots` always
+  use a fresh throwaway home even when `d_home_name` or `d_home_dir` is set in `.env`.
+
 **Your own files in new homes (`d_build_user_files`):** put dotfiles or assets in
 `user_files/common/` (shared across distros) and/or `user_files/<distro>/` (`ubuntu/`,
 `debian/`, `fedora/`, `archlinux/`; gitignored; distro files override `common/`), laid
@@ -903,8 +926,8 @@ d_target=lxqt-opencode d_run` gives LXQt with OpenCode Desktop in the menu
 and `gnome-codex`; see
 [Agent desktops](#agent-desktops).
 
-**Remove an instance:** `d_rm [N]` removes the container (and its `d_commit` image, if any) **and deletes its home
-directory** (it asks first; `d_rm -f` doesn't). Default: the selected instance.
+**Remove an instance:** `d_rm [N]` removes the container (and its `d_commit` image, if any) **and deletes its per-instance home
+directory** (it asks first; `d_rm -f` doesn't). If the instance uses a shared or custom home (`d_home_name` or `d_home_dir`), `d_rm` keeps the home unless `--rm-home` is passed (and no other container still mounts it). Default: the selected instance.
 
 **Rebuild after editing the Containerfile:** `d_build`, then `d_select N` and
 `d_run` for each instance. Home dirs are untouched. Changing a distro's `base`
@@ -953,7 +976,7 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_all N [TARGET...]` | Build and run all (or listed) targets starting at instance `N` |
 | `d_screenshots N [TARGET...]` | Retake `docs/<distro>/<target>.png` using throwaway instance `N` |
 | `d_test N [TARGET...]` | Build, run, and verify all (or listed) targets on throwaway instance `N` |
-| `d_rm [-f] [N]` | Remove container, committed image, **and home directory** (`-f` skips prompt) |
+| `d_rm [-f] [--rm-home] [N]` | Remove container, committed image, **and per-instance home directory** (`-f` skips prompt; shared/custom homes are kept unless `--rm-home` is passed) |
 
 ### Common variables (`.env` or per-command)
 
@@ -971,6 +994,7 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_aptcaches[<name>]` | `${d_cache_dir:-$d_dir}/apt-cache-<name>/archives` | Override a package cache's path (name: see `d_aptcache_names`) |
 | `d_aptcache_names[<distro>]` | the distro (`nvpt`/`nvjax`/`nvcdl`: `ubuntu`) | A distro's package cache, named after its image's os-release ID |
 | `d_homes0[<distro>]` | `$d_dir` | Override the parent directory for a distro's instance homes |
+| `d_home_name` / `d_home_dir` | *(empty: per-instance)* | Mount a named shared home (`<homes dir>/home-<name>`) or an explicit directory path (`d_home_dir` wins; strictly sequential across running containers) |
 | `d_run_opts` | `("-d" "--cap-add=NET_RAW")` | Extra `podman run` flags (also used for `--userns=keep-id:...` or pasta debug) |
 | `d_pids_limit` | `16384` | Process/thread limit per instance (shared with nested instances) |
 | `d_dri_render` | *(empty: CPU)* | GPU render node for Wayland desktops: `auto` (Intel/AMD) or `/dev/dri/renderDNNN` |

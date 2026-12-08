@@ -33,6 +33,16 @@ uv_ok() {
 }
 check "uv on PATH in user-writable /opt/uv" uv_ok
 
+# 2b. CNI-only podman (Ubuntu 24.04, no netavark) isolates nested storage at storage-cni
+# so sequential shared homes with Podman 5 distros don't clash on defaultNetworkBackend
+cni_storage_ok() {
+    if command -v netavark >/dev/null || [ -x /usr/lib/podman/netavark ] || [ -x /usr/libexec/podman/netavark ]; then
+        return 0
+    fi
+    [ "$(podman info -f '{{.Store.GraphRoot}}')" = "$HOME/.local/share/containers/storage-cni" ]
+}
+check "nested podman storage isolated when CNI-only (storage-cni)" cni_storage_ok
+
 # 3. Persistent /etc/pip/constraint.txt protecting NGC core packages (nvpt and nvjax)
 pins_ok() {
     [ "${PIP_CONSTRAINT:-}" = /etc/pip/constraint.txt ] || return 1

@@ -225,7 +225,17 @@ RUN printf '%s:1:%d\n%s:%d:%d\n' "${USERID}" $((USER_UID - 1)) "${USERID}" $((US
         '' \
         '[network]' \
         'default_rootless_network_cmd = "pasta"' \
-        > /etc/containers/containers.conf.d/nested.conf
+        > /etc/containers/containers.conf.d/nested.conf \
+    && if ! command -v netavark >/dev/null && [ ! -x /usr/lib/podman/netavark ] && [ ! -x /usr/libexec/podman/netavark ]; then \
+           printf '%s\n' \
+               '# CNI-only podman (Ubuntu 24.04): keep nested storage separate from podman 5' \
+               '# (netavark) so a shared home across Ubuntu 26.04 / Fedora / NGC never hits' \
+               '# a defaultNetworkBackend mismatch.' \
+               '[storage]' \
+               'driver = "overlay"' \
+               'rootless_storage_path = "$HOME/.local/share/containers/storage-cni"' \
+               > /etc/containers/storage.conf; \
+       fi
 
 COPY --chmod=755 container/nested-subids /usr/local/sbin/nested-subids
 COPY --chmod=755 container/vnc-pkg /usr/local/sbin/vnc-pkg

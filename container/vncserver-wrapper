@@ -33,9 +33,11 @@ n=${disp#:}
 vncdir=~/.config/tigervnc
 xvnc=$(command -v Xtigervnc || command -v Xvnc) || { echo "vncserver: no Xtigervnc or Xvnc" >&2; exit 1; }
 
-# /tmp may be an empty tmpfs; a lock left by `podman restart` would block the display
+# /tmp may be an empty tmpfs; a lock left by `podman restart` would block the display.
+# XAUTHORITY lives in /tmp rather than ~/.Xauthority so stale cookies/locks never
+# accumulate across containers sharing a home.
 mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
-rm -f "/tmp/.X$n-lock" "/tmp/.X11-unix/X$n"
+rm -f "/tmp/.X$n-lock" "/tmp/.X11-unix/X$n" /tmp/.Xauthority*
 
 _kill_jobs() {
     local p
@@ -150,7 +152,7 @@ done
 # depend on it (Cinnamon's muffin quits with "Unsupported session type" without
 # XDG_SESSION_TYPE). No session name or desktop is given, so those variables go.
 (
-    export DISPLAY=$disp VNCDESKTOP=$desktop XDG_SESSION_TYPE=x11 XDG_SESSION_CLASS=user
+    export DISPLAY=$disp XAUTHORITY=/tmp/.Xauthority VNCDESKTOP=$desktop XDG_SESSION_TYPE=x11 XDG_SESSION_CLASS=user
     unset XDG_MENU_PREFIX GDMSESSION DESKTOP_SESSION XDG_SESSION_DESKTOP XDG_CURRENT_DESKTOP XDG_DATA_DIRS
     exec "$vncdir/xstartup"
 ) &

@@ -957,5 +957,177 @@ else
     fail "grok re-source / d_run" "got: $out"
 fi
 
+# 16. Shared and custom homes (Wave 1A): d_home_name, d_home_dir, d_info, d_run_new,
+# sequential active-container lock (podman ps, cross-level nested, and kernel flock),
+# d_rm protection (--rm-home), and Wayland/gnomewl password refresh on X11 homes.
+out_sh=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/sh'; d_home_name=work d_select 1")
+out_sh_deb=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/sh'; d_homes0[debian]='$tmp/sh_deb'; d_distro=debian d_target=gnome d_home_name=work d_select 2")
+out_sh_nest=$(run_env "container=podman D_NAME=u26-gnome-agy-7201; source '$repo/env.rc'; d_home_name=work d_select 1")
+out_dir=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/sh'; d_home_name=ignored d_home_dir='$tmp/custom/nest-home/' d_select 3")
+if [[ $out_sh == "u26-lxqt-6901 $tmp/sh/home-work ports 6901 6081" ]] \
+   && [[ $out_sh_deb == "d13-gnome-6952 $tmp/sh_deb/home-work ports 6952 6132" ]] \
+   && [[ $out_sh_nest == "7201-u26-lxqt-6901 /home/tester/Containers/home-work ports 6901 6081" ]] \
+   && [[ $out_dir == "u26-lxqt-6903 $tmp/custom/nest-home ports 6903 6083" ]] \
+   && ! run_env "container=; source '$repo/env.rc'; d_home_name='../evil' d_select 1" >/dev/null 2>&1 \
+   && ! run_env "container=; source '$repo/env.rc'; d_home_name='-bad' d_select 1" >/dev/null 2>&1 \
+   && ! run_env "container=; source '$repo/env.rc'; d_home_dir='/' d_select 1" >/dev/null 2>&1; then
+    pass "d_home_name and d_home_dir resolve host/nested/d_homes0 paths, d_home_dir wins, invalid names/root rejected"
+else
+    fail "d_home_name / d_home_dir" "sh=$out_sh | deb=$out_sh_deb | nest=$out_sh_nest | dir=$out_dir"
+fi
+
+# d_info tags [shared] and [custom], and d_run_new skips used slot homes while allowing an existing shared home
+mkdir -p "$tmp/sh_new/home-work" "$tmp/sh_new/u26-lxqt-6901"
+out_new=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/sh_new'; d_home_name=work d_run_new")
+out_info_sh=$(run_env "VNC_PASSWORD=topsecret container=; source '$repo/env.rc'; d_dir='$tmp/sh_new'; d_home_name=work d_info 2")
+out_info_cu=$(run_env "VNC_PASSWORD=topsecret container=; source '$repo/env.rc'; d_dir='$tmp/sh_new'; d_home_dir='$tmp/sh_new/custom1' d_info 2")
+if grep -Fxq "u26-lxqt-6902 $tmp/sh_new/home-work ports 6902 6082" <<< "$out_new" \
+   && grep -Fq 'd_home_name=work' <<< "$out_info_sh" \
+   && grep -Fq "d_home:   $tmp/sh_new/home-work [shared]" <<< "$out_info_sh" \
+   && grep -Fq "d_home_dir=$tmp/sh_new/custom1" <<< "$out_info_cu" \
+   && grep -Fq "d_home:   $tmp/sh_new/custom1 [custom]" <<< "$out_info_cu" \
+   && ! grep -Fq 'topsecret' <<< "$out_info_sh$out_info_cu"; then
+    pass "d_run_new picks next free slot even when shared home already exists, and d_info labels [shared]/[custom]"
+else
+    fail "d_run_new / d_info shared" "new=$out_new | info_sh=$out_info_sh | info_cu=$out_info_cu"
+fi
+
+# Sequential active-container lock: refuses another running top-level container, refuses a
+# running nested container inside a running parent, refuses an active kernel flock from
+# another container, ignores a stale unlocked .home.lock, and allows replacing $d_name itself.
+mkdir -p "$tmp/sh_lock/home-work/.config/tigervnc" "$tmp/sh_lock/u26-gnome-agy-7201/Containers/7201-u26-lxqt-6901/.config/tigervnc"
+echo x > "$tmp/sh_lock/home-work/.config/tigervnc/passwd"
+echo x > "$tmp/sh_lock/u26-gnome-agy-7201/Containers/7201-u26-lxqt-6901/.config/tigervnc/passwd"
+out_busy_top=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/sh_lock'
+    podman() {
+        if [ \"\${1:-}\" = ps ]; then printf 'u26-gnome-6902\n'; return 0; fi
+        if [ \"\${1:-}\" = container ] && [ \"\${2:-}\" = inspect ]; then
+            printf '%s\t/home/tester\n' '$tmp/sh_lock/home-work'; return 0
+        fi
+        echo \"[podman \$*]\"
+    }
+    d_select 1 >/dev/null; d_home_name=work d_run" 2>&1 || true)
+out_self_ok=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/sh_lock'
+    podman() {
+        if [ \"\${1:-}\" = ps ]; then printf 'u26-lxqt-6901\n'; return 0; fi
+        if [ \"\${1:-}\" = container ] && [ \"\${2:-}\" = inspect ]; then
+            printf '%s\t/home/tester\n' '$tmp/sh_lock/home-work'; return 0
+        fi
+        echo \"[podman \$*]\"
+    }
+    d_select 1 >/dev/null; d_home_name=work d_run" 2>&1)
+out_busy_nested=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/sh_lock'
+    podman() {
+        if [ \"\${1:-}\" = ps ]; then printf 'u26-gnome-agy-7201\n'; return 0; fi
+        if [ \"\${1:-}\" = container ] && [ \"\${2:-}\" = inspect ]; then
+            printf '%s\t/home/tester\n' '$tmp/sh_lock/u26-gnome-agy-7201'; return 0
+        fi
+        if [ \"\${1:-}\" = exec ] && [ \"\${2:-}\" = u26-gnome-agy-7201 ]; then
+            case \"\$*\" in
+                *'podman ps'*) printf '7201-u26-lxqt-6901\n' ;;
+                *'podman container inspect'*) printf '/home/tester/Containers/7201-u26-lxqt-6901\t/home/tester\n' ;;
+            esac
+            return 0
+        fi
+        echo \"[podman \$*]\"
+    }
+    d_select 5 >/dev/null
+    d_home_dir='$tmp/sh_lock/u26-gnome-agy-7201/Containers/7201-u26-lxqt-6901' d_run" 2>&1 || true)
+if grep -Fq 'already in use by running container u26-gnome-6902 (stop it first)' <<< "$out_busy_top" \
+   && ! grep -Fq '[podman run ' <<< "$out_busy_top" \
+   && grep -Fq '[podman run ' <<< "$out_self_ok" \
+   && grep -Fq 'already in use by running container 7201-u26-lxqt-6901 (nested in u26-gnome-agy-7201)' <<< "$out_busy_nested" \
+   && ! grep -Fq '[podman run ' <<< "$out_busy_nested"; then
+    pass "d_run sequential lock blocks concurrent top-level or nested home mounts while allowing self --replace"
+else
+    fail "d_run sequential podman lock" "top=$out_busy_top | self=$out_self_ok | nested=$out_busy_nested"
+fi
+
+if command -v flock >/dev/null; then
+    mkdir -p "$tmp/sh_lock/home-work/.config/vnc-desktop"
+    lockf="$tmp/sh_lock/home-work/.config/vnc-desktop/.home.lock"
+    printf '7201-u26-lxqt-6901\n' > "$lockf"
+    out_flock_busy=$(flock "$lockf" bash -c "
+        $(declare -f run_env)
+        repo='$repo' tmp='$tmp'
+        run_env \"container=; source '$repo/env.rc'; d_dir='$tmp/sh_lock'; d_select 1 >/dev/null; d_home_name=work d_run\"
+    " 2>&1 || true)
+    # Now lockf still exists on disk with 7201-u26-lxqt-6901 in it, but flock has exited (stale file): must NOT block!
+    out_flock_stale=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/sh_lock'; d_select 1 >/dev/null; d_home_name=work d_run" 2>&1)
+    if grep -Fq 'already in use by running container 7201-u26-lxqt-6901' <<< "$out_flock_busy" \
+       && ! grep -Fq '[podman run ' <<< "$out_flock_busy" \
+       && grep -Fq '[podman run ' <<< "$out_flock_stale"; then
+        pass "d_run detects live kernel flock across host/nested boundary and ignores unlocked stale .home.lock"
+    else
+        fail "d_run flock" "busy=$out_flock_busy | stale=$out_flock_stale"
+    fi
+fi
+
+# d_rm shared-home safety: keeps shared home by default, --rm-home still keeps it if
+# another container mounts it, and --rm-home deletes it when no other container uses it.
+mkdir -p "$tmp/sh_rm/home-work"
+touch "$tmp/sh_rm/home-work/keepme"
+out_rm_keep=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/sh_rm'
+    podman() {
+        case \${1:-} in
+            container) [ \"\${2:-}\" = exists ] && [ -z \"\${RM_DONE:-}\" ] ;;
+            rm) RM_DONE=1; echo \"[podman \$*]\" ;;
+            *) echo \"[podman \$*]\" ;;
+        esac
+    }
+    d_select 1 >/dev/null; d_home_name=work d_rm -f" 2>&1)
+out_rm_ref=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/sh_rm'
+    podman() {
+        case \${1:-} in
+            container)
+                if [ \"\${2:-}\" = exists ]; then [ -z \"\${RM_DONE:-}\" ]; return; fi
+                if [ \"\${2:-}\" = inspect ]; then printf '%s\t/home/tester\n' '$tmp/sh_rm/home-work'; return 0; fi ;;
+            rm) RM_DONE=1; echo \"[podman \$*]\" ;;
+            ps) printf 'u26-gnome-6902\n'; return 0 ;;
+            *) echo \"[podman \$*]\" ;;
+        esac
+    }
+    d_select 1 >/dev/null; d_home_name=work d_rm -f --rm-home" 2>&1)
+still_there_after_ref=0
+[ -f "$tmp/sh_rm/home-work/keepme" ] && still_there_after_ref=1
+out_rm_del=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/sh_rm'
+    podman() {
+        case \${1:-} in
+            container) [ \"\${2:-}\" = exists ] && [ -z \"\${RM_DONE:-}\" ] ;;
+            image) return 1 ;;
+            rm) RM_DONE=1; echo \"[podman \$*]\" ;;
+            unshare) shift; \"\$@\" ;;
+            *) echo \"[podman \$*]\" ;;
+        esac
+    }
+    d_select 1 >/dev/null; d_home_name=work d_rm -f --rm-home" 2>&1)
+if grep -Fq "kept home $tmp/sh_rm/home-work; pass --rm-home to delete it" <<< "$out_rm_keep" \
+   && grep -Fq 'still used by container u26-gnome-6902; home kept' <<< "$out_rm_ref" \
+   && [ "$still_there_after_ref" -eq 1 ] \
+   && grep -Fq "removed u26-lxqt-6901 and $tmp/sh_rm/home-work" <<< "$out_rm_del" \
+   && [ ! -e "$tmp/sh_rm/home-work" ]; then
+    pass "d_rm preserves shared homes by default, refuses --rm-home while another container mounts it, and deletes when unreferenced"
+else
+    fail "d_rm shared home" "keep=$out_rm_keep | ref=$out_rm_ref (there=$still_there_after_ref) | del=$out_rm_del"
+fi
+
+# Password refresh when an X11-initialized home (passwd exists, no passwd.plain or rdp-pass)
+# is booted on Wayland (labwc) or gnomewl.
+mkdir -p "$tmp/sh_pw/home-work/.config/tigervnc"
+echo x > "$tmp/sh_pw/home-work/.config/tigervnc/passwd"
+run_env "VNC_PASSWORD=FullLengthSecret container=; source '$repo/env.rc'; d_dir='$tmp/sh_pw'; d_select 1 >/dev/null; d_home_name=work d_target=xfce d_run" >/dev/null
+no_init_on_x11=0
+[ ! -e "$tmp/sh_pw/home-work/.config/tigervnc/passwd.init" ] && no_init_on_x11=1
+run_env "VNC_PASSWORD=FullLengthSecret container=; source '$repo/env.rc'; d_dir='$tmp/sh_pw'; d_select 1 >/dev/null; d_home_name=work d_target=labwc d_run" >/dev/null
+pw_labwc=$(cat "$tmp/sh_pw/home-work/.config/tigervnc/passwd.init" 2>/dev/null || true)
+rm -f "$tmp/sh_pw/home-work/.config/tigervnc/passwd.init"
+run_env "VNC_PASSWORD=FullLengthSecret container=; source '$repo/env.rc'; d_dir='$tmp/sh_pw'; d_select 1 >/dev/null; d_home_name=work d_target=gnomewl d_run" >/dev/null
+pw_gnomewl=$(cat "$tmp/sh_pw/home-work/.config/tigervnc/passwd.init" 2>/dev/null || true)
+if [ "$no_init_on_x11" -eq 1 ] && [ "$pw_labwc" = FullLengthSecret ] && [ "$pw_gnomewl" = FullLengthSecret ]; then
+    pass "_d_vnc_password writes passwd.init when an X11 home switches to labwc (missing passwd.plain) or gnomewl (missing rdp-pass)"
+else
+    fail "_d_vnc_password shared home refresh" "x11=$no_init_on_x11 | labwc=$pw_labwc | gnomewl=$pw_gnomewl"
+fi
+
 echo "$fails failed"
 [ "$fails" -eq 0 ]

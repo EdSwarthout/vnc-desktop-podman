@@ -59,7 +59,15 @@ description: >-
 - **SSH** (every distro and stage, including NVIDIA NGC): `<VNC port> + d_ssh_offset` (1000, so 7900–8749) → 2222,
   published only with `d_ssh=1`, on `d_bind`.
 - Same distro/layer shares ports across targets; `d_run_new`, `d_screenshots`, and `d_test`
-  check `_d_port_used`.
+  check `_d_port_used` (against `$_d_default_home`, not `$d_home`).
+- **Shared & custom homes (`d_home_name`, `d_home_dir`)**: `d_home_name=<name>` sets
+  `d_home=${_d_default_home%/*}/home-<name>`; `d_home_dir=<path>` sets `d_home` to an
+  explicit path (taking precedence, e.g. a nested container's home). Sharing is **strictly
+  sequential**: `d_run` (`_d_home_holder 1`) and `start.sh` (kernel `flock` on
+  `~/.config/vnc-desktop/.home.lock`, fd 9 closed via `9>&-` in background children) refuse
+  concurrent mounts across both top-level and nested containers. `d_rm` keeps shared/custom
+  homes unless `--rm-home` is passed (and `_d_home_holder 0` finds no other container using
+  it); `d_test` and `d_screenshots` clear `d_home_name`/`d_home_dir`.
 
 ## 3. Boot sequence (`container/sshd/sshd-start.sh`, `container/start.sh`, `vncserver-wrapper`, `nested-subids`)
 - Every distro's `base` stage sets `CMD ["/usr/local/bin/sshd-start.sh"]`, which strips
@@ -74,17 +82,18 @@ description: >-
      and `newuidmap`/`newgidmap` file caps to the container.
   5. Converts and deletes `passwd.init`; starts `vncserver -fg` (or `vnc-wayland` when
      present) + `websockify` (HTTP + HTTPS; or `sleep infinity` for `base`).
-- **VNC password flow**: never in container env. `d_run` writes mode-600 `passwd.init` (or
-  nested copies parent's `passwd`); `start.sh` runs `vncpasswd -f`, deletes `passwd.init`,
-  and unsets `VNC_PASSWORD`. On that first boot it also writes mode-600 plaintext copies
-  where needed: `~/.config/tigervnc/passwd.plain` (`vnc-wayland` images: wayvnc login;
-  TigerVNC's `passwd` keeps only 8 chars) and `~/.config/vnc-desktop/rdp-pass`
-  (`gnome-remote-desktop` images; else `gnomewl`'s session makes a random one). Passwords go
-  to helpers on stdin, never on a command line.
+- **VNC password flow**: never in container env. `d_run` writes mode-600 `passwd.init` when
+  `passwd` is missing or when switching an existing home to a Wayland (`passwd.plain`) or
+  `gnomewl` (`rdp-pass`) target (nested without `VNC_PASSWORD` copies parent's `passwd` /
+  `passwd.plain`); `start.sh` runs `vncpasswd -f`, populates any missing
+  `~/.config/tigervnc/passwd.plain` (`vnc-wayland` images) or `~/.config/vnc-desktop/rdp-pass`
+  (`gnome-remote-desktop` images), deletes `passwd.init`, and unsets `VNC_PASSWORD`.
+  Passwords go to helpers on stdin, never on a command line.
 - **Session indirection**: `~/.config/tigervnc/xstartup` only runs `/usr/local/bin/vnc-session`
   under `dbus-launch`, so homes work across images. Shared `container/vncserver-wrapper`
   (`/usr/local/bin/vncserver` in every `vnc` stage) runs foreground `Xtigervnc`/`Xvnc` +
-  `xstartup`, sets `XDG_SESSION_TYPE=x11`, and exits when either ends. On `SIGTERM`/`SIGINT`
+  `xstartup`, sets `XDG_SESSION_TYPE=x11` and `XAUTHORITY=/tmp/.Xauthority` (on tmpfs so
+  shared homes accumulate no stale cookies/locks), and exits when either ends. On `SIGTERM`/`SIGINT`
   (`podman stop`), it keeps the X server up while closing user windows (`SIGTERM` to
   browser/Electron PIDs, `xdotool windowclose` to other non-shell windows, up to
   `VNC_STOP_GRACE` seconds, default `5`) before stopping the session and X server.
