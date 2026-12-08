@@ -820,7 +820,8 @@ new one and `d_run` again. To go back to the self-signed certificate, unset
    d_target=browser d_img_push_to u26-lxqt-6903
    d_select 3; d_ssh=1 d_run; d_ssh_enroll; d_podman_remote   # podman --connection u26-lxqt-6903 ps
    ```
-   See [container/nested-mix/README.md](../container/nested-mix/README.md).
+   The socket is on the instance's `/tmp`, so after the instance restarts, run
+   `d_podman_remote` again. See [container/nested-mix/README.md](../container/nested-mix/README.md).
    Nested instances count against this instance's limit on processes and
    threads (`d_pids_limit` in `env.rc`, 16384; `cat /sys/fs/cgroup/pids.max`
    shows it); podman's default, 2048, is too few for several nested desktops

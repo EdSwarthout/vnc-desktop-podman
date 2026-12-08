@@ -81,6 +81,15 @@ d_podman_remote ls
 d_podman_remote rm
 ```
 
+Tested end to end over Dropbear (Podman 5.7 client, `d_ssh=1` Ubuntu `base`): Dropbear
+forwards the Unix socket, so `podman --connection`, `podman save | podman --connection ... load`
+and `podman --connection ... run` all work. Two things to know:
+
+- The socket lives on the instance's `/tmp` (a tmpfs), so it is gone after the instance
+  restarts: run `d_podman_remote` again (it replaces the connection and restarts the socket).
+- The first connection you add becomes podman's default. Plain `podman` still uses the
+  local engine; only `podman --remote`, `podman-remote` and Podman Desktop follow the default.
+
 Host **Podman Desktop** automatically discovers connections registered via
 `podman system connection`, allowing you to inspect and manage nested containers and
 images graphically from the host.

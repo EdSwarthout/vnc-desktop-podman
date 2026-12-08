@@ -34,7 +34,7 @@ for X11 desktops and another for Wayland/RDP.
 **Fix:** whenever `start.sh` gets a password (from `passwd.init` or `$VNC_PASSWORD`), it rewrites
 every credential file that applies, so all of them stay in step.
 
-### 2. `d_podman_remote` over Dropbear hasn't been tested end to end (risk)
+### 2. `d_podman_remote` over Dropbear hasn't been tested end to end (risk; since tested, works)
 
 File: `container/nested-mix/env.rc`.
 
@@ -96,5 +96,19 @@ login won't have it set, which only matters if cookie authentication is ever tur
 
 ## Follow-up status
 
-Findings 1, 3, 4, 6a and 6b are fixed in the commit after this review. Finding 2 still needs a
-real run with `d_ssh=1`. Finding 5 needs no change.
+Findings 1, 3, 4, 6a and 6b are fixed in the commit after this review. Finding 5 needs no
+change.
+
+Finding 2 was tested on 2026-12-07, nested, with a freshly built Ubuntu `base` started with
+`d_ssh=1` and `d_ssh_enroll`, and the Podman 5.7 client:
+
+- Dropbear 2025.89 forwards the Unix socket, and podman accepted the host key from
+  `known_hosts`. `d_podman_remote add` registered the connection.
+- `podman --connection <name> info`, `images`, `load` (from `podman save`) and `run` all
+  worked; `d_img_list_in` saw the same loaded image.
+- Running `d_podman_remote add` again replaces the connection cleanly, and `rm` / `ls` work.
+- After `podman restart` of the instance the connection fails (`connect failed (No such file
+  or directory)`): the socket is on tmpfs `/tmp`. Running `d_podman_remote add` again fixes it.
+  This is now documented.
+- The first connection added becomes podman's default. Plain `podman` still uses the local
+  engine; only `--remote`, `podman-remote` and Podman Desktop follow it. Documented.
