@@ -102,3 +102,59 @@ Ship ready-to-use, auditable policy presets selectable via `d_openshell_policy=<
      3. Direct bypass ignoring proxy env vars (`curl --noproxy '*' https://1.1.1.1`) fails at L3/L4 (`ENETUNREACH`).
 3. **Phase 3 — Docs & NGC Guide Integration:**
    - Document `d_net` in `docs/README.md` and add a dedicated "Running Governed GPU Agent Desktops with NVIDIA OpenShell" section in `docs/NVIDIA-NGC-Getting-Started.md`.
+
+---
+
+## 4. Review Notes & Open Concerns (2026-12-09 — Postponed)
+
+> **Status:** **Postponed.** Additional network topologies and use cases (such as `podman pod`s, shared pod network namespaces for sidecars/proxies/local services, and other multi-container patterns) need to be considered alongside this plan before implementation. See also [claude-review.md](claude-review.md#L197-L210).
+
+### 4.1 Part A Concerns (`container/network/env.rc`)
+
+1. **`--network=pasta:--no-net` does not exist and `pasta` does not block egress:**
+   - `pasta` has no `--no-net` flag, and `pasta:--no-map-gw` still allows outbound internet traffic (verified in [claude-review.md](claude-review.md#L135-L136)).
+   - `d_net=isolated` must commit exclusively to a **per-instance** `--internal` Netavark network (e.g., `vnc-iso-<d_name>`), not a shared `vnc-isolated` network (which would let two isolated containers talk to each other).
+2. **Per-instance network lifecycle & subnet pool exhaustion:**
+   - Each `--internal` Netavark network consumes a `/24` from Podman's default `10.89.0.0/16` subnet pool (~256 networks).
+   - `d_rm` / `_d_rm` ([../../env.rc](../../env.rc#L1110-L1187)) must detect and remove `vnc-iso-<d_name>` (e.g., by inspecting the container's networks before removal) even when the caller runs `d_rm` without `d_net=isolated` set in their shell.
+   - `d_run --replace` ([../../env.rc](../../env.rc#L828)) must reuse an existing per-instance network idempotently rather than failing with `network already exists`.
+3. **`d_host_ports=(...)` cannot be combined with bridge `d_net` modes:**
+   - `pasta -T` only applies to `--network=pasta:...`, which Podman cannot combine with a Netavark bridge (`isolated`, `priv:*`, `enclave:*`). Define explicit conflict handling (fail fast when both are set, or when `d_run_opts` already contains `--network=`).
+   - [../../TODO.md](../../TODO.md#L63-L75) still has an unresolved failure where `--network=pasta:-T,5201,--map-gw` could not reach a parent's port `5201`; that spike must resolve IPv4 `127.0.0.1` vs IPv6 `::1` and `-T` vs `--map-gw` + `host.containers.internal` first.
+4. **DGX Spark / Podman 4.9 host mismatch:**
+   - [../../container/nvidia/env.rc](../../container/nvidia/env.rc#L92-L93) and [../../TODO.md](../../TODO.md#L41) note that the DGX Spark host itself runs Ubuntu 24.04 with Podman 4.9, so Netavark bridge modes (`isolated`, `priv:*`, `enclave:*`) and `d_net=openshell` will fail on DGX Spark until the host upgrades to Podman 5.
+5. **`env.rc` wrapper ordering & command edge cases:**
+   - **Wrapper order:** [../../container/sshd/env.rc](../../container/sshd/env.rc#L37-L47) computes `-p "${bind}${port}:2222"` inside its `d_run` wrapper. `container/network/env.rc` must be sourced *after* `container/sshd/env.rc` and wrap `d_run` with a `local d_bind=127.0.0.1` so dynamic scope restricts VNC, noVNC, RDP, and SSH without mutating global `d_bind`.
+   - **`d_run_cmd` egress leak:** `d_run_cmd` ([../../env.rc](../../env.rc#L842-L857)) calls `_d_run_args`, not `d_run`. Putting `--network` in `_d_run_args` avoids `d_net=isolated d_run_cmd` silently running with full internet access.
+   - **`priv:<name>` details:** Because `d_bind=""` means all interfaces in [../../env.rc](../../env.rc#L113), clarify how to explicitly opt into LAN binding on `priv:<name>` (e.g., `d_bind=0.0.0.0`), define the network name for bare `d_net=priv` (e.g., `vnc-priv-default`), and validate `<name>` with a strict regex.
+   - **IPv6 & helpers:** Forced `d_bind=127.0.0.1` does not bind `[::1]`, which would break `d_test`'s `[::1]` noVNC check ([../../env.rc](../../env.rc#L1416)) unless `d_test`/`d_screenshots` reset `d_net=''`. Also check `"from another machine"` messages in `d_vnc`/`d_novnc`/`d_ssh` when `d_bind=127.0.0.1`.
+   - **Real-host LAN verification:** Nested tests cannot verify whether an `--internal` container can reach the host's real LAN IP or LAN peers; that negative test must run on a real host.
+
+### 4.2 Part B Concerns (`container/openshell/`, `d_net=openshell`)
+
+1. **Architectural mismatch with `ai-openshell/openshell` (formerly `NVIDIA/OpenShell`):**
+   - OpenShell's Podman driver (`openshell-driver-podman`) is driven by the OpenShell gateway over the `libpod` socket and expects to launch and own both `openshell-sandbox` and `openshell-supervisor`.
+   - The shared socket (`/.openshell/channel/control/control.sock`) is an internal OpenShell RPC/control channel with `SO_PEERCRED` UID verification, not a standard `HTTPS_PROXY` socket that desktop apps can speak directly. In OpenShell, an in-sandbox runtime/shim bridges traffic and enforces per-binary and Landlock rules.
+   - Standalone `openshell-supervisor` pairing with an unmodified `vnc-desktop` container, `arm64` image availability, and rootless `keep-id` UID matching (`USER_UID` vs supervisor UID) are all unverified.
+2. **TLS MITM & CA trust without root:**
+   - Both API key header injection and read-only GitHub enforcement require HTTPS MITM TLS termination.
+   - Without general root (`update-ca-certificates`), trust stores across a desktop are fragmented (`curl`/OpenSSL, Python `certifi`/`uv`, Node `NODE_EXTRA_CA_CERTS`, Go/Rust, Chrome/Electron `~/.pki/nssdb` via `certutil`). Writing an ephemeral CA into `~/.pki/nssdb` also pollutes persistent/shared `$d_home` volumes, and apps with certificate pinning will break under MITM.
+3. **GUI Electron apps & CLIs ignoring `HTTPS_PROXY`:**
+   - Under `d_net=isolated`, any Electron app, Node `fetch`/`undici` CLI, or WebSocket/gRPC tool that ignores `HTTP_PROXY`/`HTTPS_PROXY` fails completely. `NO_PROXY=127.0.0.1,localhost,::1` must also be set so local VNC/noVNC/Dropbear/IPC traffic stays local.
+4. **OAuth/subscription agents & secret hygiene:**
+   - Antigravity, Claude Desktop, Claude Code (subscription), ChatGPT/Codex, and `gh` commonly use interactive OAuth tokens in `$HOME`/keyring rather than static bearer API keys.
+   - API-key brokering also requires injecting opaque placeholder tokens into the container env so SDKs emit an auth header for the proxy to swap.
+   - Host secrets must never be passed to `$d_name-openshell` via `podman run -e` (leaks into `echo`, `ps`, `podman inspect`); use `podman secret` or mode-600 files.
+5. **Starter `agent-dev.yaml` allowlist gaps:**
+   - Distro package managers redirect across mirror/CDN domains beyond `ubuntu.com`/`debian.org`/`fedoraproject.org`/`archlinux.org`.
+   - GitHub releases and `uv` Python downloads redirect to `objects.githubusercontent.com` / `release-assets.githubusercontent.com`.
+   - Antigravity requires additional Google auth / Cloud Code endpoints beyond `generativelanguage.googleapis.com`.
+6. **Companion lifecycle (`$d_name-openshell`):**
+   - Logging out of the desktop (exiting `start.sh`) or running `podman stop $d_name` leaves `$d_name-openshell` orphaned; `podman start $d_name` (and `d_test`'s restart check) will not revive a stopped companion.
+   - `d_rm` / `_d_rm` must tear down `$d_name-openshell`, its socket volume, its internal network, and any temporary secrets even when `d_net` is unset.
+
+### 4.3 Direction When Resumed
+
+1. **Broaden networking design to include `podman pod`s and other topologies:** Evaluate `podman pod` support (shared pod network namespace for sidecar proxies, local model/DB services, and unified `podman pod stop/start/rm` companion lifecycle) alongside `d_net` before finalizing the `container/network/` interface.
+2. **Decouple Phase 1 from Phase 2:** Implement core networking (`container/network/env.rc`) independently of OpenShell.
+3. **Gate Phase 2 on a real Podman 5 host spike (`amd64` + `arm64`):** Verify whether `openshell-supervisor` can govern an unmodified desktop container; if not, consider a simpler non-MITM HTTP `CONNECT` allowlist proxy sidecar (or pod sidecar) on `--internal` as a stepping stone.
