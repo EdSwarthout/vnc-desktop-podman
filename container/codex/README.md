@@ -33,10 +33,11 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
 ## What's in it
 
 - **ChatGPT desktop app**, with Codex: select it from Development in the desktop menu,
-  or run `chatgpt`. The image wraps the packaged launcher with `--no-sandbox`, which
-  Electron needs in this rootless container, and `--password-store=basic` so sign-in
-  doesn't depend on an unlockable keyring. Basic storage keeps app secrets in the
-  user's home configuration.
+  or run `chatgpt`. The image wraps the packaged launcher with `--no-sandbox` (which
+  Electron needs in this rootless container), `--password-store=basic` (so sign-in
+  doesn't depend on an unlockable keyring), and conditional `--use-angle=swiftshader`
+  (SwiftShader Vulkan WebGL/compositing on Xvnc without GLX/EGL errors). Basic storage
+  keeps app secrets in the user's home configuration.
 - **`install_codex`** installs the standalone Codex CLI into `~/.local/bin/codex` for
   terminal use. The desktop app also bundles Codex.
 - `bubblewrap` is installed for Codex's local command sandbox.

@@ -415,8 +415,9 @@ metadata in `/var/cache/apt-fedora`, so `apt-cache-fedora` is shared like the ap
 caches. Chrome is Google's rpm (x86_64 and aarch64).
 
 **Arch Linux** (rolling, amd64 only): Google Chrome isn't in Arch's repositories,
-so `browser` has Chromium, with `--no-sandbox` from `/etc/chromium-flags.conf`
-(Arch's launcher reads it; no wrapper script). For automation, name the browser:
+so `browser` has Chromium, with `--no-sandbox` from `/etc/chromium-flags.conf` and a
+`/usr/local/bin/chromium` wrapper that adds `--use-angle=swiftshader` unless running on
+GPU-backed Wayland (`hyprland`, or `labwc` with `d_dri_render`). For automation, name the browser:
 `d_chrome_bin=chromium d_chrome` (profile `~/.config/chromium-automation`); see
 [chrome/README.md](../chrome/README.md). Its package cache holds pacman's packages
 (the image's pacman has `CacheDir = /var/cache/apt-archlinux/`). noVNC and
@@ -544,7 +545,8 @@ in the next shell. Notes:
 
 The same overlay also includes architecture-neutral (`amd64` + `arm64`) user-space
 installers that unpack GUI desktop apps into `~/.local/opt/<app>` (without root), write a
-container-safe wrapper (`--no-sandbox --password-store=basic`) in `~/.local/bin/`, and
+container-safe wrapper (`--no-sandbox --password-store=basic`, plus conditional
+`--use-angle=swiftshader`) in `~/.local/bin/`, and
 register a desktop menu entry in `~/.local/share/applications/`. They persist across image
 rebuilds and shared homes (`d_home_name`), add 0 MB to base images, and accept `--uninstall`
 (removes binaries/launchers while keeping `~/.config/`). Re-running upgrades in place.
@@ -803,7 +805,10 @@ new one and `d_run` again. To go back to the self-signed certificate, unset
 
 3. **Chrome** (`browser` and up) is in the menu and is the default web
    browser (on Ubuntu and Debian: XFCE's and `xdg-open`'s). It's wrapped to run with `--no-sandbox`
-   (needed in the container), which is why Chrome shows an "unsupported
+   (needed in the container) and `--use-angle=swiftshader` (keeps WebGL 2 and GPU compositing
+   active via Chrome's bundled SwiftShader Vulkan ICD without Xvnc GLX/EGL vsync errors;
+   skipped on GPU-backed Wayland or when an explicit `--use-angle`/`--use-gl`/`--disable-gpu`
+   flag is given), which is why Chrome shows an "unsupported
    command-line flag" bar.
 
    **First-launch keyring prompt (GNOME desktops):** on `gnome` and `gnome-*`

@@ -49,7 +49,18 @@ RUN printf '%s\n' '#!/bin/sh' \
         '    printf Default_keyring > "$d/default"' \
         ')' \
         'fi' \
-        'exec /usr/bin/claude-desktop "$@"' \
+        'angle=--use-angle=swiftshader' \
+        'for a in "$@"; do' \
+        '    case $a in --use-angle=*|--use-gl=*|--disable-gpu) angle= ;; esac' \
+        'done' \
+        'if [ -n "$angle" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then' \
+        '    for n in /dev/dri/renderD*; do' \
+        '        [ -r "$n" ] && [ -w "$n" ] || continue' \
+        '        [ "$(cat "/sys/class/drm/${n##*/}/device/vendor" 2>/dev/null)" != 0x10de ] || continue' \
+        '        angle=; break' \
+        '    done' \
+        'fi' \
+        'exec /usr/bin/claude-desktop ${angle:+"$angle"} "$@"' \
         > /usr/local/bin/claude-desktop \
     && chmod +x /usr/local/bin/claude-desktop \
     && test -x /usr/bin/claude-desktop \

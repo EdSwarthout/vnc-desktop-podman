@@ -293,14 +293,34 @@ RUN pacman -Syu --noconfirm --needed \
     && { mountpoint -q /var/cache/apt-archlinux || rm -rf /var/cache/apt-archlinux/*; } \
     && rm -rf /var/lib/pacman/sync/*
 
-# The flags Chrome gets from a wrapper in Debian's image (--no-sandbox: as there, not to
-# depend on a user-namespace sandbox in the container). No wrapper needed here:
 # /usr/bin/chromium is Arch's launcher, which adds the flags in /etc/chromium-flags.conf
-# (and the user's ~/.config/chromium-flags.conf) however Chromium is started; its --help
-# lists the flags it found, so the build fails if a new launcher no longer reads the file.
+# (and the user's ~/.config/chromium-flags.conf) however /usr/bin/chromium is started; its
+# --help lists the flags it found, so the build fails if a new launcher no longer reads
+# the file. /usr/local/bin/chromium (ahead of /usr/bin on PATH, and wired into
+# chromium.desktop) additionally passes --use-angle=swiftshader on Xvnc and CPU-only
+# Wayland while skipping it on GPU-backed Wayland (hyprland, or labwc with d_dri_render).
 # BROWSER: what xdg-open falls back to where no desktop environment names a browser.
 RUN printf '%s\n' --no-sandbox --no-first-run --no-default-browser-check > /etc/chromium-flags.conf \
-    && chromium --help 2>&1 | grep -q -e '^ *--no-sandbox$'
+    && /usr/bin/chromium --help 2>&1 | grep -q -e '^ *--no-sandbox$' \
+    && printf '%s\n' '#!/bin/sh' \
+        'angle=--use-angle=swiftshader' \
+        'for a in "$@"; do' \
+        '    case $a in --use-angle=*|--use-gl=*|--disable-gpu) angle= ;; esac' \
+        'done' \
+        'if [ -n "$angle" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then' \
+        '    for n in /dev/dri/renderD*; do' \
+        '        [ -r "$n" ] && [ -w "$n" ] || continue' \
+        '        [ "$(cat "/sys/class/drm/${n##*/}/device/vendor" 2>/dev/null)" != 0x10de ] || continue' \
+        '        angle=; break' \
+        '    done' \
+        'fi' \
+        'exec /usr/bin/chromium ${angle:+"$angle"} "$@"' \
+        > /usr/local/bin/chromium \
+    && chmod +x /usr/local/bin/chromium \
+    && sed -i -E 's|^Exec=(/usr/bin/)?chromium|Exec=/usr/local/bin/chromium|' \
+        /usr/share/applications/chromium.desktop \
+    && grep -q '^Exec=/usr/local/bin/chromium' /usr/share/applications/chromium.desktop \
+    && ! grep '^Exec=' /usr/share/applications/chromium.desktop | grep -qv '^Exec=/usr/local/bin/chromium'
 ENV BROWSER=chromium
 
 USER ${USERID}

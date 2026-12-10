@@ -119,10 +119,22 @@ if ! command -v bwrap >/dev/null; then
     echo "install_codex_desktop: note: bubblewrap (bwrap) is not installed; run: vnc-pkg install bubblewrap" >&2
 fi
 
-cat > "$WRAPPER" <<EOF
+cat > "$WRAPPER" <<'EOF'
 #!/bin/sh
-exec "\$HOME/.local/opt/chatgpt/$bin_name" --no-sandbox --password-store=basic "\$@"
+angle=--use-angle=swiftshader
+for a in "$@"; do
+    case $a in --use-angle=*|--use-gl=*|--disable-gpu) angle= ;; esac
+done
+if [ -n "$angle" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    for n in /dev/dri/renderD*; do
+        [ -r "$n" ] && [ -w "$n" ] || continue
+        [ "$(cat "/sys/class/drm/${n##*/}/device/vendor" 2>/dev/null)" != 0x10de ] || continue
+        angle=; break
+    done
+fi
 EOF
+# shellcheck disable=SC2016  # $HOME, $angle, $@ expand when the wrapper runs
+printf 'exec "$HOME/.local/opt/chatgpt/%s" --no-sandbox --password-store=basic ${angle:+"$angle"} "$@"\n' "$bin_name" >> "$WRAPPER"
 chmod 755 "$WRAPPER"
 
 if [ -d "$tmp/root/usr/share/icons" ]; then

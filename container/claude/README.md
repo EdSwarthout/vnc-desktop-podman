@@ -39,7 +39,8 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
   dialog left the app hanging. So `/usr/local/bin/claude-desktop`, a wrapper ahead of
   `/usr/bin` on `PATH`, gives a home without a default keyring a passwordless one
   (`~/.local/share/keyrings/Default_keyring.keyring` and `default`) before it starts
-  the app. That keyring unlocks without a prompt. The menu entry runs the bare
+  the app (with `--use-angle=swiftshader` unless overridden or on GPU-backed Wayland).
+  That keyring unlocks without a prompt. The menu entry runs the bare
   `claude-desktop` command, so it finds the wrapper too; the build fails if an
   `Exec=` line doesn't.
   - Secrets in that keyring are **not encrypted**: only the home's file permissions

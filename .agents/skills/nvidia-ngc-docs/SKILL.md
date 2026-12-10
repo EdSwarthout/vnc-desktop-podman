@@ -28,7 +28,7 @@ Describe the repo's three-layer build on top of NVIDIA's Ubuntu 24.04 NGC images
 2. **Layer 2 — X11 Desktop** (on `browser`):
    - `d_target=lxqt` or `d_target=gnome` (GNOME Flashback).
 3. **Layer 3 — Agent Desktop** (on Layer 2 desktop):
-   - `d_target=lxqt-antigravity` or `d_target=gnome-antigravity` (short aliases `lxqt-agy`, `gnome-agy`), adding the Google Antigravity desktop App (`/usr/local/bin/antigravity` wrapper with `--no-sandbox --password-store=basic --disable-gpu`) and Python SDK (`google-antigravity`) in `/opt/venv` (`--system-site-packages`, plus `-c /etc/pip/constraint.txt` on `nvpt`/`nvjax` so NGC's GPU stack stays importable). The Antigravity CLI (`agy`) is installed per home with `install_agy`; the standalone Antigravity IDE is not included.
+   - `d_target=lxqt-antigravity` or `d_target=gnome-antigravity` (short aliases `lxqt-agy`, `gnome-agy`), adding the Google Antigravity desktop App (`/usr/local/bin/antigravity` wrapper with `--no-sandbox --password-store=basic` and conditional `--use-angle=swiftshader`) and Python SDK (`google-antigravity`) in `/opt/venv` (`--system-site-packages`, plus `-c /etc/pip/constraint.txt` on `nvpt`/`nvjax` so NGC's GPU stack stays importable). The Antigravity CLI (`agy`) is installed per home with `install_agy`; the standalone Antigravity IDE is not included.
 
 ## 2. Standard User Commands & Workflow Rules
 
@@ -70,7 +70,7 @@ Always use `env.rc`'s `d_*` helpers and match the repo's persistence and securit
 ## 3. Antigravity Agent Tips to Include
 When documenting `*-antigravity` NGC desktops, highlight practical tips for working with Antigravity inside a rootless GPU container:
 - **Three surfaces, one workspace**:
-  - **Antigravity App** (`antigravity` or **Applications → Development → Antigravity**, or from the host via `d_exec -s -d antigravity`): GUI command center for parallel conversations, `@` mentions (files, folders, terminals, rules, MCP), slash commands, media/plot uploads, and scheduled tasks. The Electron UI runs with `--disable-gpu` over Xvnc, while Python/CUDA jobs it launches use the NVIDIA GPU normally.
+  - **Antigravity App** (`antigravity` or **Applications → Development → Antigravity**, or from the host via `d_exec -s -d antigravity`): GUI command center for parallel conversations, `@` mentions (files, folders, terminals, rules, MCP), slash commands, media/plot uploads, and scheduled tasks. The Electron UI runs with `--use-angle=swiftshader` over Xvnc, while Python/CUDA jobs it launches use the NVIDIA GPU normally.
   - **Antigravity CLI (`agy`)**: run `install_agy` once per home to install into `~/.local/bin/agy` (persists across rebuilds and self-updates). Ideal for fast terminal sessions over `d_ssh` or inside `tmux` while monitoring GPU jobs (`nvidia-smi`).
   - **Antigravity Python SDK (`google-antigravity`)**: pre-installed in `/opt/venv` (first on `PATH`, created with `--system-site-packages`) so a single script can import `google.antigravity` right alongside `torch`, `jax`, or `cupy` (`GEMINI_API_KEY` or Vertex AI).
 - **Sign-in & config persistence**: App sign-in opens the container's Chrome and stores credentials via `--password-store=basic` under `~/.config` (persists on the host-mounted home). CLI settings live in `~/.gemini/antigravity-cli/settings.json`.

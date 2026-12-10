@@ -40,7 +40,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # a wrapper in /usr/local/bin shadows /usr/bin on PATH, and the menu entries are pointed
 # at it (the build fails if a new Canary's .desktop files no longer have the expected
 # Exec=). The default browser stays the stable Chrome.
-RUN printf '#!/bin/sh\nexec /usr/bin/google-chrome-canary --no-sandbox --no-first-run --no-default-browser-check "$@"\n' \
+RUN printf '%s\n' '#!/bin/sh' \
+        'angle=--use-angle=swiftshader' \
+        'for a in "$@"; do' \
+        '    case $a in --use-angle=*|--use-gl=*|--disable-gpu) angle= ;; esac' \
+        'done' \
+        'if [ -n "$angle" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then' \
+        '    for n in /dev/dri/renderD*; do' \
+        '        [ -r "$n" ] && [ -w "$n" ] || continue' \
+        '        [ "$(cat "/sys/class/drm/${n##*/}/device/vendor" 2>/dev/null)" != 0x10de ] || continue' \
+        '        angle=; break' \
+        '    done' \
+        'fi' \
+        'exec /usr/bin/google-chrome-canary --no-sandbox --no-first-run --no-default-browser-check ${angle:+"$angle"} "$@"' \
         > /usr/local/bin/google-chrome-canary \
     && chmod +x /usr/local/bin/google-chrome-canary \
     && for f in google-chrome-canary com.google.Chrome.canary; do \
@@ -84,11 +96,12 @@ RUN test -d /usr/local/lib/node_modules/chrome-devtools-mcp/skills
 
 # Seed /etc/skel/.config/cd4a/config.json for fresh homes: chrome-devtools-mcp and the
 # chrome-devtools CLI launch /opt/google/chrome/chrome directly (bypassing the wrapper),
-# so --no-sandbox is required when they start Chrome themselves inside the container.
+# so --no-sandbox and --use-angle=swiftshader are needed when they start Chrome themselves
+# inside the container (devtools builds on Ubuntu gnome X11/Xvnc).
 RUN mkdir -p /etc/skel/.config/cd4a \
     && printf '%s\n' \
         '{' \
-        '  "chromeArg": ["--no-sandbox"],' \
+        '  "chromeArg": ["--no-sandbox", "--use-angle=swiftshader"],' \
         '  "performanceCrux": false,' \
         '  "usageStatistics": false' \
         '}' \

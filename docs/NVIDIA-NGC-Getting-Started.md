@@ -391,10 +391,11 @@ included.)
 
 ### Container-specific tips for smoother Antigravity sessions
 
-- **Electron `--disable-gpu` does not disable CUDA:** `/usr/local/bin/antigravity` passes
-  `--disable-gpu` only so the Electron UI doesn't hit missing GLX/EGL extensions on Xvnc.
-  Every shell command, Python script, or notebook the agent runs still has full access to
-  your NVIDIA GPU.
+- **Electron `--use-angle=swiftshader` does not affect CUDA:** `/usr/local/bin/antigravity`
+  (like Chrome's wrapper) passes `--use-angle=swiftshader` on Xvnc so the Electron UI keeps
+  GaneshGL compositing and WebGL 2 via bundled SwiftShader Vulkan without hitting Xvnc
+  GLX/EGL vsync errors. Every shell command, Python script, or notebook the agent runs still
+  has full access to your NVIDIA GPU.
 - **Let the container be your sandbox:** Because the desktop already runs inside rootless
   Podman with no general `sudo` and an isolated home volume, Antigravity's inner terminal
   sandbox may not be available in nested user namespaces. Use **Settings** (global or per

@@ -30,7 +30,8 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
   official `.deb` endpoint (`api2.cursor.sh/updates/download/golden/linux-<arch>-deb/cursor/latest`;
   `CURSOR_DEB` build arg overrides the URL).
   - `/usr/local/bin/cursor` (ahead of `/usr/bin` on `PATH`, with Cursor's `.desktop`
-    entries patched to point to it) runs `/usr/bin/cursor --no-sandbox --password-store=basic`.
+    entries patched to point to it) runs `/usr/bin/cursor --no-sandbox --password-store=basic`
+    plus conditional `--use-angle=swiftshader` (skipped when overridden or on GPU-backed Wayland).
     Electron's Chromium sandbox cannot start in a rootless container, and
     `--password-store=basic` avoids keyring unlock prompts (secrets are stored unencrypted
     under `~/.config`, protected by the home directory's permissions).

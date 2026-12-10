@@ -75,10 +75,10 @@ installers, `gnome-screenshot`, `xprop`/`xwininfo`) plus, in its stage `ubuntu`,
 - **Container-safe default config (`/etc/skel/.config/cd4a/config.json`)**: `chrome-devtools-mcp`
   and the `chrome-devtools` CLI auto-discover `~/.config/cd4a/config.json` and invoke
   `/opt/google/chrome/chrome` directly (bypassing `/usr/local/bin/google-chrome*`), so
-  fresh homes pre-seed `"chromeArg": ["--no-sandbox"]`, `"performanceCrux": false`, and
+  fresh homes pre-seed `"chromeArg": ["--no-sandbox", "--use-angle=swiftshader"]`, `"performanceCrux": false`, and
   `"usageStatistics": false`. That lets agents inside the container run bare
   `chrome-devtools-mcp` or `chrome-devtools` commands from the upstream docs without
-  manually passing `--chromeArg=--no-sandbox`.
+  manually passing `--chromeArg=--no-sandbox` or hitting Xvnc GLX/EGL errors.
 - **Python**: `uv` (`/opt/uv/bin`) and a virtual environment (`/opt/venv`) with
   `playwright`, both owned by the user. The venv is first on `PATH`, so `python3`
   finds `playwright`, and `uv pip install NAME` adds packages without root (they
@@ -147,6 +147,23 @@ tab in the browser `d_chrome` started, does a web search (`--engine duckduckgo` 
 and closes the tab. Where no results appear (a consent or robot check) it saves the
 page as it is and exits 1. See [`playwright.md`](playwright.md) for more Python,
 Node.js (`playwright-core`), and `playwright-mcp` examples in the `devtools` container.
+
+[`gpu_report.py`](gpu_report.py) downloads the plain-text `chrome://gpu` report
+(identical to clicking **Download Report to File** on `chrome://gpu`) using only
+Python's standard library over Chrome's loopback DevTools WebSocket, so it works on
+every image from `browser` upward without `devtools` or Playwright:
+
+```bash
+# Launch a short-lived Chrome on the instance's desktop session and save the report:
+d_exec -s -i python3 - < chrome/gpu_report.py > about-gpu.log
+
+# Compare specific Chrome flags (passed after `--`):
+d_exec -s -i python3 - -- --use-angle=gl < chrome/gpu_report.py > about-gpu-gl.log
+
+# Or attach to an already-running d_chrome browser (port 9222):
+d_chrome
+d_exec -i python3 - --cdp http://127.0.0.1:9222 < chrome/gpu_report.py > about-gpu.log
+```
 
 ## Two things that shape everything
 

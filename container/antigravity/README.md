@@ -59,6 +59,9 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
   - `--password-store=basic`: secrets such as the Google sign-in are stored in a file
     under `~/.config`, not a keyring (LXQt has no keyring daemon, and the container user
     has no password to unlock one on GNOME either).
+  - `--use-angle=swiftshader`: keeps GPU/WebGL compositing via Electron's bundled
+    SwiftShader Vulkan ICD without Xvnc GLX/EGL vsync errors (skipped when overridden or
+    on GPU-backed Wayland).
 
   Sign-in opens Google Chrome in the instance. On `gnome-antigravity`, Chrome's first launch
   in a new home shows GNOME's **"Choose password for new keyring"** prompt: set a password

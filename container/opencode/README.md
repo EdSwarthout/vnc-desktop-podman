@@ -45,6 +45,9 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
   - `--password-store=basic`: secrets such as provider logins are stored in a file
     under `~/.config`, not a keyring. LXQt has no keyring daemon, and the user has no
     password to unlock one.
+  - `--use-angle=swiftshader`: keeps GPU/WebGL compositing via Electron's bundled
+    SwiftShader Vulkan ICD without Xvnc GLX/EGL vsync errors (skipped when overridden or
+    on GPU-backed Wayland).
 - **`opencode`** (the terminal UI and CLI): a link to the CLI the desktop app bundles
   (`/opt/OpenCode/resources/opencode-cli`), so both are the same version. On its first
   start the app copies that CLI into the home

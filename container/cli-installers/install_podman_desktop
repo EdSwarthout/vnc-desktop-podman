@@ -100,12 +100,23 @@ else
         export DOCKER_HOST="$sock_uri"
     fi
 fi
+angle=--use-angle=swiftshader
+for a in "$@"; do
+    case $a in --use-angle=*|--use-gl=*|--disable-gpu) angle= ;; esac
+done
+if [ -n "$angle" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    for n in /dev/dri/renderD*; do
+        [ -r "$n" ] && [ -w "$n" ] || continue
+        [ "$(cat "/sys/class/drm/${n##*/}/device/vendor" 2>/dev/null)" != 0x10de ] || continue
+        angle=; break
+    done
+fi
 if [ "$(awk '/^CapAmb:/ { print $2 }' /proc/self/status 2>/dev/null)" != 0000000000000000 ] \
    && command -v setpriv >/dev/null 2>&1; then
     exec setpriv --inh-caps=-all --ambient-caps=-all \
-        "$HOME/.local/opt/podman-desktop/podman-desktop" --no-sandbox --password-store=basic "$@"
+        "$HOME/.local/opt/podman-desktop/podman-desktop" --no-sandbox --password-store=basic ${angle:+"$angle"} "$@"
 fi
-exec "$HOME/.local/opt/podman-desktop/podman-desktop" --no-sandbox --password-store=basic "$@"
+exec "$HOME/.local/opt/podman-desktop/podman-desktop" --no-sandbox --password-store=basic ${angle:+"$angle"} "$@"
 EOF
 chmod 755 "$WRAPPER"
 

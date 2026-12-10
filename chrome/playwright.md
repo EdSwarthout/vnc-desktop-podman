@@ -137,7 +137,7 @@ with sync_playwright() as p:
     browser = p.chromium.launch(
         executable_path="/usr/bin/google-chrome-stable",  # or /usr/bin/google-chrome-canary
         headless=True,
-        args=["--no-sandbox"],
+        args=["--no-sandbox", "--use-angle=swiftshader"],
     )
     page = browser.new_page(viewport={"width": 1280, "height": 800})
     page.goto("https://example.com", wait_until="domcontentloaded")
@@ -213,10 +213,10 @@ over CDP without exposing any port outside the container.
 - **Disconnecting vs closing Chrome:** Calling `browser.close()` after
   `connect_over_cdp` / `connectOverCDP` only disconnects Playwright — the Chrome window on
   the desktop stays open. Close tabs you create (`page.close()`) so they don't pile up.
-- **Sandbox flag when launching directly:** Only `connect_over_cdp` inherits the
-  `--no-sandbox` flag from `d_chrome`. If Playwright launches Chrome itself, pass
-  `executable_path="/usr/bin/google-chrome-stable"` (or Canary) and
-  `args=["--no-sandbox"]`.
+- **Sandbox and ANGLE flags when launching directly:** Only `connect_over_cdp` inherits the
+  `--no-sandbox` and `--use-angle=swiftshader` flags from `d_chrome`. If Playwright launches
+  Chrome itself, pass `executable_path="/usr/bin/google-chrome-stable"` (or Canary) and
+  `args=["--no-sandbox", "--use-angle=swiftshader"]`.
 - **Using Playwright in other (non-`devtools`) images:** Every `browser` and desktop image
   already has Chrome, Python, and Node. You can install Playwright in the user's home
   without root:

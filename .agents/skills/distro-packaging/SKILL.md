@@ -86,4 +86,4 @@ Layer 1 builds `base` → `vnc` → `browser` for each distro:
   - `vnc-session` runs `eval "$(dbus-launch --sh-syntax)"` (Arch's `dbus-launch` lacks X11 support).
   - noVNC installed from tarball + `websockify` in a venv.
   - `pasta` hard-linked (Ubuntu host AppArmor profile path matching); `TMPDIR=/tmp` in `nested.conf`.
-  - Chromium in `browser` configured via `/etc/chromium-flags.conf`.
+  - Chromium in `browser` configured via `/etc/chromium-flags.conf` (`--no-sandbox`) plus `/usr/local/bin/chromium` wrapper (conditional `--use-angle=swiftshader`, skipped on GPU-backed Wayland).

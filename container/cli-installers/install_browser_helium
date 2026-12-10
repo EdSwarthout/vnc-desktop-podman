@@ -24,7 +24,8 @@ usage() {
 Usage: install_browser_helium [--uninstall | -h | --help]
 
 Installs the Helium browser into ~/.local/opt/helium, writes a launcher
-~/.local/bin/helium (--no-sandbox --password-store=basic), and registers a desktop
+~/.local/bin/helium (--no-sandbox --password-store=basic, plus conditional
+--use-angle=swiftshader), and registers a desktop
 menu entry in ~/.local/share/applications/. Re-running upgrades in place.
 
 Widevine DRM is opt-in: Helium offers to install it the first time a site needs it;
@@ -123,14 +124,26 @@ fi
 
 cat > "$WRAPPER" <<'EOF'
 #!/bin/sh
-# Helium launcher (install_browser_helium): no Chromium sandbox in the container, and
-# a basic password store (no keyring). Drops ambient caps (NET_RAW) first, if any.
+# Helium launcher (install_browser_helium): no Chromium sandbox in the container, a basic
+# password store (no keyring), and --use-angle=swiftshader unless overridden or running on
+# GPU-backed Wayland. Drops ambient caps (NET_RAW) first, if any.
 app="$HOME/.local/opt/helium/helium-wrapper"
+angle=--use-angle=swiftshader
+for a in "$@"; do
+    case $a in --use-angle=*|--use-gl=*|--disable-gpu) angle= ;; esac
+done
+if [ -n "$angle" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    for n in /dev/dri/renderD*; do
+        [ -r "$n" ] && [ -w "$n" ] || continue
+        [ "$(cat "/sys/class/drm/${n##*/}/device/vendor" 2>/dev/null)" != 0x10de ] || continue
+        angle=; break
+    done
+fi
 if [ "$(awk '/^CapAmb:/ { print $2 }' /proc/self/status 2>/dev/null)" != 0000000000000000 ] \
    && command -v setpriv >/dev/null 2>&1; then
-    exec setpriv --inh-caps=-all --ambient-caps=-all "$app" --no-sandbox --password-store=basic "$@"
+    exec setpriv --inh-caps=-all --ambient-caps=-all "$app" --no-sandbox --password-store=basic ${angle:+"$angle"} "$@"
 fi
-exec "$app" --no-sandbox --password-store=basic "$@"
+exec "$app" --no-sandbox --password-store=basic ${angle:+"$angle"} "$@"
 EOF
 chmod 755 "$WRAPPER"
 

@@ -6,7 +6,18 @@ set -eu
 # desktop keyring (the container user has no login password).
 cat > /usr/local/bin/chatgpt <<'EOF'
 #!/bin/sh
-exec /usr/bin/chatgpt --no-sandbox --password-store=basic "$@"
+angle=--use-angle=swiftshader
+for a in "$@"; do
+    case $a in --use-angle=*|--use-gl=*|--disable-gpu) angle= ;; esac
+done
+if [ -n "$angle" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    for n in /dev/dri/renderD*; do
+        [ -r "$n" ] && [ -w "$n" ] || continue
+        [ "$(cat "/sys/class/drm/${n##*/}/device/vendor" 2>/dev/null)" != 0x10de ] || continue
+        angle=; break
+    done
+fi
+exec /usr/bin/chatgpt --no-sandbox --password-store=basic ${angle:+"$angle"} "$@"
 EOF
 chmod 755 /usr/local/bin/chatgpt
 

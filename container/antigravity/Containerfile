@@ -62,11 +62,22 @@ RUN set -e; \
 # keyring: the user has no password to unlock a keyring with, and LXQt has no keyring
 # daemon.
 # The tarball has no .desktop file (nor an icon file): the menu entry is ours.
-# --disable-gpu to prevent:
-# Xlib:  extension "XFree86-VidModeExtension" missing on display ":1".
-# ERROR:ui/gl/egl_util.cc:92] EGL Driver message (Error) eglGetMscRateANGLE: glXGetMscRateOML failed.
-# ERROR:ui/gl/sync_control_vsync_provider.cc:140] Calculated bogus refresh interval...
-RUN printf '#!/bin/sh\nexec /opt/Antigravity/antigravity --no-sandbox --password-store=basic --disable-gpu "$@"\n' \
+# --use-angle=swiftshader keeps GPU/WebGL compositing via bundled SwiftShader Vulkan while
+# avoiding Xvnc GLX/EGL vsync errors (eglGetMscRateANGLE: glXGetMscRateOML failed);
+# skipped when overridden or on GPU-backed Wayland.
+RUN printf '%s\n' '#!/bin/sh' \
+        'angle=--use-angle=swiftshader' \
+        'for a in "$@"; do' \
+        '    case $a in --use-angle=*|--use-gl=*|--disable-gpu) angle= ;; esac' \
+        'done' \
+        'if [ -n "$angle" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then' \
+        '    for n in /dev/dri/renderD*; do' \
+        '        [ -r "$n" ] && [ -w "$n" ] || continue' \
+        '        [ "$(cat "/sys/class/drm/${n##*/}/device/vendor" 2>/dev/null)" != 0x10de ] || continue' \
+        '        angle=; break' \
+        '    done' \
+        'fi' \
+        'exec /opt/Antigravity/antigravity --no-sandbox --password-store=basic ${angle:+"$angle"} "$@"' \
         > /usr/local/bin/antigravity \
     && chmod +x /usr/local/bin/antigravity \
     && printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Antigravity' \

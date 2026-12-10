@@ -69,7 +69,7 @@ else
     mkdir -p "$cfg_dir"
     cat > "$cfg" <<'EOF'
 {
-  "chromeArg": ["--no-sandbox"],
+  "chromeArg": ["--no-sandbox", "--use-angle=swiftshader"],
   "performanceCrux": false,
   "usageStatistics": false
 }
@@ -96,7 +96,7 @@ Setup commands for agents running in this container:
     gemini extensions install --auto-update https://github.com/ChromeDevTools/chrome-devtools-mcp
 
 Notes:
-  - $cfg supplies --chromeArg=--no-sandbox so chrome-devtools-mcp and the
-    chrome-devtools CLI can launch Chrome directly inside the container.
+  - $cfg supplies --no-sandbox and --use-angle=swiftshader in chromeArg so
+    chrome-devtools-mcp and the chrome-devtools CLI can launch Chrome directly inside the container.
   - Add --devtools-comments to enable the inspect-in-devtools skill on Chrome M159+ (Canary).
 EOF

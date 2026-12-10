@@ -27,13 +27,16 @@ description: >-
     debugging, and pass `d_devtools_opts=(--autoConnect)` (or `--autoConnect` to
     `chrome-devtools-mcp`). Chrome prompts to **Allow** on first connect and keeps the
     default profile's tabs, cookies, and extensions.
-- **Container `--no-sandbox` bypass:** Desktop/CLI wrappers in `/usr/local/bin/google-chrome*`
-  add `--no-sandbox`, but `chrome-devtools-mcp` and `chrome-devtools` launch
-  `/opt/google/chrome/chrome` directly. `devtools` seeds `/etc/skel/.config/cd4a/config.json`
-  with `"chromeArg": ["--no-sandbox"]`, `"performanceCrux": false`, and
+- **Container `--no-sandbox` & `--use-angle=swiftshader` bypass:** Desktop/CLI wrappers in
+  `/usr/local/bin/google-chrome*` (and `/usr/local/bin/chromium` on Arch) add `--no-sandbox`
+  and conditional `--use-angle=swiftshader` (skipped on GPU-backed Wayland or when overridden),
+  but `chrome-devtools-mcp` and `chrome-devtools` launch `/opt/google/chrome/chrome` directly.
+  `devtools` seeds `/etc/skel/.config/cd4a/config.json` with
+  `"chromeArg": ["--no-sandbox", "--use-angle=swiftshader"]`, `"performanceCrux": false`, and
   `"usageStatistics": false` (auto-discovered via `$XDG_CONFIG_HOME/cd4a/config.json` or
-  `~/.config/cd4a/config.json`). On non-`devtools` images, pass `--chromeArg=--no-sandbox`
-  if letting `chrome-devtools-mcp` launch Chrome itself.
+  `~/.config/cd4a/config.json`). On non-`devtools` images, pass
+  `--chromeArg=--no-sandbox --chromeArg=--use-angle=swiftshader` if letting
+  `chrome-devtools-mcp` launch Chrome itself.
 
 ## 2. Driving Chrome from outside (`chrome/env.rc`)
 
@@ -97,6 +100,8 @@ d_chrome_mcp                       # prints `claude mcp add ...` over podman exe
 - **Scripts:**
   - Node (`NODE_PATH=/usr/local/lib/node_modules`): `d_exec node my-script.js`
   - Python (`/opt/venv` first on `PATH`): `d_exec python3 search_screenshot.py "query" -o out.png`
+  - Plain-text `chrome://gpu` report (stdlib Python, works on any `browser`+ image):
+    `d_exec -s -i python3 - < chrome/gpu_report.py > about-gpu.log` (or `-- --use-angle=gl`, or `--cdp http://127.0.0.1:9222`)
 
 ## 4. Modifying and testing `devtools` / `chrome/env.rc`
 
@@ -104,7 +109,7 @@ Relevant files:
 - `container/chrome/Containerfile` and `container/chrome/install_chrome_devtools`
 - `.containerignore` (`!container/chrome/install_chrome_devtools`)
 - `env.rc` (`d_dirs[devtools]=chrome`, `d_descs[devtools]`, `_d_distro`, `d_vnc_ports0`/`d_novnc_ports0`)
-- `chrome/env.rc`, `chrome/README.md`, `chrome/playwright.md`, `chrome/search_screenshot.py`
+- `chrome/env.rc`, `chrome/README.md`, `chrome/playwright.md`, `chrome/search_screenshot.py`, `chrome/gpu_report.py`
 - `tests/test_env.sh`, `tests/shellcheck.sh`, `.agents/skills/nested-testing/SKILL.md`
 
 Validation checklist:

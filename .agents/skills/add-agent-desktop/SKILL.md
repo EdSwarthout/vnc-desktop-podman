@@ -32,9 +32,12 @@ For packaging notes on existing agents (`opencode`, `antigravity`, `claude`,
    - For tarball installs without a package manager, verify runtime libraries at build time
      with `ldd` (fail the build on any `not found`).
 
-2. **Containerize the GUI app (Electron / keyring / sandbox):**
-   - Electron/Chromium apps need `--no-sandbox` inside rootless containers. Install a
-     wrapper in `/usr/local/bin/<app>` (ahead of `/usr/bin` on `PATH`) and point all
+2. **Containerize the GUI app (Electron / keyring / sandbox / ANGLE):**
+   - Electron/Chromium apps need `--no-sandbox` inside rootless containers, plus conditional
+     `--use-angle=swiftshader` (keeps GaneshGL compositing and WebGL 2 via bundled SwiftShader
+     Vulkan without Xvnc GLX/EGL vsync errors; skip when `--use-angle=*`/`--use-gl=*`/`--disable-gpu`
+     is passed or when `WAYLAND_DISPLAY` has an openable non-NVIDIA `/dev/dri/renderD*` node).
+     Install a wrapper in `/usr/local/bin/<app>` (ahead of `/usr/bin` on `PATH`) and point all
      `/usr/share/applications/*.desktop` `Exec=` lines at it, paired with `grep -q` build
      assertions so upstream path changes fail the build.
    - Secrets/keyring (the container user has no password):
