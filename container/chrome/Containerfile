@@ -1,7 +1,7 @@
 ARG BASE=localhost/vnc-desktop-ubuntu:gnome-2604
 
 # A browser-automation image (d_target=devtools): Ubuntu's gnome (GNOME Flashback) stage
-# (Google Chrome stable, the CLI installers, TigerVNC/noVNC, nested podman) plus Chrome
+# (Google Chrome stable, TigerVNC/noVNC, nested podman) plus Chrome
 # Canary and tools for driving a browser. One stage per distro that has it; d_build picks
 # the stage named like d_distro, with BASE=localhost/vnc-desktop-<distro>:gnome[-<version>],
 # and tags the image vnc-desktop-<distro>:devtools[-<version>]. The build context is the

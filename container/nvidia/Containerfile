@@ -2,8 +2,9 @@
 # env.rc per NGC image (see ./env.rc). Stage nvidia, on whichever NGC image BASE names, is
 # the common base they share (as ../deb's base -> vnc -> browser stages do): nested
 # rootless podman (../nested-subids), Dropbear SSH (../sshd), vnc-pkg, development tools,
-# user-writable /opt/uv (uv), TigerVNC/noVNC (xterm session), Google Chrome and the CLI
-# installers. Then one stage per distro, named after it, adds that NGC image's ML/CUDA
+# user-writable /opt/uv (uv), TigerVNC/noVNC (xterm session) and Google Chrome (the CLI
+# installers are overlaid onto the final image: ../cli-installers/Containerfile). Then
+# one stage per distro, named after it, adds that NGC image's ML/CUDA
 # packages and is tagged vnc-desktop-<distro>:browser-<version>:
 #   nvpt   nvcr.io/nvidia/pytorch: ffmpeg, torchaudio (built against the image's torch),
 #          torchcodec, Hugging Face / Keras 3 stack, persistent /etc/pip/constraint.txt
@@ -257,11 +258,6 @@ RUN printf '%s\n' '#!/bin/sh' \
         'exec sudo -n /usr/local/sbin/vnc-pkg "$@"' \
         > /usr/local/bin/vnc-pkg \
     && chmod 755 /usr/local/bin/vnc-pkg
-
-# CLI installers, run as the user at runtime (the home is a volume): install_claude,
-# install_agy, install_opencode, install_codex, install_grok, install_t3code
-# (../cli-installers).
-COPY --chmod=755 container/cli-installers/ /usr/local/bin/
 
 # ~/.local/bin on PATH for non-login shells too (a terminal's bash): pip --user and
 # installers put commands there. The grep fails the build if the skel gets it.

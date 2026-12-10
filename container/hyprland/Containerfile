@@ -2,7 +2,7 @@ ARG BASE=localhost/vnc-desktop-archlinux:browser
 
 # Hyprland (d_target=hyprland), a Wayland tiling compositor, nested in a headless labwc
 # on a GPU render node (Hyprland can't render headless by itself), shown over wayvnc
-# (noVNC as everywhere), on a distro's browser stage (the browser, the CLI installers,
+# (noVNC as everywhere), on a distro's browser stage (the browser,
 # nested podman). Needs a GPU render node: d_run with d_dri_render=auto (Intel/AMD,
 # Mesa). One stage per distro that has it; d_build picks the stage named like d_distro,
 # with BASE=localhost/vnc-desktop-<distro>:browser[-<version>], and tags the image

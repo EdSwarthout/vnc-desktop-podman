@@ -1,0 +1,159 @@
+#!/bin/bash
+# install_browser_helium: install the Helium browser (imputnet/helium-linux) into ~/.local/
+# without root, from the official release tarball (no FUSE needed, unlike the AppImage).
+# Persists across image rebuilds and shared homes; works on amd64 and arm64.
+# Verifies the SHA-256 digest GitHub publishes for the asset, and the tarball's GPG
+# signature when gpg is available.
+# Widevine DRM is opt-in inside Helium: it offers to install it the first time a site
+# needs it (see docs/plans/06-helium-browser.md for why we don't pre-enable it).
+# Env overrides: HELIUM_VERSION (e.g. 0.23.1.1), HELIUM_TARBALL (direct URL).
+# Options: --uninstall, -h|--help.
+set -euo pipefail
+
+APP_DIR="$HOME/.local/opt/helium"
+BIN_DIR="$HOME/.local/bin"
+APP_ENTRY_DIR="$HOME/.local/share/applications"
+ICON_FILE="$HOME/.local/share/icons/hicolor/256x256/apps/helium.png"
+WRAPPER="$BIN_DIR/helium"
+DESKTOP_FILE="$APP_ENTRY_DIR/helium.desktop"
+REPO=imputnet/helium-linux
+GPG_FPR=BE677C1989D35EAB2C5F26C9351601AD01D6378E
+
+usage() {
+    cat <<'EOF'
+Usage: install_browser_helium [--uninstall | -h | --help]
+
+Installs the Helium browser into ~/.local/opt/helium, writes a launcher
+~/.local/bin/helium (--no-sandbox --password-store=basic), and registers a desktop
+menu entry in ~/.local/share/applications/. Re-running upgrades in place.
+
+Widevine DRM is opt-in: Helium offers to install it the first time a site needs it;
+turning off "Protected content" in its settings removes it again.
+
+Options:
+  --uninstall   Remove the app, launcher, desktop entry and icon (keeps
+                ~/.config/net.imput.helium)
+
+Environment overrides:
+  HELIUM_VERSION   Release version (e.g. 0.23.1.1; default: latest)
+  HELIUM_TARBALL   Direct .tar.xz download URL (skips digest verification)
+EOF
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    --uninstall)
+        rm -rf "$APP_DIR" "$WRAPPER" "$DESKTOP_FILE" "$ICON_FILE"
+        echo "install_browser_helium: removed $APP_DIR, launcher, desktop entry and icon (kept ~/.config/net.imput.helium)"
+        exit 0 ;;
+    '') ;;
+    *) echo "install_browser_helium: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+esac
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+digest=""
+case "$(uname -m)" in
+    x86_64)  arch=x86_64 ;;
+    aarch64) arch=arm64 ;;
+    *) echo "install_browser_helium: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+
+url="${HELIUM_TARBALL:-}"
+if [ -z "$url" ]; then
+    if [ -n "${HELIUM_VERSION:-}" ]; then
+        release="tags/$HELIUM_VERSION"
+    else
+        release=latest
+    fi
+    asset_re="^helium-.*-${arch}_linux\\.tar\\.xz$"
+    curl -fsSL "https://api.github.com/repos/$REPO/releases/$release" > "$tmp/release.json"
+    url=$(jq -er --arg re "$asset_re" \
+        '[.assets[] | select(.name | test($re))][0].browser_download_url' "$tmp/release.json")
+    digest=$(jq -r --arg re "$asset_re" \
+        '[.assets[] | select(.name | test($re))][0].digest // empty' "$tmp/release.json")
+fi
+
+echo "install_browser_helium: downloading $url"
+curl -fSL --progress-bar -o "$tmp/helium.tar.xz" "$url"
+
+if [ "${digest#sha256:}" != "$digest" ]; then
+    echo "${digest#sha256:}  $tmp/helium.tar.xz" | sha256sum -c --quiet - \
+        || { echo "install_browser_helium: SHA-256 mismatch for $url" >&2; exit 1; }
+    echo "install_browser_helium: SHA-256 verified"
+elif [ -z "${HELIUM_TARBALL:-}" ]; then
+    echo "install_browser_helium: warning: no SHA-256 digest published; not verified" >&2
+fi
+
+if command -v gpg >/dev/null 2>&1 \
+   && curl -fsSL -o "$tmp/helium.tar.xz.asc" "$url.asc" 2>/dev/null \
+   && curl -fsSL -o "$tmp/pubkey.asc" "https://raw.githubusercontent.com/$REPO/main/pubkey.asc" 2>/dev/null; then
+    mkdir -m 700 "$tmp/gnupg"
+    if GNUPGHOME="$tmp/gnupg" gpg --batch --quiet --import "$tmp/pubkey.asc" 2>/dev/null \
+       && GNUPGHOME="$tmp/gnupg" gpg --batch --status-fd 1 --verify \
+            "$tmp/helium.tar.xz.asc" "$tmp/helium.tar.xz" 2>/dev/null \
+          | grep -q "^\[GNUPG:\] VALIDSIG $GPG_FPR "; then
+        echo "install_browser_helium: GPG signature verified ($GPG_FPR)"
+    else
+        echo "install_browser_helium: GPG signature verification FAILED for $url" >&2
+        exit 1
+    fi
+fi
+
+mkdir -p "$tmp/app"
+tar -xJf "$tmp/helium.tar.xz" --strip-components=1 --no-same-owner -C "$tmp/app"
+rm -f "$tmp/helium.tar.xz"
+test -x "$tmp/app/helium" \
+    || { echo "install_browser_helium: helium binary not found in tarball" >&2; exit 1; }
+
+mkdir -p "$(dirname "$APP_DIR")" "$BIN_DIR" "$APP_ENTRY_DIR" "$(dirname "$ICON_FILE")"
+rm -rf "${APP_DIR}.old"
+[ -e "$APP_DIR" ] && mv "$APP_DIR" "${APP_DIR}.old"
+mv "$tmp/app" "$APP_DIR"
+rm -rf "${APP_DIR}.old"
+
+missing=$(LD_LIBRARY_PATH="$APP_DIR:$APP_DIR/lib" ldd "$APP_DIR/helium" 2>/dev/null \
+    | awk '/not found/ { print $1 }' | sort -u || true)
+if [ -n "$missing" ]; then
+    echo "install_browser_helium: warning: missing shared libraries:" >&2
+    printf '  %s\n' "$missing" >&2
+    echo "install_browser_helium: install missing packages with: vnc-pkg install <pkg>" >&2
+fi
+
+cat > "$WRAPPER" <<'EOF'
+#!/bin/sh
+# Helium launcher (install_browser_helium): no Chromium sandbox in the container, and
+# a basic password store (no keyring). Drops ambient caps (NET_RAW) first, if any.
+app="$HOME/.local/opt/helium/helium-wrapper"
+if [ "$(awk '/^CapAmb:/ { print $2 }' /proc/self/status 2>/dev/null)" != 0000000000000000 ] \
+   && command -v setpriv >/dev/null 2>&1; then
+    exec setpriv --inh-caps=-all --ambient-caps=-all "$app" --no-sandbox --password-store=basic "$@"
+fi
+exec "$app" --no-sandbox --password-store=basic "$@"
+EOF
+chmod 755 "$WRAPPER"
+
+if [ -f "$APP_DIR/product_logo_256.png" ]; then
+    cp "$APP_DIR/product_logo_256.png" "$ICON_FILE"
+fi
+if [ -f "$APP_DIR/helium.desktop" ]; then
+    sed "s|^Exec=helium|Exec=$WRAPPER|" "$APP_DIR/helium.desktop" > "$DESKTOP_FILE"
+    grep -q "^Exec=$WRAPPER" "$DESKTOP_FILE" \
+        || { echo "install_browser_helium: failed to rewrite Exec= in $DESKTOP_FILE" >&2; exit 1; }
+else
+    cat > "$DESKTOP_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Helium
+GenericName=Web Browser
+Exec=$WRAPPER %U
+Icon=helium
+Terminal=false
+Categories=Network;WebBrowser;
+EOF
+fi
+
+echo "install_browser_helium: installed $(basename "$url" .tar.xz) to $APP_DIR"
+echo "install_browser_helium: run 'helium' or launch from the application menu"
+exit 0

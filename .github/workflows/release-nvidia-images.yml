@@ -282,6 +282,17 @@ jobs:
           sudo podman images
           df -h / "$PODMAN_TMPDIR"
 
+      - name: Overlay the CLI installers (container/cli-installers, as d_build does)
+        run: |
+          set -euo pipefail
+          img="localhost/${IMAGE_NAME}:${TAG_ANTIGRAVITY}"
+          sudo env TMPDIR="$PODMAN_TMPDIR" podman build \
+            -t "$img" \
+            -f container/cli-installers/Containerfile --target cli-installers \
+            --build-arg "BASE=$img" \
+            --security-opt label=disable \
+            .
+
       - name: Smoke test built image
         run: |
           set -euo pipefail

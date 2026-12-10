@@ -2,7 +2,7 @@ ARG BASE=localhost/vnc-desktop-ubuntu:browser-2604
 
 # labwc (d_target=labwc), a Wayland desktop: the wlroots stacking compositor labwc on
 # wlroots' headless backend, shown over wayvnc instead of TigerVNC (noVNC as everywhere),
-# on a distro's browser stage (the browser, the CLI installers, nested podman). No panel:
+# on a distro's browser stage (the browser, nested podman). No panel:
 # right-click the background for the menu (Terminal, Chrome, Exit). One stage per distro
 # that has it; d_build picks the stage named like d_distro, with
 # BASE=localhost/vnc-desktop-<distro>:browser[-<version>], and tags the image

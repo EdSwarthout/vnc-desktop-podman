@@ -31,7 +31,7 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `container/desktops/` | Unified multi-desktop target (`d_target=desktops`, Ubuntu & NVIDIA NGC): co-installs GNOME Flashback + LXQt (X11) with `d_desktop=gnome\|lxqt` and live `vnc-switch-desktop` ([README](../container/desktops/README.md)) |
 | `container/opencode/`, `antigravity/`, `claude/`, `codex/`, `grok/` | [Agent desktops](#agent-desktops): a `Containerfile` with one stage per distro, built on a desktop, and a README |
 | `container/chrome/` | `devtools`: a `Containerfile` and `install_chrome_devtools`, Ubuntu's `gnome` + Chrome Canary and browser tools |
-| `container/cli-installers/` | CLI (`install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`) and `$HOME` GUI app (`install_{podman,antigravity,opencode,codex,cursor,claude}_desktop`) installers, in every `browser` stage (see [CLI installers](#cli-installers)) |
+| `container/cli-installers/` | CLI (`install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`) and `$HOME` GUI app (`install_{podman,antigravity,opencode,codex,cursor,claude}_desktop`, `install_browser_helium`) installers, plus the overlay stage (`Containerfile`, `env.rc`: `d_build_cli_installers`, `d_cli_installers`) that puts them in `/usr/local/bin` on every image you `d_build` or `d_pull` (see [CLI installers](#cli-installers)) |
 | `container/start.sh` | Container entrypoint (all images): first-boot setup, starts the VNC session if the stage has one |
 | `container/sshd/` | User SSH server (Dropbear on port 2222, keys only, in every `base` stage): `sshd-start.sh`, `sshd-setup`, `session-env.sh`, and `env.rc` (`d_ssh`, `d_ssh_enroll`) |
 | `container/nvidia/` | NVIDIA NGC distros (`d_distro=nvpt`, `nvjax`, `nvcdl`): a `Containerfile` building each distro's `browser` base (stage `nvidia`: TigerVNC/noVNC, Chrome, Dropbear SSH, `uv`, nested podman and `vnc-pkg`; then `nvpt`, `nvjax`, `nvcdl`) and `env.rc` (tables, `d_gpu`, `d_nvidia_shm_size`); `lxqt`, `gnome` and `*-antigravity` layer on top; see [Distros](#distros) |
@@ -149,7 +149,7 @@ one is runnable with `d_run`. The versions are `d_versions` in `env.rc`.
 |--------|------|---------|---------|
 | `base`    | network/debug and development tools (compilers, Python, Node, `gh`, `fd`, `fzf`, `inotifywait`, `btrfs`, `xfreerdp3`, …), editors, nested rootless podman; Dropbear SSH | none: headless, use `podman exec -it <instance> bash` or `d_ssh` | all |
 | `vnc`     | TigerVNC server/viewer, noVNC | `xterm` | all |
-| `browser` | Google Chrome (`--no-sandbox` wrapper; Arch: Chromium), fonts (incl. CJK, emoji), the [CLI installers](#cli-installers) | `xterm` | all |
+| `browser` | Google Chrome (`--no-sandbox` wrapper; Arch: Chromium), fonts (incl. CJK, emoji) | `xterm` | all |
 | `xfce`    | XFCE, `xfce4-screenshooter` | XFCE | ubuntu, fedora |
 | `lxqt`    | LXQt with openbox, `screengrab`, `featherpad` | LXQt | ubuntu, fedora |
 | `gnome`   | Ubuntu: GNOME Flashback (gnome-panel, metacity, nautilus); Debian: GNOME Shell; `gnome-terminal`, `gnome-screenshot` | GNOME | ubuntu, debian |
@@ -390,7 +390,8 @@ d_run_opts=("-d" "--cap-add=NET_RAW" "--userns=keep-id:uid=1001,gid=1001")
 ```
 
 or build locally with `d_build` for your own UID/GID. Override `d_registry` in `.env` to
-pull from a fork. To seed new homes from a pulled image with your own dotfiles, set
+pull from a fork. `d_pull` then overlays your checkout's [CLI installers](#cli-installers)
+(`d_cli_installers=0` to keep the image's own). To seed new homes from a pulled image with your own dotfiles, set
 `d_user_files=1` (or a path) before `d_pull`, or run `d_build_user_files` afterwards
 (see [Run an instance](#run-an-instance)).
 
@@ -431,7 +432,7 @@ NGC image: `nvpt` (`nvcr.io/nvidia/pytorch:26.11-py3`), `nvjax`
 (`nvcr.io/nvidia/cuda-dl-base:26.11-cuda13.5-devel-ubuntu24.04`).
 Each builds its `browser` base in one step from `container/nvidia/Containerfile` on
 NVIDIA's image (stage `nvidia`: TigerVNC/noVNC, Chrome, Dropbear SSH, user-writable
-`/opt/uv` with `uv`, the CLI installers, nested rootless podman with Ubuntu 24.04's podman
+`/opt/uv` with `uv`, nested rootless podman with Ubuntu 24.04's podman
 4.9 and CNI, `vnc-pkg`, and the full shared development toolset: build-essential, git,
 graphviz, shellcheck, gh, ripgrep, tmux, …, but no npm), then the distro's own stage:
 - `nvpt`: `ffmpeg`, `torchaudio` built against NGC's torch, `torchcodec`, and the latest
@@ -508,9 +509,15 @@ else).
 
 ### CLI installers
 
-Every `browser` stage has these in `/usr/local/bin`. Run them as yourself (in a
-terminal on the desktop, or with `d_exec`): each runs its vendor's installer into
-the home, where the tool persists across rebuilds and updates itself.
+Every image you `d_build` or `d_pull` has these in `/usr/local/bin`. They are added
+by a small overlay layer (`container/cli-installers/Containerfile`), last, before the
+[user-files](#run-an-instance) layer, not by the `browser` stage, so editing an
+installer rebuilds only that layer (`d_cli_installers=0` turns it off;
+`d_build_cli_installers` reapplies it). They are self-contained, so they also run
+from anywhere, for example straight from a checkout:
+`container/cli-installers/install_claude`. Run them as yourself (in a terminal on the
+desktop, or with `d_exec`): each runs its vendor's installer into the home, where the
+tool persists across rebuilds and updates itself.
 
 | Installer | Installs | Then |
 |-----------|----------|------|
@@ -535,7 +542,7 @@ in the next shell. Notes:
 
 #### `$HOME` GUI app installers
 
-Every `browser` stage also includes architecture-neutral (`amd64` + `arm64`) user-space
+The same overlay also includes architecture-neutral (`amd64` + `arm64`) user-space
 installers that unpack GUI desktop apps into `~/.local/opt/<app>` (without root), write a
 container-safe wrapper (`--no-sandbox --password-store=basic`) in `~/.local/bin/`, and
 register a desktop menu entry in `~/.local/share/applications/`. They persist across image
@@ -550,6 +557,7 @@ rebuilds and shared homes (`d_home_name`), add 0 MB to base images, and accept `
 | `install_codex_desktop` | ChatGPT / Codex Desktop (`~/.local/opt/chatgpt`; hints `vnc-pkg install bubblewrap` if `bwrap` is absent) | `chatgpt` |
 | `install_cursor_desktop` | Cursor editor (`~/.local/opt/cursor`; pass `--xai-sdk` to also install `xai-sdk` into `~/.local/opt/xai-venv`) | `cursor` |
 | `install_claude_desktop` | Claude Desktop (`~/.local/opt/claude-desktop`, passwordless keyring bootstrap; hints `vnc-pkg install gnome-keyring` if absent) | `claude-desktop` |
+| `install_browser_helium` | [Helium](https://helium.computer) browser (`~/.local/opt/helium`, official tarball, SHA-256 verified against the GitHub release digest, GPG when `gpg` exists). Widevine DRM is opt-in through Helium's own prompt the first time a site needs it | `helium` |
 
 ## Run an instance
 
@@ -1020,6 +1028,7 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_pull [OPTS...]` | Pull prebuilt `$d_distro`/`$d_target` from `$d_registry` and tag it locally |
 | `d_build [OPTS...]` | Build `$d_target` (and any parent layers it depends on) for `$d_distro` |
 | `d_build_fresh [OPTS...]` | `d_build --pull=newer --no-cache` (refresh base image, packages, and Chrome) |
+| `d_build_cli_installers [OPTS...]` | Overlay the `install_*` scripts onto the current built or pulled image (automatic after `d_pull`/`d_build`) |
 | `d_build_user_files [SOURCE] [OPTS...]` | Overlay `/usr/local/share/user_files.tar` onto the current built or pulled image |
 | `d_select N` | Select instance number `N` (`1..49`) |
 | `d_info [N]` | Show current distro/target/image, paths, options, ports, status, and `$d_home` (or `$d_home/$d_info_dir`) listing |
@@ -1071,6 +1080,7 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_rdp` | `0` | Set `1` to publish `gnomewl`'s RDP port (`7450+N`) |
 | `d_ssh` / `d_ssh_offset` | `0` / `1000` | Set `d_ssh=1` to publish an instance's SSH port (VNC port + `d_ssh_offset`) |
 | `d_podman_sock` | `1` | With `d_ssh=1`, start the instance's Podman API socket (`vnc-podman-sock`) at boot so `d_podman_remote` connections survive restarts; `0`: only on demand |
+| `d_cli_installers` | `1` | Overlay the `install_*` scripts (`container/cli-installers/`) after `d_pull`/`d_build`, before user-files; `0`: off |
 | `d_user_files` / `d_user_files_dirs[<distro>]` | `0` / *(empty)* | Set `1` (repo `user_files/`) or a dir/tar path to auto-overlay `user_files.tar` after `d_pull`/`d_build` |
 | `d_novnc_cert` / `d_novnc_key` | *(self-signed)* | Host PEM certificate/key copied into instances for trusted noVNC HTTPS |
 | `d_gpu` | `auto` | NVIDIA distros (`nvpt`, `nvjax`, `nvcdl`) only: GPU via CDI (`auto`: when the host has a spec; `0`; `1`) |

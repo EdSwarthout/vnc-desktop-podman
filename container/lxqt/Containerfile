@@ -1,6 +1,6 @@
 ARG BASE=localhost/vnc-desktop-ubuntu:browser-2604
 
-# LXQt desktop (d_target=lxqt), on a distro's browser stage (Chrome, the CLI installers,
+# LXQt desktop (d_target=lxqt), on a distro's browser stage (Chrome,
 # TigerVNC/noVNC, nested podman). One stage per distro that has it; d_build picks the
 # stage named like d_distro, with BASE=localhost/vnc-desktop-<distro>:browser[-<version>],
 # and tags the image vnc-desktop-<distro>:lxqt[-<version>]. The build context is the repo root.

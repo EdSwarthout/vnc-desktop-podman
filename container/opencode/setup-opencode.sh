@@ -20,7 +20,7 @@ for f in ai.opencode.desktop.desktop opencode-desktop.desktop; do
 done
 
 # The terminal UI: `opencode` is the desktop app's bundled CLI (one copy in the image).
-# install_opencode (from the browser stage, run as the user like install_claude)
+# install_opencode (from the cli-installers overlay, run as the user like install_claude)
 # installs opencode's own build in ~/.opencode/bin, which wins on PATH from the next
 # shell on.
 ln -s /opt/OpenCode/resources/opencode-cli /usr/local/bin/opencode

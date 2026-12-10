@@ -21,7 +21,9 @@ description: >-
   and `d_descs` (add new distros/targets there, or in `container/<name>/env.rc`).
 - Sourced extensions at the end of `env.rc` (in order): `chrome/env.rc` (`d_chrome`,
   `d_chrome_mcp`, `d_devtools`), `container/sshd/env.rc` (`d_ssh`, `d_ssh_enroll`, plus
-  `d_run` wrapper), `container/user-files/env.rc` (`d_build_user_files`, `d_user_files=1|PATH`,
+  `d_run` wrapper), `container/cli-installers/env.rc` (`d_build_cli_installers`,
+  `d_cli_installers=1|0`, plus `d_pull` and top-level `d_build` wrappers; sourced before
+  user-files so the order is target → cli-installers → user-files), `container/user-files/env.rc` (`d_build_user_files`, `d_user_files=1|PATH`,
   plus `d_pull` and top-level `d_build` wrappers), `container/nvidia/env.rc`,
   `container/grok/env.rc` (`gnome-grok` / `gnome-grk`), and `container/nested-mix/env.rc`
   (`d_img_list_in`, `d_img_pull_from`, `d_img_push_to`, `d_podman_remote`).

@@ -22,6 +22,9 @@ and nested rootless podman, in three layers:
   `nvcdl`), `gnome-opencode` (Ubuntu), `gnome-antigravity` (Ubuntu, `nvpt`, `nvjax`,
   `nvcdl`), `gnome-claude` (Ubuntu), `lxqt-codex` (Ubuntu, Fedora), `gnome-codex` (Ubuntu,
   Debian), `gnome-grok` (Ubuntu); plus `devtools` (`container/chrome/` on Ubuntu's `gnome`).
+- **overlays** on the image `d_build`/`d_pull` produces, in order: `container/cli-installers/`
+  (the `install_*` scripts into `/usr/local/bin`; on by default) then `container/user-files/`
+  (`user_files.tar`; opt-in).
 
 Images are tagged `vnc-desktop-<distro>:<target>[-<version>]` (`2604`, `13`, `45`, or none
 for Arch). Build sources live under `container/` (build context is always the repo root,

@@ -1,7 +1,7 @@
 ARG BASE=localhost/vnc-desktop-ubuntu:gnome-2604
 
 # Grok agent desktop (agent desktop "grok", d_target=<desktop>-grok, e.g. gnome-grok /
-# gnome-grk), on Ubuntu's desktop stage (Chrome, the CLI installers incl. install_grok,
+# gnome-grk), on Ubuntu's desktop stage (Chrome,
 # TigerVNC/noVNC, nested podman): Cursor editor and the xAI Python SDK (xai-sdk) in /opt/venv.
 # One stage per distro that has it; d_build picks the stage named like d_distro, with
 # BASE=localhost/vnc-desktop-<distro>:<desktop>[-<version>], and tags the image

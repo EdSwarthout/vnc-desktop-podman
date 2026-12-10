@@ -3,12 +3,14 @@ ARG BASE=docker.io/library/ubuntu:26.04
 # Debian-family distros: Ubuntu 26.04 (d_distro=ubuntu, the default) and Debian 13 trixie
 # (d_distro=debian). d_build passes DISTRO and BASE; standalone builds
 # default to Ubuntu 26.04. The build context is the repo root (the shared start.sh,
-# nested-subids, vncserver-wrapper, cli-installers/).
+# nested-subids, vncserver-wrapper).
 # Stages, each runnable with d_run (d_target in env.rc picks one; the image is tagged
 # vnc-desktop-<distro>:<stage>-<version>):
 #   base    - distro + network/debug tools + nested rootless podman; headless
 #   vnc     - base + TigerVNC/noVNC, session is a bare xterm
-#   browser - vnc + Google Chrome (via the --no-sandbox wrapper) + the CLI installers
+#   browser - vnc + Google Chrome (via the --no-sandbox wrapper)
+# The CLI installers (../cli-installers) are not in these stages: d_build/d_pull overlay
+# them onto the final image (../cli-installers/Containerfile, before ../user-files).
 # Desktops are built on browser from their own directories (../xfce, ../lxqt, ../gnome, …:
 # stage "<distro>" there, tagged vnc-desktop-<distro>:<desktop>-<version>), and agent
 # desktops on a desktop (../opencode, …: vnc-desktop-<distro>:<desktop>-<agent>-<version>).
@@ -322,7 +324,7 @@ USER ${USERID}
 EXPOSE 5901 6080
 
 # ---------------------------------------------------------------------------------------
-# Stage "browser": vnc + Google Chrome + the CLI installers
+# Stage "browser": vnc + Google Chrome
 FROM vnc AS browser
 USER root
 ARG DISTRO=ubuntu
@@ -368,11 +370,5 @@ RUN printf '#!/bin/sh\nexec /usr/bin/google-chrome-stable --no-sandbox --no-firs
            && grep -q '^Exec=/usr/local/bin/google-chrome-stable' /usr/share/applications/$f.desktop \
            || { echo "$f.desktop: Exec= not pointed at the wrapper" >&2; exit 1; }; \
        done
-
-# CLI installers, run as the user at runtime (the home is a volume): install_claude
-# (Claude Code), install_agy (Antigravity CLI), install_opencode, install_codex, install_grok,
-# install_t3code. Each runs its vendor's installer into the home, where the tool
-# persists and updates itself; see the scripts in ../cli-installers.
-COPY --chmod=755 container/cli-installers/ /usr/local/bin/
 
 USER ${USERID}

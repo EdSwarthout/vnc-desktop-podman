@@ -4,12 +4,13 @@ ARG BASE=docker.io/library/archlinux:latest
 # Same layering as ../deb/Containerfile, whose stages this follows (keep them in
 # step); the browser is Chromium (Google Chrome is AUR-only).
 # Build with d_distro=archlinux; the context is the repo root (the shared start.sh,
-# nested-subids, vncserver-wrapper, cli-installers/).
+# nested-subids, vncserver-wrapper).
 # Stages, each runnable with d_run (d_target in env.rc picks one; the image is tagged
 # vnc-desktop-archlinux:<stage>):
 #   base    - Arch + network/debug tools + nested rootless podman; headless
 #   vnc     - base + TigerVNC/noVNC, session is a bare xterm
-#   browser - vnc + Chromium (--no-sandbox from /etc/chromium-flags.conf) + the CLI installers
+#   browser - vnc + Chromium (--no-sandbox from /etc/chromium-flags.conf); the CLI
+#             installers are overlaid onto the final image (../cli-installers/Containerfile)
 # Desktops are built on browser from their own directories: Openbox (../openbox, stage
 # "archlinux"), tagged vnc-desktop-archlinux:openbox.
 # Each stage with a display installs /usr/local/bin/vnc-session, which the home's
@@ -276,7 +277,7 @@ USER ${USERID}
 EXPOSE 5901 6080
 
 # ---------------------------------------------------------------------------------------
-# Stage "browser": vnc + Chromium + the CLI installers
+# Stage "browser": vnc + Chromium
 FROM vnc AS browser
 USER root
 
@@ -301,11 +302,5 @@ RUN pacman -Syu --noconfirm --needed \
 RUN printf '%s\n' --no-sandbox --no-first-run --no-default-browser-check > /etc/chromium-flags.conf \
     && chromium --help 2>&1 | grep -q -e '^ *--no-sandbox$'
 ENV BROWSER=chromium
-
-# CLI installers, run as the user at runtime (the home is a volume): install_claude
-# (Claude Code), install_agy (Antigravity CLI), install_opencode, install_codex, install_grok,
-# install_t3code. Each runs its vendor's installer into the home, where the tool
-# persists and updates itself; see the scripts in ../cli-installers.
-COPY --chmod=755 container/cli-installers/ /usr/local/bin/
 
 USER ${USERID}

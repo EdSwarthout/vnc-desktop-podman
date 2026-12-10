@@ -30,7 +30,7 @@ follows `self-contained-layer`.
 - `container/nvidia/Containerfile`: stage `nvidia` (`FROM ${BASE}`, any NGC image) is the
   complete common `browser` base (no desktop): apt cache config, `apt-get upgrade`, full
   shared development tools, Dropbear SSH (`../sshd`, `CMD ["/usr/local/bin/sshd-start.sh"]`),
-  TigerVNC/noVNC (`xterm` session), Chrome, CLI installers, user-writable `/opt/uv/bin`
+  TigerVNC/noVNC (`xterm` session), Chrome, user-writable `/opt/uv/bin`
   (`uv` + `/etc/skel/.config/uv/uv-receipt.json`), nested rootless podman, `vnc-pkg`, and
   UID/GID 1000-safe user creation. Then `FROM nvidia AS <distro>`, one stage per distro
   (`nvpt`, `nvjax`, `nvcdl`), tagged `vnc-desktop-<distro>:browser-<ver>`. Desktops

@@ -802,6 +802,35 @@ else
     fail "d_build user_files hook" "lines=$uf_bld_lines | all=$out_bld"
 fi
 
+# 12b. container/cli-installers: overlay applied after d_pull and top-level d_build (on by
+# default, d_cli_installers=0 disables), before the user-files overlay, never on parents
+ci_cf=container/cli-installers/Containerfile
+out_ci_bld=$(run_env "STUB_INSPECT=tester STUB_IMAGES='$uf_oc' container=; source '$repo/env.rc'; source '$repo/env.rc'; d_dir='$tmp/cache'; d_user_files='$tmp/uf/tree' d_target=lxqt-oc d_build" 2>&1)
+ci_bld_builds=$(grep -F '[podman build ' <<< "$out_ci_bld" || true)
+ci_line=$(grep -nF "$ci_cf" <<< "$ci_bld_builds" | cut -d: -f1 | paste -sd' ')
+uf_line=$(grep -nF 'container/user-files/Containerfile' <<< "$ci_bld_builds" | cut -d: -f1)
+oc_line=$(grep -nF -- "-f $repo/container/opencode/Containerfile" <<< "$ci_bld_builds" | cut -d: -f1)
+if [ "$(grep -cF "$ci_cf" <<< "$ci_bld_builds")" -eq 1 ] \
+   && grep -F "$ci_cf" <<< "$ci_bld_builds" | grep -Fq -- "-t $uf_oc" \
+   && grep -F "$ci_cf" <<< "$ci_bld_builds" | grep -Fq -- "--target cli-installers --build-arg BASE=$uf_oc" \
+   && [ -n "$oc_line" ] && [ -n "$uf_line" ] && [ "$oc_line" -lt "$ci_line" ] && [ "$ci_line" -lt "$uf_line" ]; then
+    pass "d_build runs the cli-installers layer once on the top-level target, after it and before user-files (safe on re-source)"
+else
+    fail "d_build cli-installers hook" "ci=$ci_line oc=$oc_line uf=$uf_line | all=$out_ci_bld"
+fi
+
+out_ci_pull=$(run_env "STUB_INSPECT=ed STUB_IMAGES='$uf_ref' container=; source '$repo/env.rc'; d_target=gnome-agy d_pull" 2>&1)
+out_ci_off=$(run_env "STUB_INSPECT=ed STUB_IMAGES='$uf_ref' container=; source '$repo/env.rc'; d_cli_installers=0 d_target=gnome-agy d_pull" 2>&1)
+out_ci_noimg=$(run_env "container=; source '$repo/env.rc'; d_target=gnome-agy d_build_cli_installers" 2>&1 || true)
+if [ "$(grep -F '[podman build ' <<< "$out_ci_pull" | grep -cF "$ci_cf")" -eq 1 ] \
+   && grep -Fq -- "BASE=$uf_ref" <<< "$out_ci_pull" \
+   && ! grep -Fq "$ci_cf" <<< "$out_ci_off" \
+   && grep -Fq 'not found (run d_pull or d_build first)' <<< "$out_ci_noimg"; then
+    pass "d_pull runs the cli-installers layer (not with d_cli_installers=0); missing image refused"
+else
+    fail "d_pull cli-installers hook" "pull=$out_ci_pull | off=$out_ci_off | noimg=$out_ci_noimg"
+fi
+
 # NVIDIA (container/nvidia/env.rc): nvpt, nvjax, and nvcdl build their browser stage from
 # container/nvidia/Containerfile on the NGC image, then layer desktops (lxqt, gnome) and
 # agent desktops (lxqt-antigravity, gnome-antigravity) via env.rc's standard Layer 2 / 3

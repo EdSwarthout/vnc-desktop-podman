@@ -1,6 +1,6 @@
 ARG BASE=localhost/vnc-desktop-ubuntu:browser-2604
 
-# XFCE desktop (d_target=xfce), on a distro's browser stage (Chrome, the CLI installers,
+# XFCE desktop (d_target=xfce), on a distro's browser stage (Chrome,
 # TigerVNC/noVNC, nested podman). One stage per distro that has it; d_build picks the
 # stage named like d_distro, with BASE=localhost/vnc-desktop-<distro>:browser[-<version>],
 # and tags the image vnc-desktop-<distro>:xfce[-<version>]. The build context is the repo root.

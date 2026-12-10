@@ -1,0 +1,12 @@
+ARG BASE=localhost/vnc-desktop-ubuntu:lxqt-2604
+
+# Generic overlay that copies the install_* scripts into /usr/local/bin on any built or
+# pulled image (all distros, desktops and agent desktops, amd64 and arm64). Applied last,
+# before the user-files layer, by d_build/d_pull (container/cli-installers/env.rc), so
+# editing an installer rebuilds only this layer. The build context is the repo root.
+# COPY writes root-owned files whatever the image's USER, so USER, CMD, ENV, EXPOSE and
+# labels carry over unchanged.
+# The installers are self-contained: none assumes where it is installed or calls another,
+# so they also run straight from a checkout or from a copy.
+FROM ${BASE} AS cli-installers
+COPY --chmod=755 container/cli-installers/install_* /usr/local/bin/

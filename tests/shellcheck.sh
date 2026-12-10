@@ -22,7 +22,8 @@ bash_scripts=(
     container/vnc-podman-sock
     container/vncserver-wrapper
     container/nested-subids
-    container/cli-installers/*
+    container/cli-installers/env.rc
+    container/cli-installers/install_*
     container/vnc-wayland
     container/archlinux/neatvnc-rebuild
     container/chrome/install_chrome_devtools
@@ -73,5 +74,14 @@ while IFS= read -r f; do
     fi
 done < <(find env.rc chrome container tests -type f | sort)
 [ "$unregistered" -eq 0 ]
+
+# The install_* scripts must run from anywhere (/usr/local/bin via the cli-installers
+# overlay, a checkout, or a copy): no lookups relative to their own path, no calls to a
+# sibling installer by its /usr/local/bin path.
+# shellcheck disable=SC2016  # literal $0 in the pattern
+if grep -nE 'BASH_SOURCE|dirname "?\$0|/usr/local/bin/install_' container/cli-installers/install_*; then
+    echo "shellcheck.sh: an install_* script depends on its install location (see above)" >&2
+    exit 1
+fi
 
 echo "shellcheck: ${#bash_scripts[@]} bash + ${#sh_scripts[@]} sh scripts clean"
