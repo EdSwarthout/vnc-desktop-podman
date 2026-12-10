@@ -60,6 +60,7 @@ nav:
   - NVIDIA NGC Getting Started: docs/NVIDIA-NGC-Getting-Started.md
   - Desktop Screenshots: docs/Desktop-Screenshot-Examples.md
   - Why Use It: docs/Advantages-article.md
+  - FAQ: docs/FAQ.md
   - Agent Desktops:
       - OpenCode: container/opencode/README.md
       - Google Antigravity: container/antigravity/README.md

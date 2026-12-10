@@ -8,6 +8,7 @@ use GUI apps without access to the host.
 
 **Documentation:** browse on [GitHub Pages](https://edswarthout.github.io/vnc-desktop-podman/), or read the
 [user guide](docs/README.md) (setup, every image and option, and day-to-day use),
+[FAQ](docs/FAQ.md),
 [NVIDIA NGC getting started](docs/NVIDIA-NGC-Getting-Started.md) (GPU desktops and
 Antigravity), and [screenshots](docs/Desktop-Screenshot-Examples.md) (each desktop as
 it first comes up).

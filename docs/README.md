@@ -43,7 +43,7 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `user_files/` | Your files for new homes (`common/` + `<distro>/`, not in git; overlaid by `d_build_user_files`, see [below](#run-an-instance)) |
 | `chrome/`       | Chrome automation: `env.rc` (`d_chrome`, `d_chrome_mcp`, `d_devtools`, sourced by the top-level `env.rc`), `search_screenshot.py`, [playwright.md](../chrome/playwright.md), and a [README](../chrome/README.md) of the options |
 | `tests/`        | `tests.sh` (nested podman checks), `screenshot.sh` (desktop screenshot), `lock.sh` (the screen can't be locked), `wayvnc_pointer.sh` / `rfb_pointer.py` (Wayland pointer updates), `shellcheck.sh` (ShellCheck lint), `doc_paths.sh` (doc path/link check), `test_env.sh` (`env.rc` unit tests) |
-| `docs/`         | This guide; [NVIDIA NGC getting started](NVIDIA-NGC-Getting-Started.md); [screenshots](Desktop-Screenshot-Examples.md) of each desktop; [article](Advantages-article.md) on the advantages |
+| `docs/`         | This guide; [FAQ](FAQ.md); [NVIDIA NGC getting started](NVIDIA-NGC-Getting-Started.md); [screenshots](Desktop-Screenshot-Examples.md) of each desktop; [article](Advantages-article.md) on the advantages |
 | `env.rc`        | Shell helpers (`d_0`, `d_pull`, `d_build`, `d_build_fresh`, `d_select`, `d_info`, `d_run_new`, `d_run`, `d_run_cmd`, `d_vnc`, `d_novnc`, `d_rdp`, `d_ssh`, `d_ssh_enroll`, `d_logs`, `d_exec`, `d_commit`, `d_commit_watch`, `d_uncommit`, `d_all`, `d_screenshots`, `d_test`, `d_rm`; see [Quick reference](#quick-reference)) |
 | `.containerignore` | Keeps `d_build`'s context (the repo root) to the files the Containerfiles copy |
 | `.env`          | Your VNC password and local settings (not in git)             |
@@ -871,7 +871,7 @@ new one and `d_run` again. To go back to the self-signed certificate, unset
    ("Resource temporarily unavailable"). The limit is set when the instance is
    created, from the host.
    `podman unshare rm -rf` is needed on the host to delete an instance's
-   `.local/share/containers`. How the nesting is set up is described in `AGENTS.md`.
+   `.local/share/containers` (see [FAQ](FAQ.md)). How the nesting is set up is described in `AGENTS.md`.
 
 5. **Screenshots** (any desktop stage): `tests/screenshot.sh [FILE.png]` saves a
    full-screen PNG of the desktop and prints its path (the tool depends on the

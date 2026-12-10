@@ -27,7 +27,7 @@ Images are tagged `vnc-desktop-<distro>:<target>[-<version>]` (`2604`, `13`, `45
 for Arch). Build sources live under `container/` (build context is always the repo root,
 allow-listed in `.containerignore`); top-level has `env.rc`, `.env` (gitignored),
 `README.md` (short overview), `docs/README.md` (full guide; also
-`docs/NVIDIA-NGC-Getting-Started.md`, `docs/Desktop-Screenshot-Examples.md`,
+`docs/FAQ.md`, `docs/NVIDIA-NGC-Getting-Started.md`, `docs/Desktop-Screenshot-Examples.md`,
 `docs/Advantages-article.md`), `TODO.md` (open
 issues), `tests/`, `user_files/`, `chrome/`, and `.github/workflows/` (`ci.yml`;
 `release-images.yml` publishes Ubuntu `gnome-<agent>` and `release-nvidia-images.yml`
