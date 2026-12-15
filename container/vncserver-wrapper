@@ -38,6 +38,27 @@ xvnc=$(command -v Xtigervnc || command -v Xvnc) || { echo "vncserver: no Xtigerv
 # accumulate across containers sharing a home.
 mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
 rm -f "/tmp/.X$n-lock" "/tmp/.X11-unix/X$n" /tmp/.Xauthority*
+# A real cookie in XAUTHORITY, which the session gets: programs that insist on one (Open
+# Terminal's desktop tools, through pyautogui) find it. -ac keeps the X server open to
+# clients without it (podman exec, with only DISPLAY=:1 from the image; gnomewl's
+# xfreerdp3, whose XAUTHORITY is mutter's): the socket is in this container's /tmp only
+# (-nolisten tcp), so a cookie would keep out nothing that couldn't read it. A wildcard
+# entry too, so it matches whatever the hostname. Without xauth: no cookie, as before.
+export XAUTHORITY=/tmp/.Xauthority
+xauth_args=()
+if command -v xauth >/dev/null; then
+    cookie=$(mcookie 2>/dev/null || od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+    if ( umask 077
+         xauth -q -f "$XAUTHORITY" add "$disp" MIT-MAGIC-COOKIE-1 "$cookie" 2>/dev/null \
+         && xauth -q -f "$XAUTHORITY" nlist "$disp" | sed 's/^..../ffff/' \
+            | xauth -q -f "$XAUTHORITY" nmerge - ); then
+        xauth_args=(-auth "$XAUTHORITY" -ac)
+    else
+        echo "vncserver: could not write $XAUTHORITY; running without a cookie" >&2
+        rm -f "$XAUTHORITY"
+    fi
+    unset cookie
+fi
 
 _kill_jobs() {
     local p
@@ -142,7 +163,7 @@ _graceful_stop() {
     _kill_jobs
 }
 trap '_kill_jobs' TERM INT
-"$xvnc" "$disp" -rfbport $((5900 + n)) -rfbauth "$vncdir/passwd" -nolisten tcp "${args[@]}" &
+"$xvnc" "$disp" -rfbport $((5900 + n)) -rfbauth "$vncdir/passwd" -nolisten tcp "${xauth_args[@]}" "${args[@]}" &
 xpid=$!
 until [ -S "/tmp/.X11-unix/X$n" ]; do
     kill -0 "$xpid" 2>/dev/null || { echo "vncserver: $xvnc failed to start" >&2; exit 1; }
@@ -152,7 +173,7 @@ done
 # depend on it (Cinnamon's muffin quits with "Unsupported session type" without
 # XDG_SESSION_TYPE). No session name or desktop is given, so those variables go.
 (
-    export DISPLAY=$disp XAUTHORITY=/tmp/.Xauthority VNCDESKTOP=$desktop XDG_SESSION_TYPE=x11 XDG_SESSION_CLASS=user
+    export DISPLAY=$disp VNCDESKTOP=$desktop XDG_SESSION_TYPE=x11 XDG_SESSION_CLASS=user
     unset XDG_MENU_PREFIX GDMSESSION DESKTOP_SESSION XDG_SESSION_DESKTOP XDG_CURRENT_DESKTOP XDG_DATA_DIRS
     exec "$vncdir/xstartup"
 ) &

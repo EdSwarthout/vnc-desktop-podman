@@ -98,7 +98,13 @@ description: >-
   under `dbus-launch`, so homes work across images. Shared `container/vncserver-wrapper`
   (`/usr/local/bin/vncserver` in every `vnc` stage) runs foreground `Xtigervnc`/`Xvnc` +
   `xstartup`, sets `XDG_SESSION_TYPE=x11` and `XAUTHORITY=/tmp/.Xauthority` (on tmpfs so
-  shared homes accumulate no stale cookies/locks), and exits when either ends. On `SIGTERM`/`SIGINT`
+  shared homes accumulate no stale cookies/locks), and exits when either ends. It writes a
+  real MIT cookie there (plus a wildcard-host entry, with `xauth`) and starts Xvnc with
+  `-auth` and `-ac`: the cookie is valid for programs that insist on one (Open Terminal's
+  desktop tools), while clients without it still connect (`podman exec`, which has only
+  the image's `DISPLAY=:1`; gnomewl's `xfreerdp3`, whose `XAUTHORITY` is mutter's).
+  Enforcing the cookie would protect nothing: the socket is only in the container's `/tmp`
+  (`-nolisten tcp`). On `SIGTERM`/`SIGINT`
   (`podman stop`), it keeps the X server up while closing user windows (`SIGTERM` to
   browser/Electron PIDs, `xdotool windowclose` to other non-shell windows, up to
   `VNC_STOP_GRACE` seconds, default `5`) before stopping the session and X server.
