@@ -559,6 +559,7 @@ rebuilds and shared homes (`d_home_name`), add 0 MB to base images, and accept `
 | `install_codex_desktop` | ChatGPT / Codex Desktop (`~/.local/opt/chatgpt`; hints `vnc-pkg install bubblewrap` if `bwrap` is absent) | `chatgpt` |
 | `install_cursor_desktop` | Cursor editor (`~/.local/opt/cursor`; pass `--xai-sdk` to also install `xai-sdk` into `~/.local/opt/xai-venv`) | `cursor` |
 | `install_claude_desktop` | Claude Desktop (`~/.local/opt/claude-desktop`, passwordless keyring bootstrap; hints `vnc-pkg install gnome-keyring` if absent) | `claude-desktop` |
+| `install_tether_desktop` | [Open WebUI Tether](https://github.com/open-webui/tether) (`~/.local/opt/tether`, official `.deb`, SHA-256 verified against the GitHub release digest): Open WebUI's desktop companion, which signs in to an Open WebUI server and gives it this desktop's Open Terminal and tools (see [`d_pod`](#run-an-instance)) | `tether` |
 | `install_browser_helium` | [Helium](https://helium.computer) browser (`~/.local/opt/helium`, official tarball, SHA-256 verified against the GitHub release digest, GPG when `gpg` exists). Widevine DRM is opt-in through Helium's own prompt the first time a site needs it | `helium` |
 
 ## Run an instance
@@ -703,6 +704,11 @@ d_pod_ls; d_pod_rm webui       # list; remove the pod and its containers (homes 
   NVIDIA's `d_nvidia_shm_size`).
 - `d_rm` removes the instance and leaves its pod. `d_run_cmd`, `d_test` and `d_screenshots`
   ignore `d_pod`.
+- Inside the desktop, `install_tether_desktop` installs
+  [Open WebUI Tether](https://github.com/open-webui/tether), which gives an Open WebUI
+  server this desktop's terminal and tools (sign in to `http://localhost:8080`).
+  The separate `webuipod` project runs Open WebUI and Open Terminal in
+  such a pod.
 
 **Your own files in new homes (`d_build_user_files`):** put dotfiles or assets in
 `user_files/common/` (shared across distros) and/or `user_files/<distro>/` (`ubuntu/`,

@@ -1,0 +1,129 @@
+#!/bin/bash
+# install_tether_desktop: install Open WebUI Tether (the desktop companion for Open WebUI:
+# it signs in to an Open WebUI server and gives it this computer's Open Terminal, MCP
+# servers and tools, connecting outward, so no port is published) into ~/.local/ without
+# root. Extracts the official Linux .deb from the GitHub release into ~/.local/opt/tether
+# (SHA-256 checked against the digest GitHub publishes), writes ~/.local/bin/tether and a
+# desktop entry. Persists across image rebuilds and shared homes; amd64 and arm64.
+# In a pod with Open WebUI (d_pod, see container/pod/env.rc), sign in to
+# http://localhost:8080.
+# Env overrides: TETHER_VERSION (release tag, e.g. v0.1.16; default: latest), TETHER_DEB
+# (direct .deb URL; skips digest verification).
+# Options: --uninstall, -h|--help.
+set -euo pipefail
+
+REPO=open-webui/tether
+APP_DIR="$HOME/.local/opt/tether"
+BIN_DIR="$HOME/.local/bin"
+APP_ENTRY_DIR="$HOME/.local/share/applications"
+ICON_DIR="$HOME/.local/share/icons"
+WRAPPER="$BIN_DIR/tether"
+ENTRY="$APP_ENTRY_DIR/tether.desktop"
+
+usage() {
+    cat <<'EOF'
+Usage: install_tether_desktop [--uninstall | -h | --help]
+
+Extracts Open WebUI Tether into ~/.local/opt/tether, writes a launcher
+~/.local/bin/tether, and registers a desktop menu entry in
+~/.local/share/applications/. On first start, enter your Open WebUI address
+(http://localhost:8080 when this desktop shares a pod with Open WebUI) and sign in.
+
+Options:
+  --uninstall   Remove the installed app, launcher, and desktop entry
+
+Environment overrides:
+  TETHER_VERSION  Release tag (default: latest)
+  TETHER_DEB      Direct .deb download URL (skips digest verification)
+EOF
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    --uninstall)
+        rm -rf "$APP_DIR" "$WRAPPER" "$ENTRY"
+        echo "install_tether_desktop: removed $APP_DIR and launchers (kept ~/.config/)"
+        exit 0 ;;
+    '') ;;
+    *) echo "install_tether_desktop: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+esac
+
+case "$(uname -m)" in
+    x86_64)  arch=amd64 ;;
+    aarch64) arch=arm64 ;;
+    *) echo "install_tether_desktop: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+digest=""
+url="${TETHER_DEB:-}"
+if [ -z "$url" ]; then
+    release=latest
+    [ -z "${TETHER_VERSION:-}" ] || release="tags/$TETHER_VERSION"
+    asset="tether_${arch}.deb"
+    curl -fsSL "https://api.github.com/repos/$REPO/releases/$release" > "$tmp/release.json"
+    url=$(jq -er --arg n "$asset" '[.assets[] | select(.name == $n)][0].browser_download_url' "$tmp/release.json") \
+        || { echo "install_tether_desktop: release $release has no $asset" >&2; exit 1; }
+    digest=$(jq -r --arg n "$asset" '[.assets[] | select(.name == $n)][0].digest // empty' "$tmp/release.json")
+fi
+
+echo "install_tether_desktop: downloading $url"
+curl -fSL --progress-bar -o "$tmp/tether.deb" "$url"
+if [ "${digest#sha256:}" != "$digest" ]; then
+    echo "${digest#sha256:}  $tmp/tether.deb" | sha256sum -c --quiet - \
+        || { echo "install_tether_desktop: SHA-256 mismatch for $url" >&2; exit 1; }
+    echo "install_tether_desktop: SHA-256 verified"
+elif [ -z "${TETHER_DEB:-}" ]; then
+    echo "install_tether_desktop: warning: no SHA-256 digest published; not verified" >&2
+fi
+
+mkdir -p "$tmp/root"
+if command -v dpkg-deb >/dev/null; then
+    dpkg-deb -x "$tmp/tether.deb" "$tmp/root"
+elif command -v bsdtar >/dev/null; then
+    bsdtar -xOf "$tmp/tether.deb" 'data.tar.*' | tar -x -C "$tmp/root"
+else
+    (cd "$tmp" && ar x tether.deb && tar -xf data.tar.* -C "$tmp/root")
+fi
+rm -f "$tmp/tether.deb"
+
+app_src=""
+for d in "$tmp/root/opt/"*; do
+    if [ -x "$d/tether" ]; then app_src=$d; break; fi
+done
+[ -n "$app_src" ] || { echo "install_tether_desktop: tether binary not found in .deb" >&2; exit 1; }
+
+mkdir -p "$(dirname "$APP_DIR")" "$BIN_DIR" "$APP_ENTRY_DIR"
+rm -rf "${APP_DIR}.old"
+[ -e "$APP_DIR" ] && mv "$APP_DIR" "${APP_DIR}.old"
+mv "$app_src" "$APP_DIR"
+rm -rf "${APP_DIR}.old"
+
+missing=$(ldd "$APP_DIR/tether" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u || true)
+if [ -n "$missing" ]; then
+    echo "install_tether_desktop: warning: missing shared libraries:" >&2
+    printf '  %s\n' "$missing" >&2
+    echo "install_tether_desktop: install missing packages with: vnc-pkg install <pkg>" >&2
+fi
+
+# Electron in a container: no setuid sandbox, no keyring prompt, CPU rendering
+cat > "$WRAPPER" <<'EOF'
+#!/bin/sh
+exec "$HOME/.local/opt/tether/tether" --no-sandbox --password-store=basic --use-angle=swiftshader "$@"
+EOF
+chmod 755 "$WRAPPER"
+
+if [ -d "$tmp/root/usr/share/icons" ]; then
+    mkdir -p "$ICON_DIR"
+    cp -a "$tmp/root/usr/share/icons/." "$ICON_DIR/"
+fi
+for f in "$tmp/root/usr/share/applications/"*.desktop; do
+    [ -f "$f" ] || continue
+    sed -e "s|^Exec=.*|Exec=$WRAPPER %U|" "$f" > "$ENTRY"
+    break
+done
+
+echo "install_tether_desktop: installed to $APP_DIR"
+echo "install_tether_desktop: run 'tether' or launch Open WebUI Tether from the application menu"
