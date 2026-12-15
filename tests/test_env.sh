@@ -1460,6 +1460,22 @@ else
     fail "d_pod" "new=$p_new | plain=$p_plain | ok=$p_ok | miss=$p_miss | two=$p_two | bad=$p_bad | cr=$p_cr | info=$p_info"
 fi
 
+# d_select N in .env (d_dotenv): selects N before the full d_select exists, quietly; a bad
+# N is refused there; afterwards the full d_select works (and env.rc re-sources cleanly)
+# shellcheck disable=SC2016  # $N expands when .env is sourced
+printf 'd_target=desktops\nN=5\nd_select $N\n' > "$tmp/sel.env"
+printf 'd_select 99\n' > "$tmp/selbad.env"
+out=$(run_env "container=; d_dotenv='$tmp/sel.env'; source '$repo/env.rc'; echo \"n=\$d_instance\"; d_info | grep '^instance:'
+    source '$repo/env.rc'; echo \"again=\$d_instance\"; d_select 7" 2>&1)
+out_bad=$(run_env "set +e; container=; d_dotenv='$tmp/selbad.env'; source '$repo/env.rc'; echo \"n=\$d_instance\"" 2>&1 || true)
+if [ "$(head -1 <<< "$out")" = n=5 ] && grep -Fq 'instance: u26-desktops-6905 (N=5' <<< "$out" \
+   && grep -Fq 'again=5' <<< "$out" && grep -Fq 'u26-desktops-6907 ' <<< "$out" \
+   && grep -Fq 'usage: d_select N  (1 <= N <= 49)' <<< "$out_bad" && grep -Fq 'n=0' <<< "$out_bad"; then
+    pass "d_select N works in .env (selects N before the full d_select exists; bad N refused)"
+else
+    fail "d_select in .env" "$out | bad=$out_bad"
+fi
+
 # d_run and d_run_cmd without an image (neither built nor committed): say to d_build or
 # d_pull, before creating the home or running anything
 out=$(run_env "STUB_MISSING=vnc-desktop-ubuntu:desktops-2604 container=; source '$repo/env.rc'; d_dir='$tmp/noimg'

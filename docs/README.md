@@ -626,6 +626,8 @@ whose VNC port another container or home already ends in.
 `d_distro` and `d_target` at the time of each command, so after `d_select 1`,
 `d_distro=debian d_target=gnome d_run` runs `d13-gnome-6951`, and
 `d_target=lxqt-oc d_vnc` (or `d_target=lxqt-opencode d_vnc`) connects to `u26-lxqt-oc-7151`.
+`d_select N` also works in `.env`, so every shell that sources `env.rc` starts with that
+instance selected (e.g. `d_target=desktops` and `d_select 5`).
 
 ```bash
 d_select 1     # or d_run_new: the next number with no container and no home dir yet
