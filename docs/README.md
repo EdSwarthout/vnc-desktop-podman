@@ -673,6 +673,37 @@ desktops, distros, and agent desktops:
   (refused while any other container still mounts it). `d_test` and `d_screenshots` always
   use a fresh throwaway home even when `d_home_name` or `d_home_dir` is set in `.env`.
 
+**Running in a pod (`d_pod`):** `d_pod=NAME d_run` starts the instance in the podman pod
+`NAME`, creating it first if it doesn't exist (`container/pod/env.rc`). The pod's containers
+share one network namespace, so the desktop and services in the pod (a model server,
+[Open WebUI](https://github.com/open-webui/open-webui), a database, …) reach each other on
+`localhost`, and `podman pod stop|start|rm` acts on all of them:
+
+```bash
+d_select 1
+d_pod_ports=(3000:8080)        # extra ports for the pod's other containers (on d_bind)
+d_ssh=1 d_pod=webui d_run      # creates pod webui: VNC 6901, noVNC 6081, SSH 7901, 3000
+podman run -d --pod webui --name web ghcr.io/open-webui/open-webui:main   # :8080 in the pod
+d_novnc                        # Chrome in the desktop: http://localhost:8080
+d_pod_ls; d_pod_rm webui       # list; remove the pod and its containers (homes kept)
+```
+
+- A pod's published ports are fixed when it is created. So the pod gets them all at once:
+  the instance's VNC, noVNC, RDP (`d_rdp=1`) and SSH (`d_ssh=1`) ports on `d_bind`, plus
+  `d_pod_ports` (`[HOST:]PORT`, or `IP:HOST:PORT`). Set `d_pod_ports` in `.env` or as a
+  statement of its own: bash takes no array as a per-command prefix.
+- `d_run` on an existing pod (another project created it, or `d_run` again later) checks
+  that the pod publishes the instance's ports and holds no other desktop (one desktop
+  per pod, as both would listen on 5901, 6080 and 2222). `d_pod_create [N]` creates the
+  pod for instance N without starting the desktop, for a project that starts its own
+  containers in the pod first.
+- The pod shares only the network (`d_pod_share=net`), so each container keeps its own
+  hostname and IPC. It also carries what podman doesn't take per container: the user
+  namespace (`--userns=keep-id`) and the `/dev/shm` size (the instance's, e.g. 2g, or
+  NVIDIA's `d_nvidia_shm_size`).
+- `d_rm` removes the instance and leaves its pod. `d_run_cmd`, `d_test` and `d_screenshots`
+  ignore `d_pod`.
+
 **Your own files in new homes (`d_build_user_files`):** put dotfiles or assets in
 `user_files/common/` (shared across distros) and/or `user_files/<distro>/` (`ubuntu/`,
 `debian/`, `fedora/`, `archlinux/`; gitignored; distro files override `common/`), laid
@@ -1060,6 +1091,9 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_all N [TARGET...]` | Build and run all (or listed) targets starting at instance `N` |
 | `d_screenshots N [TARGET...]` | Retake `docs/<distro>/<target>.png` using throwaway instance `N` |
 | `d_test N [TARGET...]` | Build, run, and verify all (or listed) targets on throwaway instance `N` |
+| `d_pod_create [N]` | Create pod `$d_pod` with instance `N`'s ports and `d_pod_ports`, without starting the desktop |
+| `d_pod_ls` | List pods and their containers |
+| `d_pod_rm [-f] [NAME]` | Remove pod `NAME` (default `$d_pod`) and its containers; homes and committed images are kept |
 | `d_rm [-f] [--rm-home] [N]` | Remove container, committed image, **and per-instance home directory** (`-f` skips prompt; shared/custom homes are kept unless `--rm-home` is passed) |
 
 ### Common variables (`.env` or per-command)
@@ -1082,6 +1116,7 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_run_opts` | `("-d" "--cap-add=NET_RAW")` | Extra `podman run` flags (also used for `--userns=keep-id:...` or pasta debug) |
 | `d_pids_limit` | `16384` | Process/thread limit per instance (shared with nested instances) |
 | `d_dri_render` | *(empty: CPU)* | GPU render node for Wayland desktops: `auto` (Intel/AMD) or `/dev/dri/renderDNNN` |
+| `d_pod` / `d_pod_ports` / `d_pod_share` | *(empty)* / `()` / `net` | Run the instance in podman pod `d_pod` (created if missing, with the instance's ports plus `d_pod_ports`); see [Run an instance](#run-an-instance) |
 | `d_rdp` | `0` | Set `1` to publish `gnomewl`'s RDP port (`7450+N`) |
 | `d_ssh` / `d_ssh_offset` | `0` / `1000` | Set `d_ssh=1` to publish an instance's SSH port (VNC port + `d_ssh_offset`) |
 | `d_podman_sock` | `1` | With `d_ssh=1`, start the instance's Podman API socket (`vnc-podman-sock`) at boot so `d_podman_remote` connections survive restarts; `0`: only on demand |

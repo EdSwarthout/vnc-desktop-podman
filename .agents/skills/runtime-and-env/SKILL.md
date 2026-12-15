@@ -159,3 +159,29 @@ description: >-
   before `--map-gw` on podman 4.9; `-T 5201` forwards container `127.0.0.1:5201` → host
   `127.0.0.1:5201`, `--map-gw` routes to host gateway) — `iperf3` to parent 5201 wasn't
   working when tested; see `TODO.md`.
+- **Network hook (`_d_run_net`)**: `d_run` copies `d_run_opts` (as the layers' wrappers
+  extended it: sshd's `-p …:2222`, desktops' `VNC_DESKTOP`, …) into a local `_d_opts`, puts
+  its own `-p` options (VNC, noVNC, RDP) in a local `_d_pub`, then calls `_d_run_net`, a no-op
+  that a layer overrides (eval-wrapped) to rewrite both for this run; a non-zero status stops
+  `d_run`. With `d_pod` unset the `podman run` line is unchanged. Plan 05's `d_net` should
+  use the same hook.
+- **Pods (`container/pod/env.rc`, `d_pod=NAME`)**: the hook moves every `-p` of `_d_opts`
+  and `_d_pub`, plus `d_pod_ports` (with `d_bind`), to `podman pod create --share net
+  --userns=keep-id --shm-size=<the run's last --shm-size>`, and replaces them with `--pod
+  NAME`. Facts from podman 5.7 (nested): `run --pod` refuses `-p` ("ports must be defined
+  when the pod is created") and an explicit `--userns` ("--userns and --pod cannot be set
+  together"), but accepts `PODMAN_USERNS=keep-id` in the environment; a member's
+  `--shm-size` is ignored (the pod's applies); with `--share net` the containers keep their
+  own UTS, so `--hostname` stays legal on the host (nested, `utsns = "host"` refuses it as
+  always, and `d_run` already drops it there). An existing pod must publish the instance's
+  host ports (`podman pod inspect … .InfraConfig.PortBindings`, field `HostIP` not `HostIp`)
+  and contain no other container with a `D_NAME` env (one desktop per pod). `d_pod_create`
+  runs `d_run` with `_d_pod_create_only=1`, where the hook returns 3 after creating the pod.
+  `d_test`/`d_screenshots` run with `d_pod=''`; `d_run_cmd` doesn't call the hook.
+- **Missing image**: `d_run` and `d_run_cmd` call `_d_need_image` first (after
+  `_d_need_target`, before the home or anything else is created): with neither the committed
+  nor the built image, they fail with "build it with … d_build (or d_pull if it is published
+  in $d_registry)" instead of podman's short-name resolution error. `d_pod_create` goes
+  through `d_run`, so it needs the image too. In `tests/test_env.sh` the stub reports built
+  images (tag not ending in a VNC port) as existing unless listed in `STUB_MISSING`, and
+  `run_env` sets `d_dotenv=/dev/null` so the repo's `.env` never leaks into the tests.

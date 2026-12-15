@@ -155,6 +155,7 @@ Ship ready-to-use, auditable policy presets selectable via `d_openshell_policy=<
 
 ### 4.3 Direction When Resumed
 
+0. **Pods are done (2026-12-14):** `container/pod/env.rc` (`d_pod=NAME`, `d_pod_ports`, `d_pod_create`, `d_pod_ls`, `d_pod_rm`) through a generic `d_run` hook, `_d_run_net`, which rewrites the run's `-p` options and `d_run_opts` for one run. `container/network/` (`d_net`) should override the same hook; a pod sidecar (e.g. a `CONNECT` allowlist proxy) is now one `podman run --pod` away. See the `runtime-and-env` skill.
 1. **Broaden networking design to include `podman pod`s and other topologies:** Evaluate `podman pod` support (shared pod network namespace for sidecar proxies, local model/DB services, and unified `podman pod stop/start/rm` companion lifecycle) alongside `d_net` before finalizing the `container/network/` interface.
 2. **Decouple Phase 1 from Phase 2:** Implement core networking (`container/network/env.rc`) independently of OpenShell.
 3. **Gate Phase 2 on a real Podman 5 host spike (`amd64` + `arm64`):** Verify whether `openshell-supervisor` can govern an unmodified desktop container; if not, consider a simpler non-MITM HTTP `CONNECT` allowlist proxy sidecar (or pod sidecar) on `--internal` as a stepping stone.

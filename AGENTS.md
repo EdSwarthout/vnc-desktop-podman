@@ -25,6 +25,8 @@ and nested rootless podman, in three layers:
 - **overlays** on the image `d_build`/`d_pull` produces, in order: `container/cli-installers/`
   (the `install_*` scripts into `/usr/local/bin`; on by default) then `container/user-files/`
   (`user_files.tar`; opt-in).
+- **pods**: `d_pod=NAME d_run` runs an instance in a podman pod with its sidecars
+  (`container/pod/env.rc`, through `d_run`'s `_d_run_net` hook; see `runtime-and-env`).
 
 Images are tagged `vnc-desktop-<distro>:<target>[-<version>]` (`2604`, `13`, `45`, or none
 for Arch). Build sources live under `container/` (build context is always the repo root,

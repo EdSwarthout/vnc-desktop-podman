@@ -12,10 +12,11 @@ pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1: $2" >&2; fails=$((fails + 1)); }
 
 run_env() {
-    # Run bash snippet with env.rc sourced, clean env, and stubbed podman.
+    # Run bash snippet with env.rc sourced, clean env (d_dotenv=/dev/null: never the
+    # repo's .env, whose local settings would leak in), and stubbed podman.
     local script=$1
     # shellcheck disable=SC2016  # $HOME and $* expand in the inner bash -c
-    env -i PATH="$PATH" HOME="$tmp/home" USER=tester bash -c '
+    env -i PATH="$PATH" HOME="$tmp/home" USER=tester d_dotenv=/dev/null bash -c '
         set -euo pipefail
         mkdir -p "$HOME"
         podman() {
@@ -28,8 +29,12 @@ run_env() {
                 container) return 1 ;;   # container exists -> false by default
                 ps) return 0 ;;
                 pull) [ -z "${STUB_PULL_FAIL:-}" ] ;;
-                # image exists: true only for the images listed in $STUB_IMAGES
-                image) [ "${2:-}" != exists ] || [[ " ${STUB_IMAGES:-} " == *" ${3:-} "* ]] ;;
+                # image exists: true for the images listed in $STUB_IMAGES; any other
+                # built image (tag not ending in a VNC port, as committed ones do: -6901)
+                # exists unless listed in $STUB_MISSING
+                image) [ "${2:-}" != exists ] || [[ " ${STUB_IMAGES:-} " == *" ${3:-} "* ]] \
+                           || { [[ " ${STUB_MISSING:-} " != *" ${3:-} "* ]] \
+                                && ! { [[ ${3##*-} =~ ^[0-9]+$ ]] && [ "${3##*-}" -ge 6000 ]; }; } ;;
             esac
         }
         export -f podman
@@ -578,7 +583,7 @@ else
 fi
 
 # 8. arm64 (aarch64) excludes archlinux
-out=$(env -i PATH="$PATH" HOME="$tmp/home" USER=tester bash -c "
+out=$(env -i PATH="$PATH" HOME="$tmp/home" USER=tester d_dotenv=/dev/null bash -c "
     uname() { [ \"\${1:-}\" = -m ] && echo aarch64 || command uname \"\$@\"; }
     export -f uname
     source '$repo/env.rc'
@@ -767,7 +772,7 @@ else
 fi
 
 # Error cases: missing image, missing explicit source, unreadable non-tar file
-out_noimg=$(run_env "container=; source '$repo/env.rc'; d_target=gnome-agy d_build_user_files '$tmp/uf/flat'" 2>&1 || true)
+out_noimg=$(run_env "STUB_MISSING=localhost/vnc-desktop-ubuntu:gnome-antigravity-2604 container=; source '$repo/env.rc'; d_target=gnome-agy d_build_user_files '$tmp/uf/flat'" 2>&1 || true)
 out_nosrc=$(run_env "STUB_IMAGES='$uf_ref' container=; source '$repo/env.rc'; d_target=gnome-agy d_build_user_files '$tmp/uf/nope'" 2>&1 || true)
 out_badtar=$(run_env "STUB_IMAGES='$uf_ref' container=; source '$repo/env.rc'; d_target=gnome-agy d_build_user_files '$tmp/uf/bad.txt'" 2>&1 || true)
 if grep -Fq 'not found (run d_pull or d_build first)' <<< "$out_noimg" \
@@ -821,7 +826,7 @@ fi
 
 out_ci_pull=$(run_env "STUB_INSPECT=ed STUB_IMAGES='$uf_ref' container=; source '$repo/env.rc'; d_target=gnome-agy d_pull" 2>&1)
 out_ci_off=$(run_env "STUB_INSPECT=ed STUB_IMAGES='$uf_ref' container=; source '$repo/env.rc'; d_cli_installers=0 d_target=gnome-agy d_pull" 2>&1)
-out_ci_noimg=$(run_env "container=; source '$repo/env.rc'; d_target=gnome-agy d_build_cli_installers" 2>&1 || true)
+out_ci_noimg=$(run_env "STUB_MISSING=localhost/vnc-desktop-ubuntu:gnome-antigravity-2604 container=; source '$repo/env.rc'; d_target=gnome-agy d_build_cli_installers" 2>&1 || true)
 if [ "$(grep -F '[podman build ' <<< "$out_ci_pull" | grep -cF "$ci_cf")" -eq 1 ] \
    && grep -Fq -- "BASE=$uf_ref" <<< "$out_ci_pull" \
    && ! grep -Fq "$ci_cf" <<< "$out_ci_off" \
@@ -1408,6 +1413,62 @@ if grep -Fq 'u26-desktops-6901' <<< "$out_de_u26" \
     pass "d_target=desktops builds on ubuntu/nvpt, passes VNC_DESKTOP once on d_desktop=<de>, rejects invalid names, and is idempotent on re-source"
 else
     fail "d_target=desktops" "u26=$out_de_u26 | nv=$out_de_nv | lxqt_cnt=$lxqt_env_cnt"
+fi
+
+# Pods (container/pod): d_pod=NAME d_run creates the pod with every published port (VNC,
+# noVNC, SSH via d_ssh=1, d_pod_ports on d_bind) and the run's /dev/shm size, then runs the
+# desktop in it with no -p of its own; an existing pod must publish the instance's ports
+# and hold no other desktop; d_pod unset leaves the podman run line unchanged.
+# shellcheck disable=SC2016  # expands in run_env's bash
+pod_stub='podman() {
+    case "$1 ${2:-}" in
+        "pod exists") [ -n "${STUB_POD:-}" ]; return ;;
+        "pod inspect") echo "${STUB_POD_PORTS:-}"; return 0 ;;
+        "container inspect") [[ " ${STUB_DESKTOPS:-} " == *" ${!#} "* ]] && echo D_NAME=x; return 0 ;;
+        "ps -a") printf "%s\n" ${STUB_MEMBERS:-}; return 0 ;;
+        "container exists") return 1 ;;
+        "image exists") [ "${3##*-}" = 2604 ]; return ;;   # built, not committed
+    esac
+    echo "[podman $*]"
+}'
+mkdir -p "$tmp/pod/u26-lxqt-6901/.config/tigervnc"; echo x > "$tmp/pod/u26-lxqt-6901/.config/tigervnc/passwd"
+pod_run() { run_env "container=; source '$repo/env.rc'; source '$repo/env.rc'; $pod_stub; d_dir='$tmp/pod'; d_select 1 >/dev/null; $1" 2>&1 || true; }
+p_new=$(pod_run "d_pod_ports=(3000:8080 10.0.0.1:9000:9000); d_ssh=1 d_bind=127.0.0.1 d_pod=wp d_run")
+p_plain=$(pod_run "d_ssh=1 d_run")
+p_ok=$(pod_run "export STUB_POD=1 STUB_POD_PORTS='6901 6081 7901 3000' STUB_MEMBERS='wp-infra open-webui'; d_ssh=1 d_pod=wp d_run")
+p_miss=$(pod_run "export STUB_POD=1 STUB_POD_PORTS='6901 6081'; d_ssh=1 d_pod=wp d_run")
+p_two=$(pod_run "export STUB_POD=1 STUB_POD_PORTS='6901 6081' STUB_MEMBERS='u26-gnome-6901' STUB_DESKTOPS='u26-gnome-6901'; d_pod=wp d_run")
+p_bad=$(pod_run "d_pod='a b' d_run")
+p_cr=$(pod_run "d_pod=wp d_pod_create")
+p_info=$(pod_run "d_pod=wp d_info")
+run_new=$(grep -F '[podman run ' <<< "$p_new" || true)
+if grep -Fq -- 'podman pod create --name wp --share net --userns=keep-id --shm-size=2g -p 127.0.0.1:7901:2222 -p 127.0.0.1:6901:5901 -p 127.0.0.1:6081:6080 -p 127.0.0.1:3000:8080 -p 10.0.0.1:9000:9000' <<< "$p_new" \
+   && grep -Fq -- '-e VNC_PODMAN_SOCK=1 --replace --name u26-lxqt-6901' <<< "$run_new" \
+   && grep -Fq -- '--pod wp vnc-desktop-ubuntu:lxqt-2604' <<< "$run_new" \
+   && ! grep -q -- ' -p ' <<< "$run_new" \
+   && grep -Fq -- '-p 7901:2222 --replace --name u26-lxqt-6901' <<< "$p_plain" \
+   && grep -Fq -- '-p 6901:5901 -p 6081:6080 vnc-desktop-ubuntu:lxqt-2604' <<< "$p_plain" \
+   && ! grep -q -- '--pod' <<< "$p_plain" \
+   && ! grep -Fq 'pod create' <<< "$p_ok" && grep -Fq -- '--pod wp ' <<< "$p_ok" \
+   && grep -Fq "doesn't publish port(s) 7901" <<< "$p_miss" && ! grep -Fq '[podman run' <<< "$p_miss" \
+   && grep -Fq 'already has desktop u26-gnome-6901' <<< "$p_two" && ! grep -Fq '[podman run' <<< "$p_two" \
+   && grep -Fq "invalid pod name 'a b'" <<< "$p_bad" && ! grep -Fq '[podman' <<< "$p_bad" \
+   && grep -Fq 'podman pod create --name wp' <<< "$p_cr" && ! grep -Fq '[podman run' <<< "$p_cr" \
+   && grep -Fq 'pod:      wp (not created)' <<< "$p_info"; then
+    pass "d_pod: d_run creates the pod with all ports (SSH, d_pod_ports, d_bind) and shm, joins it without -p; checks an existing pod's ports and desktops; d_pod_create; d_info"
+else
+    fail "d_pod" "new=$p_new | plain=$p_plain | ok=$p_ok | miss=$p_miss | two=$p_two | bad=$p_bad | cr=$p_cr | info=$p_info"
+fi
+
+# d_run and d_run_cmd without an image (neither built nor committed): say to d_build or
+# d_pull, before creating the home or running anything
+out=$(run_env "STUB_MISSING=vnc-desktop-ubuntu:desktops-2604 container=; source '$repo/env.rc'; d_dir='$tmp/noimg'
+    d_select 1 >/dev/null; d_target=desktops d_run || echo rc=\$?; d_target=desktops d_run_cmd true || echo rc=\$?" 2>&1)
+if [ "$(grep -c 'no image vnc-desktop-ubuntu:desktops-2604: build it with d_distro=ubuntu d_target=desktops d_build (or d_pull if it is published in ghcr.io/edswarthout)' <<< "$out")" = 2 ] \
+   && [ "$(grep -c '^rc=1$' <<< "$out")" = 2 ] && ! grep -Fq '[podman run' <<< "$out" && [ ! -e "$tmp/noimg/u26-desktops-6901" ]; then
+    pass "d_run/d_run_cmd without an image say to d_build (or d_pull), before creating the home"
+else
+    fail "d_run no image" "$out"
 fi
 
 echo "$fails failed"
