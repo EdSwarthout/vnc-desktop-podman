@@ -31,7 +31,7 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `container/desktops/` | Unified multi-desktop target (`d_target=desktops`, Ubuntu & NVIDIA NGC): co-installs GNOME Flashback + LXQt (X11) with `d_desktop=gnome\|lxqt` and live `vnc-switch-desktop` ([README](../container/desktops/README.md)) |
 | `container/opencode/`, `antigravity/`, `claude/`, `codex/`, `grok/` | [Agent desktops](#agent-desktops): a `Containerfile` with one stage per distro, built on a desktop, and a README |
 | `container/chrome/` | `devtools`: a `Containerfile` and `install_chrome_devtools`, Ubuntu's `gnome` + Chrome Canary and browser tools |
-| `container/cli-installers/` | CLI (`install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`) and `$HOME` GUI app (`install_{podman,antigravity,opencode,codex,cursor,claude}_desktop`, `install_browser_helium`) installers, plus the overlay stage (`Containerfile`, `env.rc`: `d_build_cli_installers`, `d_cli_installers`) that puts them in `/usr/local/bin` on every image you `d_build` or `d_pull` (see [CLI installers](#cli-installers)) |
+| `container/cli-installers/` | CLI (`install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`) and `$HOME` GUI app (`install_{podman,antigravity,opencode,codex,cursor,claude,tether}_desktop`, `install_browser_helium`, `install_open_terminal`) installers, plus the overlay stage (`Containerfile`, `env.rc`: `d_build_cli_installers`, `d_cli_installers`) that puts them in `/usr/local/bin` on every image you `d_build` or `d_pull` (see [CLI installers](#cli-installers)) |
 | `container/start.sh` | Container entrypoint (all images): first-boot setup, starts the VNC session if the stage has one |
 | `container/sshd/` | User SSH server (Dropbear on port 2222, keys only, in every `base` stage): `sshd-start.sh`, `sshd-setup`, `session-env.sh`, and `env.rc` (`d_ssh`, `d_ssh_enroll`) |
 | `container/nvidia/` | NVIDIA NGC distros (`d_distro=nvpt`, `nvjax`, `nvcdl`): a `Containerfile` building each distro's `browser` base (stage `nvidia`: TigerVNC/noVNC, Chrome, Dropbear SSH, `uv`, nested podman and `vnc-pkg`; then `nvpt`, `nvjax`, `nvcdl`) and `env.rc` (tables, `d_gpu`, `d_nvidia_shm_size`); `lxqt`, `gnome` and `*-antigravity` layer on top; see [Distros](#distros) |
@@ -560,6 +560,7 @@ rebuilds and shared homes (`d_home_name`), add 0 MB to base images, and accept `
 | `install_cursor_desktop` | Cursor editor (`~/.local/opt/cursor`; pass `--xai-sdk` to also install `xai-sdk` into `~/.local/opt/xai-venv`) | `cursor` |
 | `install_claude_desktop` | Claude Desktop (`~/.local/opt/claude-desktop`, passwordless keyring bootstrap; hints `vnc-pkg install gnome-keyring` if absent) | `claude-desktop` |
 | `install_tether_desktop` | [Open WebUI Tether](https://github.com/open-webui/tether) (`~/.local/opt/tether`, official `.deb`, SHA-256 verified against the GitHub release digest): Open WebUI's desktop companion, which signs in to an Open WebUI server and gives it this desktop's Open Terminal and tools (see [`d_pod`](#run-an-instance)) | `tether` |
+| `install_open_terminal` | [Open Terminal](https://github.com/open-webui/open-terminal), Open WebUI's terminal server, bare metal in this desktop (`uv tool install`): commands, files and, in host desktop mode, screenshots, mouse and keyboard on this X11 desktop, for an Open WebUI server that adds it as a machine. Writes `~/.config/open-terminal/config.toml` (mode 600: a generated API key; `127.0.0.1:8001`) and the launcher `open-terminal-desktop` (`--start`, `--stop`, `--key`); `--autostart` starts it with the session. The desktop tools need tkinter (`vnc-pkg install python3-tk`) | `open-terminal-desktop` |
 | `install_browser_helium` | [Helium](https://helium.computer) browser (`~/.local/opt/helium`, official tarball, SHA-256 verified against the GitHub release digest, GPG when `gpg` exists). Widevine DRM is opt-in through Helium's own prompt the first time a site needs it | `helium` |
 
 ## Run an instance
@@ -709,6 +710,9 @@ d_pod_ls; d_pod_rm webui       # list; remove the pod and its containers (homes 
 - Inside the desktop, `install_tether_desktop` installs
   [Open WebUI Tether](https://github.com/open-webui/tether), which gives an Open WebUI
   server this desktop's terminal and tools (sign in to `http://localhost:8080`).
+  `install_open_terminal` does the same without an app: Open Terminal as a server on
+  `127.0.0.1:8001`, which Open WebUI in the pod adds as a machine
+  (`http://localhost:8001`, key from `open-terminal-desktop --key`).
   The separate `webuipod` project runs Open WebUI and Open Terminal in
   such a pod.
 

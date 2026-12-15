@@ -1,0 +1,166 @@
+#!/bin/bash
+# install_open_terminal: install Open Terminal (Open WebUI's terminal server:
+# https://github.com/open-webui/open-terminal) "bare metal" in this desktop, into ~/.local
+# without root, with uv. It runs commands, edits files and, in host desktop mode, sees and
+# drives this VNC desktop (screenshots, mouse, keyboard) for an Open WebUI server that
+# connects to it. Commands run as you, with your home: the container is the sandbox.
+# Writes ~/.config/open-terminal/config.toml (mode 600: a generated API key, never on a
+# command line; 127.0.0.1 only; host desktop mode) unless it exists, and the launcher
+# ~/.local/bin/open-terminal-desktop. In a pod with Open WebUI (d_pod, see
+# container/pod/env.rc), add the machine http://localhost:<port> with the key in Open WebUI
+# (Admin Settings > Integrations). Persists across image rebuilds and shared homes.
+# X11 desktops; the desktop tools also need tkinter (python3-tk, through vnc-pkg).
+# Env overrides: OPEN_TERMINAL_VERSION (PyPI version; default: latest),
+# OPEN_TERMINAL_PORT (default 8001: 8000 is webuipod's Open Terminal container),
+# OPEN_TERMINAL_CORS (allowed browser origins; default http://localhost:8080).
+# Options: --autostart, --uninstall, -h|--help.
+set -euo pipefail
+
+CFG_DIR="$HOME/.config/open-terminal"
+CFG="$CFG_DIR/config.toml"
+BIN_DIR="$HOME/.local/bin"
+LAUNCHER="$BIN_DIR/open-terminal-desktop"
+AUTOSTART="$HOME/.config/autostart/open-terminal.desktop"
+PORT=${OPEN_TERMINAL_PORT:-8001}
+CORS=${OPEN_TERMINAL_CORS:-http://localhost:8080}
+
+usage() {
+    cat <<'EOF'
+Usage: install_open_terminal [--autostart | --uninstall | -h | --help]
+
+Installs Open Terminal with `uv tool install` (~/.local/bin/open-terminal), writes
+~/.config/open-terminal/config.toml (mode 600, kept if it exists) and the launcher
+~/.local/bin/open-terminal-desktop, which runs it on this desktop:
+
+  open-terminal-desktop           in the foreground (Ctrl+C stops it)
+  open-terminal-desktop --start   in the background (log: ~/.local/state/open-terminal/server.log)
+  open-terminal-desktop --stop    stop the background one
+  open-terminal-desktop --key     print the API key (for Open WebUI)
+
+Then in Open WebUI: Admin Settings > Integrations > Machines, add
+http://localhost:8001 (in a pod with Open WebUI) with Bearer auth and the key.
+
+Options:
+  --autostart   Also start it with the desktop session (~/.config/autostart)
+  --uninstall   Remove Open Terminal, the launcher and the autostart entry
+                (keeps ~/.config/open-terminal, with the key)
+
+Environment overrides:
+  OPEN_TERMINAL_VERSION  PyPI version (default: latest)
+  OPEN_TERMINAL_PORT     Port on 127.0.0.1, for a new config (default: 8001)
+  OPEN_TERMINAL_CORS     Allowed browser origins, comma-separated, for a new config
+                         (default: http://localhost:8080)
+EOF
+}
+
+autostart=
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    --uninstall)
+        [ ! -x "$LAUNCHER" ] || "$LAUNCHER" --stop 2>/dev/null || true
+        if command -v uv >/dev/null; then uv tool uninstall open-terminal 2>/dev/null || true; fi
+        rm -f "$LAUNCHER" "$AUTOSTART"
+        echo "install_open_terminal: removed Open Terminal and its launchers (kept $CFG_DIR)"
+        exit 0 ;;
+    --autostart) autostart=1 ;;
+    '') ;;
+    *) echo "install_open_terminal: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+esac
+[[ $PORT =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] \
+    || { echo "install_open_terminal: bad OPEN_TERMINAL_PORT: $PORT" >&2; exit 2; }
+
+command -v uv >/dev/null \
+    || { echo "install_open_terminal: needs uv (in /opt/uv/bin on these images)" >&2; exit 1; }
+
+pkg=open-terminal
+[ -z "${OPEN_TERMINAL_VERSION:-}" ] || pkg="open-terminal==$OPEN_TERMINAL_VERSION"
+echo "install_open_terminal: uv tool install $pkg"
+uv tool install --upgrade "$pkg"
+ot=$BIN_DIR/open-terminal
+[ -x "$ot" ] || { echo "install_open_terminal: $ot missing after install" >&2; exit 1; }
+
+# Config: the key in a mode-600 file, so it is never in ps or the environment
+if [ -f "$CFG" ]; then
+    echo "install_open_terminal: keeping $CFG"
+else
+    mkdir -p "$CFG_DIR"
+    ( umask 077
+      key=$(openssl rand -hex 24 2>/dev/null || od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+      cat > "$CFG" <<EOF
+# Open Terminal (install_open_terminal). Only this desktop (and its pod) reaches 127.0.0.1.
+host = "127.0.0.1"
+port = $PORT
+api_key = "$key"
+# Share this VNC desktop (not a separate virtual one) with the desktop tools
+desktop_mode = "host"
+# Browsers on other origins may not call it directly (Open WebUI's admin connections
+# go through its server and don't need this)
+cors_allowed_origins = "$CORS"
+EOF
+    )
+    echo "install_open_terminal: wrote $CFG (port $PORT, a new API key)"
+fi
+
+mkdir -p "$BIN_DIR"
+cat > "$LAUNCHER" <<'EOF'
+#!/bin/bash
+# open-terminal-desktop: run Open Terminal (install_open_terminal) on this desktop.
+set -euo pipefail
+cfg=$HOME/.config/open-terminal/config.toml
+state=$HOME/.local/state/open-terminal
+pidf=$state/server.pid
+_running() { [ -f "$pidf" ] && kill -0 "$(cat "$pidf")" 2>/dev/null; }
+# The session's display; an X authority file for the desktop tools (images before
+# vncserver-wrapper wrote one: the X server takes clients without a cookie there).
+export DISPLAY=${DISPLAY:-:1}
+if [ -z "${XAUTHORITY:-}" ] || [ ! -r "$XAUTHORITY" ]; then
+    XAUTHORITY=/tmp/.Xauthority-open-terminal
+    [ -s "$XAUTHORITY" ] || ( umask 077; xauth -q -f "$XAUTHORITY" add "$DISPLAY" . \
+        "$(mcookie 2>/dev/null || od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" 2>/dev/null ) || true
+    export XAUTHORITY
+fi
+case "${1:-}" in
+    --start)
+        if _running; then echo "open-terminal-desktop: running (pid $(cat "$pidf"))"; exit 0; fi
+        mkdir -p "$state"
+        cd "$HOME"
+        nohup "$HOME/.local/bin/open-terminal" run >> "$state/server.log" 2>&1 &
+        echo $! > "$pidf"
+        echo "open-terminal-desktop: started (pid $!, log $state/server.log)" ;;
+    --stop)
+        if _running; then kill "$(cat "$pidf")"; echo "open-terminal-desktop: stopped"; fi
+        rm -f "$pidf" ;;
+    --key) sed -n 's/^api_key *= *"\(.*\)"/\1/p' "$cfg" ;;
+    '') cd "$HOME"; exec "$HOME/.local/bin/open-terminal" run ;;
+    *) echo "usage: open-terminal-desktop [--start | --stop | --key]" >&2; exit 2 ;;
+esac
+EOF
+chmod 755 "$LAUNCHER"
+
+if [ -n "$autostart" ]; then
+    mkdir -p "$(dirname "$AUTOSTART")"
+    cat > "$AUTOSTART" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Open Terminal
+Comment=Open WebUI's terminal server for this desktop
+Exec=$LAUNCHER --start
+X-GNOME-Autostart-enabled=true
+NoDisplay=true
+EOF
+    echo "install_open_terminal: starts with the desktop session ($AUTOSTART)"
+fi
+
+py=$HOME/.local/share/uv/tools/open-terminal/bin/python
+if [ -x "$py" ] && ! "$py" -c 'import tkinter' 2>/dev/null; then
+    echo "install_open_terminal: warning: no tkinter: the desktop tools (screenshots, mouse," >&2
+    echo "  keyboard) fail without it. Install it with: vnc-pkg install python3-tk" >&2
+    echo "  (Fedora: python3-tkinter; Arch: tk)" >&2
+fi
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    echo "install_open_terminal: note: on a Wayland desktop the desktop tools need" \
+         "xdg-desktop-portal; commands, files and the browser work as usual" >&2
+fi
+port=$(sed -n 's/^port *= *\([0-9]*\)/\1/p' "$CFG")
+echo "install_open_terminal: run 'open-terminal-desktop --start'; then in Open WebUI add"
+echo "  http://localhost:${port:-8000} with the key from 'open-terminal-desktop --key'"
