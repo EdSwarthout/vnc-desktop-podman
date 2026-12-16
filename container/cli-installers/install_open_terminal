@@ -13,7 +13,7 @@
 # Env overrides: OPEN_TERMINAL_VERSION (PyPI version; default: latest),
 # OPEN_TERMINAL_PORT (default 8001: 8000 is webuipod's Open Terminal container),
 # OPEN_TERMINAL_CORS (allowed browser origins; default http://localhost:8080).
-# Options: --autostart, --uninstall, -h|--help.
+# Options: --no-desktop (API only: shell, files, git), --autostart, --uninstall, -h|--help.
 set -euo pipefail
 
 CFG_DIR="$HOME/.config/open-terminal"
@@ -26,7 +26,8 @@ CORS=${OPEN_TERMINAL_CORS:-http://localhost:8080}
 
 usage() {
     cat <<'EOF'
-Usage: install_open_terminal [--autostart | --uninstall | -h | --help]
+Usage: install_open_terminal [--no-desktop] [--autostart]
+       install_open_terminal --uninstall | -h | --help
 
 Installs Open Terminal with `uv tool install` (~/.local/bin/open-terminal), writes
 ~/.config/open-terminal/config.toml (mode 600, kept if it exists) and the launcher
@@ -41,6 +42,10 @@ Then in Open WebUI: Admin Settings > Integrations > Machines, add
 http://localhost:8001 (in a pod with Open WebUI) with Bearer auth and the key.
 
 Options:
+  --no-desktop  Only the API (shell, files, git): no desktop tools or Chrome tab. Also
+                changes an existing config, keeping its key and other settings; restart
+                the server after that. To undo, set enable_desktop and enable_browser to
+                true there, with desktop_mode = "host"
   --autostart   Also start it with the desktop session (~/.config/autostart)
   --uninstall   Remove Open Terminal, the launcher and the autostart entry
                 (keeps ~/.config/open-terminal, with the key)
@@ -53,19 +58,26 @@ Environment overrides:
 EOF
 }
 
-autostart=
-case "${1:-}" in
-    -h|--help) usage; exit 0 ;;
-    --uninstall)
-        [ ! -x "$LAUNCHER" ] || "$LAUNCHER" --stop 2>/dev/null || true
-        if command -v uv >/dev/null; then uv tool uninstall open-terminal 2>/dev/null || true; fi
-        rm -f "$LAUNCHER" "$AUTOSTART"
-        echo "install_open_terminal: removed Open Terminal and its launchers (kept $CFG_DIR)"
-        exit 0 ;;
-    --autostart) autostart=1 ;;
-    '') ;;
-    *) echo "install_open_terminal: unknown argument: $1" >&2; usage >&2; exit 2 ;;
-esac
+autostart='' no_desktop='' uninstall=''
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h|--help) usage; exit 0 ;;
+        --uninstall) uninstall=1 ;;
+        --autostart) autostart=1 ;;
+        --no-desktop) no_desktop=1 ;;
+        *) echo "install_open_terminal: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+done
+if [ -n "$uninstall" ]; then
+    [ -z "$autostart$no_desktop" ] \
+        || { echo "install_open_terminal: --uninstall takes no other option" >&2; exit 2; }
+    [ ! -x "$LAUNCHER" ] || "$LAUNCHER" --stop 2>/dev/null || true
+    if command -v uv >/dev/null; then uv tool uninstall open-terminal 2>/dev/null || true; fi
+    rm -f "$LAUNCHER" "$AUTOSTART"
+    echo "install_open_terminal: removed Open Terminal and its launchers (kept $CFG_DIR)"
+    exit 0
+fi
 [[ $PORT =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] \
     || { echo "install_open_terminal: bad OPEN_TERMINAL_PORT: $PORT" >&2; exit 2; }
 
@@ -79,8 +91,27 @@ uv tool install --upgrade "$pkg"
 ot=$BIN_DIR/open-terminal
 [ -x "$ot" ] || { echo "install_open_terminal: $ot missing after install" >&2; exit 1; }
 
+if [ -n "$no_desktop" ]; then
+    desktop_cfg='# API only (--no-desktop): no desktop tools, no Chrome tab
+enable_desktop = false
+enable_browser = false'
+else
+    desktop_cfg='# Share this VNC desktop (not a separate virtual one) with the desktop tools
+desktop_mode = "host"'
+fi
+
 # Config: the key in a mode-600 file, so it is never in ps or the environment
-if [ -f "$CFG" ]; then
+if [ -f "$CFG" ] && [ -n "$no_desktop" ]; then
+    # First in the file: top-level TOML keys must come before any [table]
+    tmp=$(mktemp "$CFG_DIR/.config.XXXXXX")   # mode 600
+    { printf '%s\n' "$desktop_cfg"
+      sed -E -e '/^[[:space:]]*(desktop_mode|enable_desktop|enable_browser)[[:space:]]*=/d' \
+          -e '/^# Share this VNC desktop \(not a separate/d' \
+          -e '/^# API only \(--no-desktop\)/d' "$CFG"
+    } > "$tmp"
+    mv "$tmp" "$CFG"
+    echo "install_open_terminal: desktop tools and Chrome tab off in $CFG (key kept)"
+elif [ -f "$CFG" ]; then
     echo "install_open_terminal: keeping $CFG"
 else
     mkdir -p "$CFG_DIR"
@@ -91,8 +122,7 @@ else
 host = "127.0.0.1"
 port = $PORT
 api_key = "$key"
-# Share this VNC desktop (not a separate virtual one) with the desktop tools
-desktop_mode = "host"
+$desktop_cfg
 # Browsers on other origins may not call it directly (Open WebUI's admin connections
 # go through its server and don't need this)
 cors_allowed_origins = "$CORS"
@@ -152,12 +182,12 @@ EOF
 fi
 
 py=$HOME/.local/share/uv/tools/open-terminal/bin/python
-if [ -x "$py" ] && ! "$py" -c 'import tkinter' 2>/dev/null; then
+if [ -z "$no_desktop" ] && [ -x "$py" ] && ! "$py" -c 'import tkinter' 2>/dev/null; then
     echo "install_open_terminal: warning: no tkinter: the desktop tools (screenshots, mouse," >&2
     echo "  keyboard) fail without it. Install it with: vnc-pkg install python3-tk" >&2
     echo "  (Fedora: python3-tkinter; Arch: tk)" >&2
 fi
-if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+if [ -z "$no_desktop" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
     echo "install_open_terminal: note: on a Wayland desktop the desktop tools need" \
          "xdg-desktop-portal; commands, files and the browser work as usual" >&2
 fi
