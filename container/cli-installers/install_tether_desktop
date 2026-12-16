@@ -79,14 +79,39 @@ elif [ -z "${TETHER_DEB:-}" ]; then
     echo "install_tether_desktop: warning: no SHA-256 digest published; not verified" >&2
 fi
 
+extract_deb() {
+    local deb=$1 dest=$2
+    if command -v dpkg-deb >/dev/null; then
+        dpkg-deb -x "$deb" "$dest"
+    elif command -v bsdtar >/dev/null; then
+        bsdtar -xOf "$deb" 'data.tar.*' | tar -x -C "$dest"
+    else
+        python3 - "$deb" <<'PY' | tar -x -C "$dest"
+import sys
+with open(sys.argv[1], 'rb') as f:
+    assert f.read(8) == b'!<arch>\n', 'not an ar archive'
+    while True:
+        hdr = f.read(60)
+        if not hdr:
+            raise SystemExit('data.tar.* not found in .deb')
+        name = hdr[:16].decode('ascii', 'replace').strip().rstrip('/')
+        size = int(hdr[48:58].decode('ascii').strip())
+        if name.startswith('data.tar'):
+            rem = size
+            while rem > 0:
+                chunk = f.read(min(65536, rem))
+                if not chunk:
+                    break
+                sys.stdout.buffer.write(chunk)
+                rem -= len(chunk)
+            break
+        f.seek(size + (size & 1), 1)
+PY
+    fi
+}
+
 mkdir -p "$tmp/root"
-if command -v dpkg-deb >/dev/null; then
-    dpkg-deb -x "$tmp/tether.deb" "$tmp/root"
-elif command -v bsdtar >/dev/null; then
-    bsdtar -xOf "$tmp/tether.deb" 'data.tar.*' | tar -x -C "$tmp/root"
-else
-    (cd "$tmp" && ar x tether.deb && tar -xf data.tar.* -C "$tmp/root")
-fi
+extract_deb "$tmp/tether.deb" "$tmp/root"
 rm -f "$tmp/tether.deb"
 
 app_src=""
@@ -108,10 +133,21 @@ if [ -n "$missing" ]; then
     echo "install_tether_desktop: install missing packages with: vnc-pkg install <pkg>" >&2
 fi
 
-# Electron in a container: no setuid sandbox, no keyring prompt, CPU rendering
+# Electron in a container: no setuid sandbox, no keyring prompt, SwiftShader when no Wayland render node
 cat > "$WRAPPER" <<'EOF'
 #!/bin/sh
-exec "$HOME/.local/opt/tether/tether" --no-sandbox --password-store=basic --use-angle=swiftshader "$@"
+angle=--use-angle=swiftshader
+for a in "$@"; do
+    case $a in --use-angle=*|--use-gl=*|--disable-gpu) angle= ;; esac
+done
+if [ -n "$angle" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    for n in /dev/dri/renderD*; do
+        [ -r "$n" ] && [ -w "$n" ] || continue
+        [ "$(cat "/sys/class/drm/${n##*/}/device/vendor" 2>/dev/null)" != 0x10de ] || continue
+        angle=; break
+    done
+fi
+exec "$HOME/.local/opt/tether/tether" --no-sandbox --password-store=basic ${angle:+"$angle"} "$@"
 EOF
 chmod 755 "$WRAPPER"
 

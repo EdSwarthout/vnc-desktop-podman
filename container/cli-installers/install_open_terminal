@@ -138,30 +138,44 @@ cat > "$LAUNCHER" <<'EOF'
 set -euo pipefail
 cfg=$HOME/.config/open-terminal/config.toml
 state=$HOME/.local/state/open-terminal
-pidf=$state/server.pid
-_running() { [ -f "$pidf" ] && kill -0 "$(cat "$pidf")" 2>/dev/null; }
-# The session's display; an X authority file for the desktop tools (images before
-# vncserver-wrapper wrote one: the X server takes clients without a cookie there).
-export DISPLAY=${DISPLAY:-:1}
-if [ -z "${XAUTHORITY:-}" ] || [ ! -r "$XAUTHORITY" ]; then
-    XAUTHORITY=/tmp/.Xauthority-open-terminal
-    [ -s "$XAUTHORITY" ] || ( umask 077; xauth -q -f "$XAUTHORITY" add "$DISPLAY" . \
-        "$(mcookie 2>/dev/null || od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" 2>/dev/null ) || true
-    export XAUTHORITY
-fi
+pidf=/tmp/open-terminal-desktop.pid
+_running() {
+    local p cmdline
+    [ -f "$pidf" ] || return 1
+    p=$(cat "$pidf" 2>/dev/null) || return 1
+    [[ $p =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null || return 1
+    cmdline=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null || true)
+    [[ $cmdline == *open-terminal* ]]
+}
+# The session's display; prefer /tmp/.Xauthority written by vncserver-wrapper, falling back
+# to a generated X authority file for older images without one.
+_setup_x11() {
+    export DISPLAY=${DISPLAY:-:1}
+    if [ -z "${XAUTHORITY:-}" ] || [ ! -r "$XAUTHORITY" ]; then
+        if [ -r /tmp/.Xauthority ]; then
+            XAUTHORITY=/tmp/.Xauthority
+        else
+            XAUTHORITY=/tmp/.Xauthority-open-terminal
+            [ -s "$XAUTHORITY" ] || ( umask 077; xauth -q -f "$XAUTHORITY" add "$DISPLAY" . \
+                "$(mcookie 2>/dev/null || od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" 2>/dev/null ) || true
+        fi
+        export XAUTHORITY
+    fi
+}
 case "${1:-}" in
     --start)
         if _running; then echo "open-terminal-desktop: running (pid $(cat "$pidf"))"; exit 0; fi
+        _setup_x11
         mkdir -p "$state"
         cd "$HOME"
-        nohup "$HOME/.local/bin/open-terminal" run >> "$state/server.log" 2>&1 &
+        nohup "$HOME/.local/bin/open-terminal" run </dev/null >> "$state/server.log" 2>&1 &
         echo $! > "$pidf"
         echo "open-terminal-desktop: started (pid $!, log $state/server.log)" ;;
     --stop)
         if _running; then kill "$(cat "$pidf")"; echo "open-terminal-desktop: stopped"; fi
         rm -f "$pidf" ;;
-    --key) sed -n 's/^api_key *= *"\(.*\)"/\1/p' "$cfg" ;;
-    '') cd "$HOME"; exec "$HOME/.local/bin/open-terminal" run ;;
+    --key) sed -n 's/^api_key *= *"\([^"]*\)".*/\1/{p;q;}' "$cfg" ;;
+    '') _setup_x11; cd "$HOME"; exec "$HOME/.local/bin/open-terminal" run ;;
     *) echo "usage: open-terminal-desktop [--start | --stop | --key]" >&2; exit 2 ;;
 esac
 EOF
@@ -191,6 +205,6 @@ if [ -z "$no_desktop" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
     echo "install_open_terminal: note: on a Wayland desktop the desktop tools need" \
          "xdg-desktop-portal; commands, files and the browser work as usual" >&2
 fi
-port=$(sed -n 's/^port *= *\([0-9]*\)/\1/p' "$CFG")
+port=$(sed -n 's/^port *= *\([0-9][0-9]*\).*/\1/{p;q;}' "$CFG")
 echo "install_open_terminal: run 'open-terminal-desktop --start'; then in Open WebUI add"
 echo "  http://localhost:${port:-8000} with the key from 'open-terminal-desktop --key'"

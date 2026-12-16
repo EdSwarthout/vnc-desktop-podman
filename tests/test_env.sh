@@ -1424,6 +1424,7 @@ pod_stub='podman() {
     case "$1 ${2:-}" in
         "pod exists") [ -n "${STUB_POD:-}" ]; return ;;
         "pod inspect") echo "${STUB_POD_PORTS:-}"; return 0 ;;
+        "pod rm") STUB_POD=; return 0 ;;
         "container inspect") [[ " ${STUB_DESKTOPS:-} " == *" ${!#} "* ]] && echo D_NAME=x; return 0 ;;
         "ps -a") printf "%s\n" ${STUB_MEMBERS:-}; return 0 ;;
         "container exists") return 1 ;;
@@ -1433,16 +1434,37 @@ pod_stub='podman() {
 }'
 mkdir -p "$tmp/pod/u26-lxqt-6901/.config/tigervnc"; echo x > "$tmp/pod/u26-lxqt-6901/.config/tigervnc/passwd"
 pod_run() { run_env "container=; source '$repo/env.rc'; source '$repo/env.rc'; $pod_stub; d_dir='$tmp/pod'; d_select 1 >/dev/null; $1" 2>&1 || true; }
-p_new=$(pod_run "d_pod_ports=(3000:8080 10.0.0.1:9000:9000); d_ssh=1 d_bind=127.0.0.1 d_pod=wp d_run")
+p_new=$(pod_run "d_pod_ports=(8080 3000:8080 10.0.0.1:9000:9000); d_ssh=1 d_bind=127.0.0.1 d_pod=wp d_run")
 p_plain=$(pod_run "d_ssh=1 d_run")
 p_ok=$(pod_run "export STUB_POD=1 STUB_POD_PORTS='6901 6081 7901 3000' STUB_MEMBERS='wp-infra open-webui'; d_ssh=1 d_pod=wp d_run")
 p_miss=$(pod_run "export STUB_POD=1 STUB_POD_PORTS='6901 6081'; d_ssh=1 d_pod=wp d_run")
 p_two=$(pod_run "export STUB_POD=1 STUB_POD_PORTS='6901 6081' STUB_MEMBERS='u26-gnome-6901' STUB_DESKTOPS='u26-gnome-6901'; d_pod=wp d_run")
 p_bad=$(pod_run "d_pod='a b' d_run")
 p_cr=$(pod_run "d_pod=wp d_pod_create")
+p_cr_fresh=$(pod_run "d_dir='$tmp/pod_fresh'; d_select 1 >/dev/null; d_pod=wp d_pod_create && echo rc=0 || echo rc=\$?")
+p_cr_miss=$(pod_run "export STUB_POD=1 STUB_POD_PORTS='6901 6081'; d_ssh=1 d_pod=wp d_pod_create && echo rc=0 || echo rc=\$?")
+p_cr_ok=$(pod_run "export STUB_POD=1 STUB_POD_PORTS='6901 6081 7901'; d_ssh=1 d_pod=wp d_pod_create && echo rc=0 || echo rc=\$?")
+p_rm_pipe=$(pod_run "export STUB_POD=1 STUB_MEMBERS='wp-infra'; printf 'y\n' | d_pod_rm wp && echo rc=0 || echo rc=\$?")
+# shellcheck disable=SC2016  # $repo expands in the outer test_env.sh; pty captures read -p
+p_rm_empty=$(pod_run "export -f podman; export STUB_POD=1 STUB_MEMBERS='wp-infra'; python3 -c \"import os, pty
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp('bash', ['bash', '-c', 'set -euo pipefail; source $repo/env.rc; d_pod_rm wp'])
+os.write(fd, b'y\\\\n')
+out = b''
+while True:
+    try:
+        d = os.read(fd, 4096)
+        if not d: break
+        out += d
+    except OSError:
+        break
+_, st = os.waitpid(pid, 0)
+os.write(1, out)
+print('rc=' + str(os.waitstatus_to_exitcode(st)))\"")
 p_info=$(pod_run "d_pod=wp d_info")
 run_new=$(grep -F '[podman run ' <<< "$p_new" || true)
-if grep -Fq -- 'podman pod create --name wp --share net --userns=keep-id --shm-size=2g -p 127.0.0.1:7901:2222 -p 127.0.0.1:6901:5901 -p 127.0.0.1:6081:6080 -p 127.0.0.1:3000:8080 -p 10.0.0.1:9000:9000' <<< "$p_new" \
+if grep -Fq -- 'podman pod create --name wp --share net --userns=keep-id --shm-size=2g -p 127.0.0.1:7901:2222 -p 127.0.0.1:6901:5901 -p 127.0.0.1:6081:6080 -p 127.0.0.1::8080 -p 127.0.0.1:3000:8080 -p 10.0.0.1:9000:9000' <<< "$p_new" \
    && grep -Fq -- '-e VNC_PODMAN_SOCK=1 --replace --name u26-lxqt-6901' <<< "$run_new" \
    && grep -Fq -- '--pod wp vnc-desktop-ubuntu:lxqt-2604' <<< "$run_new" \
    && ! grep -q -- ' -p ' <<< "$run_new" \
@@ -1454,10 +1476,15 @@ if grep -Fq -- 'podman pod create --name wp --share net --userns=keep-id --shm-s
    && grep -Fq 'already has desktop u26-gnome-6901' <<< "$p_two" && ! grep -Fq '[podman run' <<< "$p_two" \
    && grep -Fq "invalid pod name 'a b'" <<< "$p_bad" && ! grep -Fq '[podman' <<< "$p_bad" \
    && grep -Fq 'podman pod create --name wp' <<< "$p_cr" && ! grep -Fq '[podman run' <<< "$p_cr" \
+   && grep -Fq 'podman pod create --name wp' <<< "$p_cr_fresh" && grep -Fq 'rc=0' <<< "$p_cr_fresh" && [ ! -e "$tmp/pod_fresh/u26-lxqt-6901" ] \
+   && grep -Fq "doesn't publish port(s) 7901" <<< "$p_cr_miss" && grep -Fq 'rc=1' <<< "$p_cr_miss" \
+   && grep -Fq 'pod wp already exists' <<< "$p_cr_ok" && grep -Fq 'rc=0' <<< "$p_cr_ok" \
+   && grep -Fq 'removed pod wp' <<< "$p_rm_pipe" && grep -Fq 'rc=0' <<< "$p_rm_pipe" \
+   && grep -Fq '(none; homes kept)' <<< "$p_rm_empty" && grep -Fq 'removed pod wp' <<< "$p_rm_empty" && grep -Fq 'rc=0' <<< "$p_rm_empty" \
    && grep -Fq 'pod:      wp (not created)' <<< "$p_info"; then
-    pass "d_pod: d_run creates the pod with all ports (SSH, d_pod_ports, d_bind) and shm, joins it without -p; checks an existing pod's ports and desktops; d_pod_create; d_info"
+    pass "d_pod: d_run creates the pod with all ports (SSH, d_pod_ports, d_bind) and shm, joins it without -p; checks an existing pod's ports and desktops; d_pod_create; d_pod_rm; d_info"
 else
-    fail "d_pod" "new=$p_new | plain=$p_plain | ok=$p_ok | miss=$p_miss | two=$p_two | bad=$p_bad | cr=$p_cr | info=$p_info"
+    fail "d_pod" "new=$p_new | plain=$p_plain | ok=$p_ok | miss=$p_miss | two=$p_two | bad=$p_bad | cr=$p_cr | cr_fresh=$p_cr_fresh | cr_miss=$p_cr_miss | cr_ok=$p_cr_ok | rm_pipe=$p_rm_pipe | rm_empty=$p_rm_empty | info=$p_info"
 fi
 
 # d_select N in .env (d_dotenv): selects N before the full d_select exists, quietly; a bad

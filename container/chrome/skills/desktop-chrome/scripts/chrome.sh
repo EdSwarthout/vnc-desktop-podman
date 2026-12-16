@@ -50,11 +50,13 @@ start() {
 case ${1:-} in
     ''|-h|--help) usage; exit 0 ;;
     start) shift; start "$@"; echo "$bin is on the desktop, DevTools port $url"; exit 0 ;;
-    stop|status) exec chrome-devtools "$@" ;;   # the daemon, not the browser
 esac
 
 command -v chrome-devtools >/dev/null \
     || { echo "chrome.sh: no chrome-devtools here (it's in the image of d_target=devtools)" >&2; exit 1; }
+case ${1:-} in
+    stop|status) exec chrome-devtools "$@" ;;   # the daemon, not the browser
+esac
 start
 # The chrome-devtools daemon must attach to this browser: by default it starts a headless
 # one of its own. The options it runs with are kept where d_devtools keeps them.
@@ -64,8 +66,10 @@ state=/tmp/d_devtools.opts
 if ! chrome-devtools status 2>&1 | grep -q "is running" \
     || [ "$(cat "$state" 2>/dev/null)" != "$want" ]; then
     chrome-devtools stop >/dev/null 2>&1 || true
-    chrome-devtools start "${opts[@]}" >/dev/null 2>&1 \
-        || { echo "chrome.sh: couldn't start the chrome-devtools daemon" >&2; exit 1; }
+    if ! err=$(chrome-devtools start "${opts[@]}" 2>&1); then
+        echo "chrome.sh: couldn't start the chrome-devtools daemon${err:+: $err}" >&2
+        exit 1
+    fi
     printf '%s\n' "$want" > "$state"
 fi
 exec chrome-devtools "$@"
