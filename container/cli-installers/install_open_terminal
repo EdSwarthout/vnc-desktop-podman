@@ -174,7 +174,7 @@ case "${1:-}" in
     --stop)
         if _running; then kill "$(cat "$pidf")"; echo "open-terminal-desktop: stopped"; fi
         rm -f "$pidf" ;;
-    --key) sed -n 's/^api_key *= *"\([^"]*\)".*/\1/{p;q;}' "$cfg" ;;
+    --key) sed -n '/^api_key *= *"\([^"]*\)".*/{s//\1/p;q;}' "$cfg" ;;
     '') _setup_x11; cd "$HOME"; exec "$HOME/.local/bin/open-terminal" run ;;
     *) echo "usage: open-terminal-desktop [--start | --stop | --key]" >&2; exit 2 ;;
 esac
@@ -205,6 +205,6 @@ if [ -z "$no_desktop" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
     echo "install_open_terminal: note: on a Wayland desktop the desktop tools need" \
          "xdg-desktop-portal; commands, files and the browser work as usual" >&2
 fi
-port=$(sed -n 's/^port *= *\([0-9][0-9]*\).*/\1/{p;q;}' "$CFG")
+port=$(sed -n '/^port *= *\([0-9][0-9]*\).*/{s//\1/p;q;}' "$CFG")
 echo "install_open_terminal: run 'open-terminal-desktop --start'; then in Open WebUI add"
 echo "  http://localhost:${port:-8000} with the key from 'open-terminal-desktop --key'"
