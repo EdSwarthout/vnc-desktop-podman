@@ -89,9 +89,11 @@ RUN PUPPETEER_SKIP_DOWNLOAD=1 npm install -g --no-fund --no-audit --no-update-no
 
 # install_chrome_devtools: for agents running in this instance (Claude Code, Codex,
 # Gemini CLI, Antigravity, OpenCode). Copies the skills that chrome-devtools-mcp ships to
-# ~/.claude/skills and ~/.agents/skills, seeds ~/.config/cd4a/config.json if absent, and
-# prints the MCP setup commands. Run as the user at runtime: the home is a volume.
+# ~/.claude/skills and ~/.agents/skills, with desktop-chrome (container/chrome/skills: this
+# desktop's Chrome from a shell, also for Open WebUI), seeds ~/.config/cd4a/config.json if
+# absent, and prints the MCP setup commands. Run as the user at runtime: the home is a volume.
 COPY --chmod=755 container/chrome/install_chrome_devtools /usr/local/bin/install_chrome_devtools
+COPY container/chrome/skills /usr/local/share/vnc-desktop-podman/skills
 RUN test -d /usr/local/lib/node_modules/chrome-devtools-mcp/skills
 
 # Seed /etc/skel/.config/cd4a/config.json for fresh homes: chrome-devtools-mcp and the

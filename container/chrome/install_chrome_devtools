@@ -5,7 +5,8 @@ usage() {
     cat <<'EOF'
 Usage: install_chrome_devtools [-f|--force] [-h|--help]
 
-Install Chrome DevTools for agents skills from chrome-devtools-mcp into
+Install Chrome DevTools for agents skills from chrome-devtools-mcp, and desktop-chrome
+(drive this desktop's Chrome from a shell, such as Open WebUI's Open Terminal), into
 ~/.claude/skills and ~/.agents/skills, seed ~/.config/cd4a/config.json if
 missing, and print agent MCP setup commands.
 
@@ -26,15 +27,15 @@ while [ $# -gt 0 ]; do
 done
 
 src=/usr/local/lib/node_modules/chrome-devtools-mcp/skills
-if [ ! -d "$src" ]; then
-    echo "install_chrome_devtools: skills directory not found: $src" >&2
-    exit 1
-fi
+own=/usr/local/share/vnc-desktop-podman/skills   # container/chrome/skills
+for d in "$src" "$own"; do
+    [ -d "$d" ] || { echo "install_chrome_devtools: skills directory not found: $d" >&2; exit 1; }
+done
 
 install_skills() {
     local dest=$1 s n
     mkdir -p "$dest"
-    for s in "$src"/*/; do
+    for s in "$src"/*/ "$own"/*/; do
         [ -d "$s" ] || continue
         n=$(basename "$s")
         if [ -e "$dest/$n" ]; then

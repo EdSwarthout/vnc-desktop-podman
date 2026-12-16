@@ -4,6 +4,7 @@
 *
 !container/archlinux/neatvnc-rebuild
 !container/chrome/install_chrome_devtools
+!container/chrome/skills
 !container/cli-installers
 !container/desktops/vnc-session
 !container/desktops/vnc-switch-desktop

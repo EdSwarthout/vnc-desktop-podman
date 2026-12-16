@@ -90,11 +90,37 @@ installers, `gnome-screenshot`, `xprop`/`xwininfo`) plus, in its stage `ubuntu`,
   `inspect-in-devtools`, `memory-leak-debugging`, `troubleshooting`) to
   `~/.claude/skills` and `~/.agents/skills` (pass `--force` after rebuilding to update
   previously installed skills to match the image's `chrome-devtools-mcp` version),
+  adds this repo's `desktop-chrome` skill (see [From Open WebUI](#from-open-webui)),
   seeds `~/.config/cd4a/config.json` if absent, and prints the setup commands for
   Claude Code, Codex, and Gemini CLI. Usage statistics and update checks of
   `chrome-devtools-mcp` are off in the image's environment.
 - **`socat`** (relays) and **`ffmpeg`** (video from screenshots or the display, and
   used by `chrome-devtools-mcp --experimentalScreencast`).
+
+### From Open WebUI
+
+A model in Open WebUI can drive this desktop's Chrome when the instance is one of its
+machines: Open Terminal lists the skills in the instance's `~/.agents/skills`, and the model
+runs them with its shell tool. No MCP server is needed, and it also works with
+`install_open_terminal --no-desktop`.
+
+1. In the instance, once:
+   ```bash
+   install_open_terminal          # unless it already runs there; or Tether
+   install_chrome_devtools        # skills, including desktop-chrome
+   ```
+2. In Open WebUI, add the machine with its key (`open-terminal-desktop --key`), see
+   "Running in a pod" in [docs/README.md](../docs/README.md).
+3. Start a chat, select the machine, and use a model with tool calling and skills on. Ask,
+   for example: *"Use the desktop-chrome skill to open example.com, tell me what's on it and
+   show me a screenshot."* Reading a screenshot needs a vision model; the text snapshots
+   don't.
+
+The skill ([`container/chrome/skills/desktop-chrome`](../container/chrome/skills/desktop-chrome/SKILL.md))
+has a script, `chrome.sh`, that starts Chrome on the desktop with `d_chrome`'s profile and port
+and runs `chrome-devtools` commands on it, so you can watch over VNC. Sites you sign in to in
+that Chrome are open to everyone who can use the machine in Open WebUI. Keep its
+`description:` on one line: Open Terminal's parser doesn't read `>-` blocks.
 
 ### Agent setups inside the instance
 

@@ -90,7 +90,11 @@ d_chrome_mcp                       # prints `claude mcp add ...` over podman exe
   - Installs the 8 bundled `chrome-devtools-mcp` skills (`a11y-debugging`, `chrome-devtools`,
     `chrome-devtools-cli`, `cookie-debugging`, `debug-optimize-lcp`, `inspect-in-devtools`,
     `memory-leak-debugging`, `troubleshooting`) into `~/.claude/skills` and
-    `~/.agents/skills`. Use `--force` after rebuilding to refresh skills to match the image.
+    `~/.agents/skills`, plus this repo's `desktop-chrome`
+    (`container/chrome/skills/`, with `chrome.sh`: the inside counterpart of `d_chrome` and
+    `d_devtools`), which models in Open WebUI use through Open Terminal (see "From Open
+    WebUI" in `chrome/README.md`). Its `description:` must stay on one line: Open Terminal
+    doesn't parse `>-`. Use `--force` after rebuilding to refresh skills to match the image.
   - Seeds `~/.config/cd4a/config.json` if missing (never overwrites an existing file).
   - Prints copy-paste setup commands for Claude Code (local MCP, `--autoConnect`, and
     `/plugin`), Codex, and Gemini CLI.
@@ -106,8 +110,9 @@ d_chrome_mcp                       # prints `claude mcp add ...` over podman exe
 ## 4. Modifying and testing `devtools` / `chrome/env.rc`
 
 Relevant files:
-- `container/chrome/Containerfile` and `container/chrome/install_chrome_devtools`
-- `.containerignore` (`!container/chrome/install_chrome_devtools`)
+- `container/chrome/Containerfile`, `container/chrome/install_chrome_devtools` and
+  `container/chrome/skills/`
+- `.containerignore` (`!container/chrome/install_chrome_devtools`, `!container/chrome/skills`)
 - `env.rc` (`d_dirs[devtools]=chrome`, `d_descs[devtools]`, `_d_distro`, `d_vnc_ports0`/`d_novnc_ports0`)
 - `chrome/env.rc`, `chrome/README.md`, `chrome/playwright.md`, `chrome/search_screenshot.py`, `chrome/gpu_report.py`
 - `tests/test_env.sh`, `tests/shellcheck.sh`, `.agents/skills/nested-testing/SKILL.md`

@@ -28,6 +28,7 @@ bash_scripts=(
     container/vnc-wayland
     container/archlinux/neatvnc-rebuild
     container/chrome/install_chrome_devtools
+    container/chrome/skills/desktop-chrome/scripts/chrome.sh
     container/gnomewl/vnc-session
     container/hyprland/vnc-session
     tests/tests.sh
