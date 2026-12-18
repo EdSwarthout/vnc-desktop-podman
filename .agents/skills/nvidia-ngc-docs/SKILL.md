@@ -44,7 +44,7 @@ Always use `env.rc`'s `d_*` helpers and match the repo's persistence and securit
   ```bash
   d_distro=nvpt d_target=gnome-antigravity d_pull
   ```
-  - Note: GHCR images use container user `ed` (`1001:1001`). On hosts with a different UID/GID (such as `1000:1000` on default Ubuntu or DGX Spark), document either setting `d_user=ed` and preserving the default flags in `d_run_opts=("-d" "--cap-add=NET_RAW" "--userns=keep-id:uid=1001,gid=1001")` in `.env`, or building locally with `d_build` (see `docs/README.md`).
+  - Note: GHCR images use container user `ed` (`1001:1001`). On hosts with a different UID/GID (such as `1000:1000` on default Ubuntu or DGX Spark), document either setting `d_user=ed` and `d_podrun_opts=("--userns=keep-id:uid=1001,gid=1001")` in `.env`, or building locally with `d_build` (see `docs/README.md`).
 - **Building locally**:
   ```bash
   mkdir -p "$d_dir/apt-cache-ubuntu/archives"   # NGC distros share the ubuntu apt cache

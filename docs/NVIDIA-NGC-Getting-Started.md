@@ -104,10 +104,10 @@ chmod 600 .env
 > user `ed` (`1001:1001`). Run `id -u` on your host:
 > - If your UID/GID is **not** `1001:1001` (for example `1000:1000` on standard Ubuntu or
 >   DGX Spark), add these two lines to `.env` so your host user maps cleanly to `1001:1001`
->   (keeping the default `-d` and `--cap-add=NET_RAW` flags):
+>   (works both standalone and with `d_pod`):
 >   ```bash
 >   d_user=ed
->   d_run_opts=("-d" "--cap-add=NET_RAW" "--userns=keep-id:uid=1001,gid=1001")
+>   d_podrun_opts=("--userns=keep-id:uid=1001,gid=1001")
 >   ```
 > - Alternatively, [build locally](#4-or-build-locally-custom-uidgid-or-plain-desktops)
 >   with `d_build`, which bakes your own host username and UID/GID into the image.

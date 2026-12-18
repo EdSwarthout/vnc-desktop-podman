@@ -62,11 +62,11 @@ root" design decision. Points to decide or document:
 
 ## pasta: iperf3 can't reach the parent's port 5201
 
-With `d_run_opts=("-d" "--network=pasta:-T,5201,--map-gw" "--cap-add=NET_RAW")` (`-T`
+With `d_podrun_opts=("--network=pasta:-T,5201,--map-gw")` (`-T`
 before `--map-gw` for podman 4.9, which otherwise drops the option after `--map-gw` and
 adds its own `-T none`), `podman run` starts, but iperf3 in the instance still can't
-reach a server on the parent's port 5201. The default `d_run_opts` no longer includes
-the pasta options; the line above is in `env.rc`'s comment for `.env`. Not investigated:
+reach a server on the parent's port 5201. The default `d_podrun_opts` is empty;
+the line above is in `env.rc`'s comment for `.env`. Not investigated:
 
 - Is the server on the parent listening on 127.0.0.1 or only on another address?
   (`-T 5201` forwards the instance's 127.0.0.1:5201 to the parent's 127.0.0.1:5201.)

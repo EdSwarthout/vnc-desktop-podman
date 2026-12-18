@@ -315,7 +315,7 @@ out2=$(rdp_run "d_ssh=1 d_target=lxqt-oc")$(rdp_run "d_ssh=1 d_distro=debian d_t
 out3=$(run_env "container=; source '$repo/env.rc'; source '$repo/env.rc'; d_dir='$tmp/rdp'; d_select 4 >/dev/null; d_ssh=1 d_target=xfce d_run" 2>/dev/null | grep -F '[podman run ' || true)
 out4=$(rdp_run "d_target=xfce")$(run_env "container=; source '$repo/env.rc'; d_ssh_distros=(ubuntu); d_dir='$tmp/rdp'; d_select 4 >/dev/null; d_ssh=1 d_distro=fedora d_target=lxqt d_run" 2>/dev/null | grep -F '[podman run ' || true)
 if grep -Fq -- '-p 127.0.0.1:7904:2222' <<< "$out1" && grep -Fq -- '-p 8154:2222' <<< "$out2" \
-   && grep -Fq -- '-p 7954:2222' <<< "$out2" && grep -Fq -- '-p 7904:2222 --replace --name u26-base-6904' <<< "$out2" \
+   && grep -Fq -- '-p 7954:2222' <<< "$out2" && grep -Fq -- '--name u26-base-6904 ' <<< "$out2" && grep -Fq -- '-p 7904:2222 vnc-desktop-ubuntu:base-2604' <<< "$out2" \
    && grep -Fq -- '-p 8354:2222' <<< "$out2" \
    && [ "$(grep -o ':2222' <<< "$out3" | wc -l)" = 1 ] && ! grep -q ':2222' <<< "$out4" \
    && [ "$(grep -o 'podman run' <<< "$out4" | wc -l)" = 2 ]; then
@@ -326,7 +326,7 @@ fi
 # 4b'. d_ssh=1 also asks start.sh for the Podman API socket at boot (VNC_PODMAN_SOCK=1),
 # once; d_podman_sock=0 or no d_ssh doesn't
 out5=$(rdp_run "d_ssh=1 d_podman_sock=0 d_target=xfce")
-if [ "$(grep -o 'VNC_PODMAN_SOCK=1' <<< "$out3" | wc -l)" = 1 ] && grep -Fq -- '-e VNC_PODMAN_SOCK=1 -p 7904:2222' <<< "$out2" \
+if [ "$(grep -o 'VNC_PODMAN_SOCK=1' <<< "$out3" | wc -l)" = 1 ] && grep -Fq -- '-e VNC_PODMAN_SOCK=1 --replace' <<< "$out2" \
    && ! grep -q 'VNC_PODMAN_SOCK' <<< "$out4$out5" && grep -Fq -- '-p 7904:2222' <<< "$out5"; then
     pass "d_ssh=1 d_run passes VNC_PODMAN_SOCK=1 (once), not with d_podman_sock=0 or without d_ssh"
 else
@@ -860,7 +860,7 @@ if grep -Fq -- 'container/nvidia/Containerfile --target nvpt --build-arg BASE=nv
    && [ "$(grep -o -- '--device nvidia.com/gpu=all' <<< "$nv_run" | wc -l)" -eq 1 ] \
    && grep -Fq -- '-p 8601:2222' <<< "$nv_run" \
    && [ "$(grep -o -- ':2222' <<< "$nv_run" | wc -l)" -eq 1 ] \
-   && grep -Fq -- '-p 7601:5901 -p 6781:6080 vnc-desktop-nvpt:lxqt-2611' <<< "$nv_run" \
+   && grep -Fq -- '-p 7601:5901 -p 6781:6080 -p 8601:2222 vnc-desktop-nvpt:lxqt-2611' <<< "$nv_run" \
    && [ -n "$u_run" ] && ! grep -Fq -- 'nvidia.com/gpu' <<< "$u_run" && ! grep -Fq -- '--shm-size=8g' <<< "$u_run" \
    && [ "$(grep -c . <<< "$nv_exec")" -eq 1 ] && grep -Fq -- 'nvpt2611-lxqt-7601 sh -c' <<< "$nv_exec" \
    && grep -q -- ' sh 991]$' <<< "$nv_exec"; then
@@ -889,7 +889,7 @@ if grep -Fq -- 'container/gnome/Containerfile --target nvpt --build-arg BASE=loc
    && grep -Fq -- 'container/antigravity/Containerfile --target nvpt --build-arg BASE=localhost/vnc-desktop-nvpt:gnome-2611' <<< "$nvpt_ga" \
    && grep -Fq -- '--shm-size=8g --ulimit memlock=-1 --ulimit stack=67108864 --device nvidia.com/gpu=all' <<< "$nvpt_gar" \
    && grep -Fq -- '-p 8201:2222' <<< "$nvpt_gar" \
-   && grep -Fq -- '-p 7201:5901 -p 6381:6080 vnc-desktop-nvpt:gnome-antigravity-2611' <<< "$nvpt_gar" \
+   && grep -Fq -- '-p 7201:5901 -p 6381:6080 -p 8201:2222 vnc-desktop-nvpt:gnome-antigravity-2611' <<< "$nvpt_gar" \
    && grep -Fq -- 'container/nvidia/Containerfile --target nvjax --build-arg BASE=nvcr.io/nvidia/jax:26.11-py3 --build-arg DISTRO=ubuntu' <<< "$nvjax_b" \
    && grep -Fq -- 'container/lxqt/Containerfile --target nvjax --build-arg BASE=localhost/vnc-desktop-nvjax:browser-2611' <<< "$nvjax_l" \
    && grep -Fq -- 'container/antigravity/Containerfile --target nvjax --build-arg BASE=localhost/vnc-desktop-nvjax:lxqt-2611' <<< "$nvjax_la" \
@@ -898,7 +898,7 @@ if grep -Fq -- 'container/gnome/Containerfile --target nvpt --build-arg BASE=loc
    && grep -Fq -- 'container/gnome/Containerfile --target nvcdl --build-arg BASE=localhost/vnc-desktop-nvcdl:browser-2611' <<< "$nvcdl_g" \
    && grep -Fq -- 'container/antigravity/Containerfile --target nvcdl --build-arg BASE=localhost/vnc-desktop-nvcdl:gnome-2611' <<< "$nvcdl_ga" \
    && grep -Fq -- '-p 8205:2222' <<< "$nvcdl_gar" \
-   && grep -Fq -- '-p 7205:5901 -p 6385:6080 vnc-desktop-nvcdl:gnome-antigravity-2611' <<< "$nvcdl_gar"; then
+   && grep -Fq -- '-p 7205:5901 -p 6385:6080 -p 8205:2222 vnc-desktop-nvcdl:gnome-antigravity-2611' <<< "$nvcdl_gar"; then
     pass "nvpt, nvjax, and nvcdl build/run lxqt-antigravity and gnome-antigravity (3-stage browser -> desktop -> antigravity) with GPU, 8g shm, ulimits, and SSH"
 else
     fail "nvpt/nvjax/nvcdl agent builds" "nvpt_g=$nvpt_g | nvpt_ga=$nvpt_ga | nvjax_l=$nvjax_l | nvcdl_g=$nvcdl_g | nvcdl_ga=$nvcdl_ga"
@@ -911,9 +911,9 @@ out=$(run_env "VNC_PASSWORD=secret container=; source '$repo/env.rc'; d_dir='$tm
 nvjax_r=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvjax2611-gnome-7653' || true)
 nvcdl_r=$(grep -F '[podman run ' <<< "$out" | grep -F 'nvcdl2611-lxqt-7704' || true)
 if grep -Fq -- '-p 8653:2222' <<< "$nvjax_r" \
-   && grep -Fq -- '-p 7653:5901 -p 6833:6080 vnc-desktop-nvjax:gnome-2611' <<< "$nvjax_r" \
+   && grep -Fq -- '-p 7653:5901 -p 6833:6080 -p 8653:2222 vnc-desktop-nvjax:gnome-2611' <<< "$nvjax_r" \
    && grep -Fq -- '-p 8704:2222' <<< "$nvcdl_r" \
-   && grep -Fq -- '-p 7704:5901 -p 6734:6080 vnc-desktop-nvcdl:lxqt-2611' <<< "$nvcdl_r"; then
+   && grep -Fq -- '-p 7704:5901 -p 6734:6080 -p 8704:2222 vnc-desktop-nvcdl:lxqt-2611' <<< "$nvcdl_r"; then
     pass "nvjax gnome (7653/6833/SSH 8653) and nvcdl lxqt (7704/6734/SSH 8704) ports and SSH match"
 else
     fail "nvjax/nvcdl ports" "nvjax=$nvjax_r | nvcdl=$nvcdl_r"
@@ -995,7 +995,7 @@ out=$(run_env "container=; source '$repo/env.rc'; source '$repo/env.rc'
     d_dir='$tmp/rdp'; d_select 1 >/dev/null; d_ssh=1 d_target=gnome-grok d_run" 2>/dev/null)
 if grep -Fxq 'agents=1 targets=1' <<< "$out" \
    && grep -F '[podman run ' <<< "$out" | grep -Fq -- '-p 8551:2222' \
-   && grep -F '[podman run ' <<< "$out" | grep -Fq -- '-p 7551:5901 -p 6681:6080 vnc-desktop-ubuntu:gnome-grok-2604'; then
+   && grep -F '[podman run ' <<< "$out" | grep -Fq -- '-p 7551:5901 -p 6681:6080 -p 8551:2222 vnc-desktop-ubuntu:gnome-grok-2604'; then
     pass "re-sourcing env.rc twice keeps grok idempotent and d_run publishes 7551/6681/SSH 8551"
 else
     fail "grok re-source / d_run" "got: $out"
@@ -1464,12 +1464,12 @@ os.write(1, out)
 print('rc=' + str(os.waitstatus_to_exitcode(st)))\"")
 p_info=$(pod_run "d_pod=wp d_info")
 run_new=$(grep -F '[podman run ' <<< "$p_new" || true)
-if grep -Fq -- 'podman pod create --name wp --share net --userns=keep-id --shm-size=2g -p 127.0.0.1:7901:2222 -p 127.0.0.1:6901:5901 -p 127.0.0.1:6081:6080 -p 127.0.0.1::8080 -p 127.0.0.1:3000:8080 -p 10.0.0.1:9000:9000' <<< "$p_new" \
+if grep -Fq -- 'podman pod create --name wp --share net --userns=keep-id --shm-size=2g -p 127.0.0.1:6901:5901 -p 127.0.0.1:6081:6080 -p 127.0.0.1:7901:2222 -p 127.0.0.1::8080 -p 127.0.0.1:3000:8080 -p 10.0.0.1:9000:9000' <<< "$p_new" \
    && grep -Fq -- '-e VNC_PODMAN_SOCK=1 --replace --name u26-lxqt-6901' <<< "$run_new" \
    && grep -Fq -- '--pod wp vnc-desktop-ubuntu:lxqt-2604' <<< "$run_new" \
    && ! grep -q -- ' -p ' <<< "$run_new" \
-   && grep -Fq -- '-p 7901:2222 --replace --name u26-lxqt-6901' <<< "$p_plain" \
-   && grep -Fq -- '-p 6901:5901 -p 6081:6080 vnc-desktop-ubuntu:lxqt-2604' <<< "$p_plain" \
+   && grep -Fq -- '-e VNC_PODMAN_SOCK=1 --replace --name u26-lxqt-6901' <<< "$p_plain" \
+   && grep -Fq -- '-p 6901:5901 -p 6081:6080 -p 7901:2222 vnc-desktop-ubuntu:lxqt-2604' <<< "$p_plain" \
    && ! grep -q -- '--pod' <<< "$p_plain" \
    && ! grep -Fq 'pod create' <<< "$p_ok" && grep -Fq -- '--pod wp ' <<< "$p_ok" \
    && grep -Fq "doesn't publish port(s) 7901" <<< "$p_miss" && ! grep -Fq '[podman run' <<< "$p_miss" \
@@ -1485,6 +1485,57 @@ if grep -Fq -- 'podman pod create --name wp --share net --userns=keep-id --shm-s
     pass "d_pod: d_run creates the pod with all ports (SSH, d_pod_ports, d_bind) and shm, joins it without -p; checks an existing pod's ports and desktops; d_pod_create; d_pod_rm; d_info"
 else
     fail "d_pod" "new=$p_new | plain=$p_plain | ok=$p_ok | miss=$p_miss | two=$p_two | bad=$p_bad | cr=$p_cr | cr_fresh=$p_cr_fresh | cr_miss=$p_cr_miss | cr_ok=$p_cr_ok | rm_pipe=$p_rm_pipe | rm_empty=$p_rm_empty | info=$p_info"
+fi
+
+# d_podrun_opts: passed verbatim to `podman pod create` when d_pod is set (omitting default
+# --userns=keep-id if d_podrun_opts provides --userns) or to `podman run` standalone (and
+# omitted from d_run_cmd); existing pods also verify -p ports from d_podrun_opts.
+p_pr_new=$(pod_run "d_podrun_opts=('--network=pasta:-T,5201,--map-gw' -p 9888:8888); d_pod=wp d_run")
+p_pr_userns=$(pod_run "d_podrun_opts=('--userns=keep-id:uid=1001,gid=1001'); d_pod=wp d_run")
+p_pr_ok=$(pod_run "export STUB_POD=1 STUB_POD_PORTS='6901 6081 9888'; d_podrun_opts=('--network=pasta:-T,5201,--map-gw' -p 9888:8888); d_pod=wp d_run")
+p_pr_miss=$(pod_run "export STUB_POD=1 STUB_POD_PORTS='6901 6081'; d_podrun_opts=(-p 9888:8888); d_pod=wp d_run")
+p_pr_plain=$(pod_run "d_podrun_opts=('--network=pasta:-T,5201,--map-gw' -p 9888:8888); d_run")
+p_pr_cmd=$(pod_run "d_podrun_opts=('--network=pasta:-T,5201,--map-gw' -p 9888:8888); d_run_cmd true")
+p_pr_info=$(pod_run "d_podrun_opts=('--network=pasta:-T,5201,--map-gw'); d_info")
+run_pr_new=$(grep -F '[podman run ' <<< "$p_pr_new" || true)
+run_pr_ok=$(grep -F '[podman run ' <<< "$p_pr_ok" || true)
+if grep -Fq -- 'podman pod create --name wp --share net --userns=keep-id --shm-size=2g -p 6901:5901 -p 6081:6080 --network=pasta:-T,5201,--map-gw -p 9888:8888' <<< "$p_pr_new" \
+   && ! grep -Eq -- '--network|9888' <<< "$run_pr_new" && grep -Fq -- '--pod wp ' <<< "$run_pr_new" \
+   && grep -Fq -- 'podman pod create --name wp --share net --shm-size=2g -p 6901:5901 -p 6081:6080 --userns=keep-id:uid=1001,gid=1001' <<< "$p_pr_userns" \
+   && [ "$(grep -o -- '--userns=' <<< "$p_pr_userns" | wc -l)" -eq 1 ] \
+   && ! grep -Fq 'pod create' <<< "$p_pr_ok" && ! grep -Eq -- '--network|9888' <<< "$run_pr_ok" && grep -Fq -- '--pod wp ' <<< "$run_pr_ok" \
+   && grep -Fq "doesn't publish port(s) 9888" <<< "$p_pr_miss" && ! grep -Fq '[podman run' <<< "$p_pr_miss" \
+   && grep -Fq -- '-p 6901:5901 -p 6081:6080 --network=pasta:-T,5201,--map-gw -p 9888:8888 vnc-desktop-ubuntu:lxqt-2604' <<< "$p_pr_plain" \
+   && ! grep -Eq -- '--network|9888' <<< "$p_pr_cmd" \
+   && grep -Fq -- 'd_podrun_opts=(--network=pasta:-T,5201,--map-gw)' <<< "$p_pr_info"; then
+    pass "d_podrun_opts goes to pod create with d_pod (or podman run standalone), skips d_run_cmd, handles --userns, and checks existing pod ports"
+else
+    fail "d_podrun_opts" "new=$p_pr_new | userns=$p_pr_userns | ok=$p_pr_ok | miss=$p_pr_miss | plain=$p_pr_plain | cmd=$p_pr_cmd | info=$p_pr_info"
+fi
+
+# d_run_opts with pod-conflicting flags: refused fail-fast with d_pod (never silently rewritten)
+bad_opt_ok=1
+for bad_case in \
+    "d_run_opts+=('--network=pasta:-T,5201,--map-gw')" \
+    "d_run_opts+=(--net host)" \
+    "d_run_opts+=(-p 9888:8888)" \
+    "d_run_opts+=(--dns=1.1.1.1)" \
+    "d_run_opts+=(--add-host=foo:127.0.0.1)" \
+    "d_run_opts+=('--userns=keep-id:uid=1001,gid=1001')" \
+    "d_pod_share=net,ipc; d_run_opts+=(--ipc=host)"; do
+    out_bad_opt=$(pod_run "$bad_case; d_pod=wp d_run")
+    if ! grep -Fq 'conflicts with --pod wp; move pod/network options to d_podrun_opts' <<< "$out_bad_opt" \
+       || grep -Fq '[podman ' <<< "$out_bad_opt"; then
+        fail "d_pod reject d_run_opts ($bad_case)" "got: $out_bad_opt"
+        bad_opt_ok=0
+    fi
+done
+# --ipc is allowed in d_run_opts when ipc is not shared (default d_pod_share=net)
+p_ipc_ok=$(pod_run "d_run_opts+=(--ipc=private); d_pod=wp d_run")
+if [ "$bad_opt_ok" -eq 1 ] && grep -Fq -- '--ipc=private' <<< "$p_ipc_ok" && grep -Fq -- '--pod wp ' <<< "$p_ipc_ok"; then
+    pass "d_pod refuses pod-conflicting flags in d_run_opts fail-fast and points to d_podrun_opts"
+else
+    fail "d_pod ipc/reject" "bad_opt_ok=$bad_opt_ok | ipc=$p_ipc_ok"
 fi
 
 # d_select N in .env (d_dotenv): selects N before the full d_select exists, quietly; a bad

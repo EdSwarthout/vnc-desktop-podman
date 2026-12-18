@@ -147,7 +147,11 @@ description: >-
 ## 6. Networking, TLS, and nested podman
 - Published on all interfaces by default (trusted LAN); `d_bind=127.0.0.1` in `.env`
   restricts `d_run` to localhost.
-- Default `d_run_opts=("-d" "--cap-add=NET_RAW")`; mounts use `label=disable` (not `:z`).
+- Default `d_run_opts=("-d" "--cap-add=NET_RAW")` (container-level options only: must not
+  conflict with `podman run --pod`); `d_podrun_opts=()` holds pod-or-run options
+  (`--network`, extra `-p`, `--dns`, `--add-host`, `--userns=...`) passed to `podman run`
+  standalone or `podman pod create` when `d_pod` is set (ignored by `d_run_cmd`). Mounts
+  use `label=disable` (not `:z`).
 - **noVNC HTTP + HTTPS**: `websockify` runs with `--cert`/`--key` (no `--ssl-only`).
   `start.sh` uses `~/.config/vnc-desktop/novnc.{crt,key}` (copied by `d_run` from
   `d_novnc_cert`/`d_novnc_key`) or generates self-signed `novnc-self.{crt,key}` on first
@@ -161,23 +165,30 @@ description: >-
   `${XDG_RUNTIME_DIR:-/tmp/runtime-<uid>}/podman/podman.sock` on demand; `d_run` passes
   `/dev/fuse`, `/dev/net/tun`, `unmask=/proc/*`, `--pids-limit $d_pids_limit` (16384). No
   seccomp relaxation without asking.
-- **Open (pasta debug)**: optional `d_run_opts` `--network=pasta:-T,5201,--map-gw` (put `-T`
-  before `--map-gw` on podman 4.9; `-T 5201` forwards container `127.0.0.1:5201` → host
-  `127.0.0.1:5201`, `--map-gw` routes to host gateway) — `iperf3` to parent 5201 wasn't
-  working when tested; see `TODO.md`.
-- **Network hook (`_d_run_net`)**: `d_run` copies `d_run_opts` (as the layers' wrappers
-  extended it: sshd's `-p …:2222`, desktops' `VNC_DESKTOP`, …) into a local `_d_opts`, puts
-  its own `-p` options (VNC, noVNC, RDP) in a local `_d_pub`, then calls `_d_run_net`, a no-op
-  that a layer overrides (eval-wrapped) to rewrite both for this run; a non-zero status stops
-  `d_run`. With `d_pod` unset the `podman run` line is unchanged. Plan 05's `d_net` should
-  use the same hook.
-- **Pods (`container/pod/env.rc`, `d_pod=NAME`)**: the hook moves every `-p` of `_d_opts`
-  and `_d_pub`, plus `d_pod_ports` (with `d_bind`), to `podman pod create --share net
-  --userns=keep-id --shm-size=<the run's last --shm-size>`, and replaces them with `--pod
-  NAME`. Facts from podman 5.7 (nested): `run --pod` refuses `-p` ("ports must be defined
-  when the pod is created") and an explicit `--userns` ("--userns and --pod cannot be set
-  together"), but accepts `PODMAN_USERNS=keep-id` in the environment; a member's
-  `--shm-size` is ignored (the pod's applies); with `--share net` the containers keep their
+- **Open (pasta debug)**: optional `d_podrun_opts=("--network=pasta:-T,5201,--map-gw")`
+  (put `-T` before `--map-gw` on podman 4.9; `-T 5201` forwards container `127.0.0.1:5201`
+  → host `127.0.0.1:5201`, `--map-gw` routes to host gateway) — `iperf3` to parent 5201
+  wasn't working when tested; see `TODO.md`.
+- **Network hook (`_d_run_net`)**: `d_run` copies `d_run_opts` (container-level options,
+  extended by layers' wrappers such as desktops' `VNC_DESKTOP` and sshd's `VNC_PODMAN_SOCK`)
+  into a local `_d_opts`, puts its own `-p` options (VNC, noVNC, RDP) plus `d_podrun_opts`
+  (including sshd's `-p …:2222`) into a local `_d_pub`, then calls `_d_run_net`, a no-op
+  that a layer overrides (eval-wrapped) to validate/rewrite them for this run; a non-zero
+  status stops `d_run`. With `d_pod` unset the `podman run` line is unchanged. Plan 05's
+  `d_net` should use the same hook.
+- **Pods (`container/pod/env.rc`, `d_pod=NAME`)**: the hook refuses pod-conflicting flags
+  in `_d_opts` (`d_run_opts` — `--network`/`--net`, `-p`/`--publish`, `--dns`, `--add-host`,
+  `--ip`/`--mac-address`, `--userns`/`--uidmap`/`--gidmap`, and `--hostname`/`--ipc`/`--pid`
+  when shared in `d_pod_share`) rather than silently rewriting them, passes `_d_pub`
+  (instance ports + `d_podrun_opts`) plus `d_pod_ports` (with `d_bind`) to `podman pod
+  create --share net --userns=keep-id --shm-size=<the run's last --shm-size>` (omitting the
+  default `--userns=keep-id` when `_d_pub` sets `--userns`), and replaces `_d_pub` with
+  `--pod NAME`. Facts from podman 5.7 (nested): `run --pod` refuses `-p` ("ports must be
+  defined when the pod is created") and an explicit `--userns` ("--userns and --pod cannot
+  be set together"), silently accepts `--network` by detaching the container from the pod's
+  network namespace (dropping published ports), and accepts `PODMAN_USERNS=keep-id` in the
+  environment; a member's `--shm-size` is ignored (the pod's applies); with `--share net`
+  the containers keep their
   own UTS, so `--hostname` stays legal on the host (nested, `utsns = "host"` refuses it as
   always, and `d_run` already drops it there). An existing pod must publish the instance's
   host ports (`podman pod inspect … .InfraConfig.PortBindings`, field `HostIP` not `HostIp`)

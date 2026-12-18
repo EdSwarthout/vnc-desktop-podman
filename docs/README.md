@@ -380,13 +380,13 @@ d_distro=nvcdl d_target=gnome-antigravity d_pull
 ```
 
 Prebuilt images use the Containerfile default user `ed` (`1001:1001`). On a host whose
-user has a different UID/GID, either map your user to `1001:1001` via `d_run_opts`
-(Podman 4.3+, since `env.rc` sets `PODMAN_USERNS=keep-id` after sourcing `.env`) and set
-`d_user=ed` in `.env` so the home mounts at `/home/ed`:
+user has a different UID/GID, either map your user to `1001:1001` via `d_podrun_opts`
+(Podman 4.3+, since `env.rc` sets `PODMAN_USERNS=keep-id` after sourcing `.env`; works both
+standalone and with `d_pod`) and set `d_user=ed` in `.env` so the home mounts at `/home/ed`:
 
 ```bash
 d_user=ed
-d_run_opts=("-d" "--cap-add=NET_RAW" "--userns=keep-id:uid=1001,gid=1001")
+d_podrun_opts=("--userns=keep-id:uid=1001,gid=1001")
 ```
 
 or build locally with `d_build` for your own UID/GID. Override `d_registry` in `.env` to
@@ -702,9 +702,14 @@ d_pod_ls; d_pod_rm webui       # list; remove the pod and its containers (homes 
   pod for instance N without starting the desktop, for a project that starts its own
   containers in the pod first.
 - The pod shares only the network (`d_pod_share=net`), so each container keeps its own
-  hostname and IPC. It also carries what podman doesn't take per container: the user
-  namespace (`--userns=keep-id`) and the `/dev/shm` size (the instance's, e.g. 2g, or
-  NVIDIA's `d_nvidia_shm_size`).
+  hostname and IPC. It also carries what belongs on the pod rather than a member container:
+  the user namespace (`--userns=keep-id`, unless overridden in `d_podrun_opts`), the
+  `/dev/shm` size (the instance's, e.g. 2g, or NVIDIA's `d_nvidia_shm_size`), and
+  `d_podrun_opts` (flags that go to `podman pod create` with `d_pod` or `podman run`
+  standalone, such as `--network=pasta:-T,5201,--map-gw`, extra `-p` mappings, `--dns`,
+  `--add-host`, or `--userns=...`). Keep `d_run_opts` strictly to container-level options
+  that don't conflict with `--pod` (`-v`, `-e`, `--device`, `--cap-add`, resource limits);
+  `d_pod` refuses pod-conflicting flags in `d_run_opts`.
 - `d_rm` removes the instance and leaves its pod. `d_run_cmd`, `d_test` and `d_screenshots`
   ignore `d_pod`.
 - Inside the desktop, `install_tether_desktop` installs
@@ -1125,7 +1130,8 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_aptcache_names[<distro>]` | the distro (`nvpt`/`nvjax`/`nvcdl`: `ubuntu`) | A distro's package cache, named after its image's os-release ID |
 | `d_homes0[<distro>]` | `$d_dir` | Override the parent directory for a distro's instance homes |
 | `d_home_name` / `d_home_dir` | *(empty: per-instance)* | Mount a named shared home (`<homes dir>/home-<name>`) or an explicit directory path (`d_home_dir` wins; strictly sequential across running containers) |
-| `d_run_opts` | `("-d" "--cap-add=NET_RAW")` | Extra `podman run` flags (also used for `--userns=keep-id:...` or pasta debug) |
+| `d_run_opts` | `("-d" "--cap-add=NET_RAW")` | Extra container-level `podman run` flags (non-conflicting with `--pod`: `-v`, `-e`, `--device`, caps, resource limits) |
+| `d_podrun_opts` | `()` | Pod-or-run flags: passed to `podman pod create` with `d_pod` or `podman run` standalone (`--network`, extra `-p`, `--dns`, `--add-host`, `--userns=keep-id:...`) |
 | `d_pids_limit` | `16384` | Process/thread limit per instance (shared with nested instances) |
 | `d_dri_render` | *(empty: CPU)* | GPU render node for Wayland desktops: `auto` (Intel/AMD) or `/dev/dri/renderDNNN` |
 | `d_pod` / `d_pod_ports` / `d_pod_share` | *(empty)* / `()` / `net` | Run the instance in podman pod `d_pod` (created if missing, with the instance's ports plus `d_pod_ports`); see [Run an instance](#run-an-instance) |
