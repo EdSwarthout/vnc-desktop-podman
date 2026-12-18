@@ -153,7 +153,7 @@ fi
 # 6. Agent desktop checks when built on an NGC distro
 case $target in
     *-antigravity|*-agy)
-        check "Antigravity binary and wrapper" sh -c 'test -x /usr/local/bin/antigravity && test -x /opt/Antigravity/antigravity'
+        check "Antigravity binary and wrapper" sh -c 'test -x /usr/local/bin/antigravity && { test -x /opt/Antigravity/antigravity-app || test -x /opt/Antigravity/antigravity; }'
         case $distro in
             nvpt)  fw=torch ;;
             nvjax) fw=jax ;;

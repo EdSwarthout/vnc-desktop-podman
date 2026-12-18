@@ -51,8 +51,15 @@ RUN set -e; \
     echo "Antigravity App: $url"; \
     mkdir -p /opt/Antigravity; \
     curl -fsSL "$url" | tar -xz --strip-components=1 --no-same-owner -C /opt/Antigravity; \
-    test -x /opt/Antigravity/antigravity; \
-    if ldd /opt/Antigravity/antigravity | grep 'not found'; then \
+    bin=''; \
+    for cand in /opt/Antigravity/antigravity-app /opt/Antigravity/antigravity; do \
+        if [ -x "$cand" ]; then bin="$cand"; break; fi; \
+    done; \
+    if [ -z "$bin" ]; then \
+        echo "Antigravity: executable not found in /opt/Antigravity" >&2; \
+        ls -la /opt/Antigravity >&2; exit 1; \
+    fi; \
+    if ldd "$bin" | grep 'not found'; then \
         echo "Antigravity: missing libraries" >&2; exit 1; \
     fi
 
@@ -77,7 +84,9 @@ RUN printf '%s\n' '#!/bin/sh' \
         '        angle=; break' \
         '    done' \
         'fi' \
-        'exec /opt/Antigravity/antigravity --no-sandbox --password-store=basic ${angle:+"$angle"} "$@"' \
+        'bin=/opt/Antigravity/antigravity-app' \
+        '[ -x "$bin" ] || bin=/opt/Antigravity/antigravity' \
+        'exec "$bin" --no-sandbox --password-store=basic ${angle:+"$angle"} "$@"' \
         > /usr/local/bin/antigravity \
     && chmod +x /usr/local/bin/antigravity \
     && printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Antigravity' \

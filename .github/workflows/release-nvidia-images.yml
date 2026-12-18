@@ -321,10 +321,11 @@ jobs:
                          /usr/local/bin/google-chrome-stable /usr/local/bin/vnc-pkg \
                          /usr/local/bin/install_claude /usr/local/bin/install_agy \
                          /usr/local/bin/install_codex /usr/local/bin/install_opencode \
-                         /usr/local/bin/antigravity /opt/Antigravity/antigravity \
+                         /usr/local/bin/antigravity \
                          /opt/uv/bin/uv; do
                 test -x "$bin"
               done
+              test -x /opt/Antigravity/antigravity-app || test -x /opt/Antigravity/antigravity
               test -s /etc/skel/.config/uv/uv-receipt.json
               command -v dropbear >/dev/null
               command -v gnome-panel >/dev/null

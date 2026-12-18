@@ -290,7 +290,7 @@ jobs:
           sudo podman run --rm --entrypoint /bin/bash "localhost/vnc-desktop-ubuntu:${TAG_ANTIGRAVITY}" -c '
             set -euo pipefail
             test -x /usr/local/bin/antigravity
-            test -x /opt/Antigravity/antigravity
+            test -x /opt/Antigravity/antigravity-app || test -x /opt/Antigravity/antigravity
             python3 -c "from google.antigravity import Agent, LocalAgentConfig"
           '
 

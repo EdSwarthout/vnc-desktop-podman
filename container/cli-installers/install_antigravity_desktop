@@ -61,7 +61,18 @@ trap 'rm -rf "$tmp"' EXIT
 echo "install_antigravity_desktop: downloading $url"
 mkdir -p "$tmp/app"
 curl -fsSL "$url" | tar -xz --strip-components=1 --no-same-owner -C "$tmp/app"
-test -x "$tmp/app/antigravity"
+bin_name=""
+for cand in antigravity-app antigravity; do
+    if [ -x "$tmp/app/$cand" ]; then
+        bin_name="$cand"
+        break
+    fi
+done
+if [ -z "$bin_name" ]; then
+    echo "install_antigravity_desktop: executable not found in archive" >&2
+    ls -la "$tmp/app" >&2
+    exit 1
+fi
 
 mkdir -p "$(dirname "$APP_DIR")" "$BIN_DIR" "$APP_ENTRY_DIR"
 rm -rf "${APP_DIR}.old"
@@ -69,7 +80,7 @@ rm -rf "${APP_DIR}.old"
 mv "$tmp/app" "$APP_DIR"
 rm -rf "${APP_DIR}.old"
 
-missing=$(ldd "$APP_DIR/antigravity" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u || true)
+missing=$(ldd "$APP_DIR/$bin_name" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u || true)
 if [ -n "$missing" ]; then
     echo "install_antigravity_desktop: warning: missing shared libraries:" >&2
     printf '  %s\n' "$missing" >&2
@@ -89,7 +100,9 @@ if [ -n "$angle" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
         angle=; break
     done
 fi
-exec "$HOME/.local/opt/Antigravity/antigravity" --no-sandbox --password-store=basic ${angle:+"$angle"} "$@"
+bin="$HOME/.local/opt/Antigravity/antigravity-app"
+[ -x "$bin" ] || bin="$HOME/.local/opt/Antigravity/antigravity"
+exec "$bin" --no-sandbox --password-store=basic ${angle:+"$angle"} "$@"
 EOF
 chmod 755 "$WRAPPER"
 
