@@ -88,22 +88,56 @@ echo "install_opencode_desktop: downloading $url"
 curl -fsSLo "$tmp/opencode.deb" "$url"
 mkdir -p "$tmp/root"
 extract_deb "$tmp/opencode.deb" "$tmp/root"
-test -x "$tmp/root/opt/OpenCode/ai.opencode"
 
 mkdir -p "$(dirname "$APP_DIR")" "$BIN_DIR" "$APP_ENTRY_DIR"
 rm -rf "${APP_DIR}.old"
-[ -e "$APP_DIR" ] && mv "$APP_DIR" "${APP_DIR}.old"
-mv "$tmp/root/opt/OpenCode" "$APP_DIR"
-rm -rf "${APP_DIR}.old"
 
-missing=$(ldd "$APP_DIR/ai.opencode" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u || true)
+if [ -x "$tmp/root/usr/bin/opencode" ] && [ -x "$tmp/root/usr/share/opencode/opencode-cli" ]; then
+    # OpenCode 2.6.4+ (native opencode-rune): preserve bin/ + share/opencode/ sibling
+    # layout under $APP_DIR so the app finds ../share/opencode/opencode-cli automatically.
+    layout=rune
+    mkdir -p "$tmp/app/bin" "$tmp/app/share/opencode"
+    mv "$tmp/root/usr/bin/opencode" "$tmp/app/bin/opencode"
+    cp -a "$tmp/root/usr/share/opencode/." "$tmp/app/share/opencode/"
+    [ -e "$APP_DIR" ] && mv "$APP_DIR" "${APP_DIR}.old"
+    mv "$tmp/app" "$APP_DIR"
+    rm -rf "${APP_DIR}.old"
+    app_bin="$APP_DIR/bin/opencode"
+    cli_bin="$APP_DIR/share/opencode/opencode-cli"
+elif [ -x "$tmp/root/opt/OpenCode/ai.opencode" ] && [ ! -L "$tmp/root/opt/OpenCode/ai.opencode" ]; then
+    # Legacy Electron package (<2.6.4)
+    layout=electron
+    [ -e "$APP_DIR" ] && mv "$APP_DIR" "${APP_DIR}.old"
+    mv "$tmp/root/opt/OpenCode" "$APP_DIR"
+    rm -rf "${APP_DIR}.old"
+    app_bin="$APP_DIR/ai.opencode"
+    cli_bin="$APP_DIR/resources/opencode-cli"
+else
+    echo "install_opencode_desktop: unrecognized OpenCode package layout" >&2
+    exit 1
+fi
+
+missing=$(ldd "$app_bin" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u || true)
+if [ "$layout" = rune ] && command -v ldconfig >/dev/null 2>&1 \
+    && ! ldconfig -p | grep -q 'libxkbcommon-x11\.so\.0'; then
+    missing="${missing:+${missing}
+}libxkbcommon-x11.so.0 (needed on X11: libxkbcommon-x11-0 / libxkbcommon-x11)"
+fi
 if [ -n "$missing" ]; then
     echo "install_opencode_desktop: warning: missing shared libraries:" >&2
-    printf '  %s\n' "$missing" >&2
+    while IFS= read -r lib; do
+        printf '  %s\n' "$lib" >&2
+    done <<< "$missing"
     echo "install_opencode_desktop: install missing packages with: vnc-pkg install <pkg>" >&2
 fi
 
-cat > "$WRAPPER" <<'EOF'
+if [ "$layout" = rune ]; then
+    cat > "$WRAPPER" <<'EOF'
+#!/bin/sh
+exec "$HOME/.local/opt/OpenCode/bin/opencode" "$@"
+EOF
+else
+    cat > "$WRAPPER" <<'EOF'
 #!/bin/sh
 angle=--use-angle=swiftshader
 for a in "$@"; do
@@ -118,10 +152,11 @@ if [ -n "$angle" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
 fi
 exec "$HOME/.local/opt/OpenCode/ai.opencode" --no-sandbox --password-store=basic ${angle:+"$angle"} "$@"
 EOF
+fi
 chmod 755 "$WRAPPER"
 
-if [ -x "$APP_DIR/resources/opencode-cli" ] && { [ ! -e "$CLI_LINK" ] || [ -L "$CLI_LINK" ]; }; then
-    ln -sf "$APP_DIR/resources/opencode-cli" "$CLI_LINK"
+if [ -x "$cli_bin" ] && { [ ! -e "$CLI_LINK" ] || [ -L "$CLI_LINK" ]; }; then
+    ln -sf "$cli_bin" "$CLI_LINK"
 fi
 
 if [ -d "$tmp/root/usr/share/icons/hicolor" ]; then

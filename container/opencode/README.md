@@ -37,23 +37,19 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
 ## What's in it
 
 - **OpenCode Desktop**: in the menu under Development, or run `ai.opencode`.
-  It is an Electron app, installed from opencode.ai's "latest" `.deb` (Ubuntu) or `.rpm`
-  (Fedora) into `/opt/OpenCode`. GitHub's "latest" release isn't used because it can be an older
-  major version. `/usr/local/bin/ai.opencode` is a wrapper that adds:
-  - `--no-sandbox`: Chromium's sandbox needs user namespaces or a setuid helper, and
-    neither works in a rootless container (the same as Chrome's wrapper).
-  - `--password-store=basic`: secrets such as provider logins are stored in a file
-    under `~/.config`, not a keyring. LXQt has no keyring daemon, and the user has no
-    password to unlock one.
-  - `--use-angle=swiftshader`: keeps GPU/WebGL compositing via Electron's bundled
-    SwiftShader Vulkan ICD without Xvnc GLX/EGL vsync errors (skipped when overridden or
-    on GPU-backed Wayland).
-- **`opencode`** (the terminal UI and CLI): a link to the CLI the desktop app bundles
-  (`/opt/OpenCode/resources/opencode-cli`), so both are the same version. On its first
-  start the app copies that CLI into the home
-  (`~/.config/ai.opencode.desktop/cli/<version>/`, about 240 MB) and runs it from there
-  as its server (`opencode-cli serve`). It does this every time, and nothing seems to
-  turn it off.
+  Installed from opencode.ai's "latest" `.deb` (Ubuntu) or `.rpm` (Fedora); GitHub's
+  "latest" release isn't used because it can be an older major version. Since 2.6.4 it
+  is a native Rust/Rune client (`/usr/bin/opencode`, falling back to CPU rendering under
+  Xvnc, with `libxkbcommon-x11` installed for X11). `/usr/local/bin/ai.opencode` launches
+  the desktop app while keeping `opencode` on `PATH` for the terminal UI. (If an older
+  Electron package is pinned via `OPENCODE_DEB`/`OPENCODE_RPM`, the wrapper adds
+  `--no-sandbox`, `--password-store=basic`, and conditional `--use-angle=swiftshader`.)
+- **`opencode`** (the terminal UI and CLI): `/usr/local/bin/opencode` links to the CLI
+  bundled with the desktop package (`/usr/share/opencode/opencode-cli` in 2.6.4+, or
+  `/opt/OpenCode/resources/opencode-cli` in earlier builds), ahead of `/usr/bin/opencode`
+  on `PATH`, so both stay on the same version. On start the desktop app copies that CLI
+  into the home (`~/.local/share/rune-opencode.stable/cli/<version>/`, about 260 MB) and
+  runs it as its background server (`opencode-cli serve --service`).
 - **`install_opencode`**: run it as yourself, like `install_claude`. It installs
   opencode's own build in `~/.opencode/bin` (on the home volume, updates itself) and
   puts that directory first on your PATH in `~/.bashrc`. From the next shell on,
@@ -83,7 +79,7 @@ d_target=lxqt-oc d_exec -s -d ai.opencode
 They are all in the home, so they outlive the container:
 - config: `~/.config/opencode/opencode.json`
 - the app's data and sessions: `~/.local/share/opencode`
-- the desktop app's settings, and its copy of the CLI: `~/.config/ai.opencode.desktop`
+- the desktop app's state, CLI copy, and browser engine: `~/.local/share/rune-opencode.stable` and `~/.local/state/co.anomaly.opencode` (earlier Electron builds used `~/.config/ai.opencode.desktop`)
 
 A new home can use OpenCode's free models. Connect another provider with `/connect`
 in the terminal UI, or from the desktop app.

@@ -3,11 +3,14 @@
 Packaging notes for existing agent desktops under `container/<agent>/`:
 
 - **`opencode`** (`lxqt-opencode`, `gnome-opencode`; Ubuntu, Fedora):
-  Electron `.deb`/`.rpm` from `opencode.ai`'s "latest" URL (not GitHub); shared
-  `setup-opencode.sh` installs `/usr/local/bin/ai.opencode` (`--no-sandbox
-  --password-store=basic` + conditional `--use-angle=swiftshader`), patches `.desktop` files, symlinks `opencode` to
-  `/opt/OpenCode/resources/opencode-cli`. App copies CLI (~240 MB) to
-  `~/.config/ai.opencode.desktop/cli/<ver>/` on start; updater can't run without root.
+  `.deb`/`.rpm` from `opencode.ai`'s "latest" URL (not GitHub) plus `libxkbcommon-x11`
+  (dlopen'd on X11 by `opencode-rune` 2.6.4+, omitted from upstream Depends/Requires).
+  Shared `setup-opencode.sh` handles both 2.6.4+ native Rune (`/usr/bin/opencode` +
+  `/usr/share/opencode/opencode-cli`) and legacy `<2.6.4` Electron (`/opt/OpenCode`),
+  installing `/usr/local/bin/ai.opencode`, pointing `.desktop` entries at it, and
+  symlinking `/usr/local/bin/opencode` to the bundled CLI (ahead of `/usr/bin/opencode`
+  on `PATH`). App copies CLI to `~/.local/share/rune-opencode.stable/cli/<ver>/` on
+  start; updater can't run without root.
 - **`antigravity`** (`lxqt-antigravity`, `gnome-antigravity`; Ubuntu, `nvpt`, `nvjax`, `nvcdl`; plus Fedora `lxqt-antigravity`):
   Shared `app-bin` stage (tarball from hub updater `/releases` JSON,
   `ANTIGRAVITY_VERSION`/`ANTIGRAVITY_TGZ` override, `linux-x64`/`linux-arm`, `ldd` check,

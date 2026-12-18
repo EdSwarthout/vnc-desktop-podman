@@ -317,8 +317,9 @@ jobs:
           sudo podman run --rm --entrypoint /bin/bash "localhost/vnc-desktop-ubuntu:${TAG_OPENCODE}" -c '
             set -euo pipefail
             test -x /usr/local/bin/ai.opencode
-            test -x /opt/OpenCode/ai.opencode
+            test -x /usr/bin/opencode || test -x /opt/OpenCode/ai.opencode
             test -x /usr/local/bin/opencode
+            opencode --version
             grep -q "^Exec=/usr/local/bin/ai.opencode" /usr/share/applications/ai.opencode.desktop.desktop
             grep -q "^Exec=/usr/local/bin/ai.opencode" /usr/share/applications/opencode-desktop.desktop
           '

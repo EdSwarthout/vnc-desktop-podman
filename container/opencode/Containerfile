@@ -6,7 +6,7 @@ ARG BASE=localhost/vnc-desktop-ubuntu:lxqt-2604
 # UI. One stage per distro that has it; d_build picks the stage named like d_distro,
 # with BASE=localhost/vnc-desktop-<distro>:<desktop>[-<version>], and tags the image
 # vnc-desktop-<distro>:<desktop>-opencode[-<version>]. The build context is the repo root.
-#   ubuntu - OpenCode Desktop (Electron .deb) and the opencode CLI
+#   ubuntu - OpenCode Desktop (.deb) and the opencode CLI
 #   fedora - the same from the .rpm
 # See README.md here.
 
@@ -24,14 +24,17 @@ ARG USER_GID
 # OpenCode Desktop: the .deb from opencode.ai's "latest" URL (GitHub's "latest" release
 # can be an older major version). It ships an amd64 and an arm64 build; dpkg reports the
 # image's architecture, also in a cross build under emulation. OPENCODE_DEB can override
-# the URL. apt installs its dependencies (GTK 3, NSS, …).
-# It bundles the CLI that it runs as its server, /opt/OpenCode/resources/opencode-cli.
+# the URL. apt installs its dependencies, plus libxkbcommon-x11-0 which opencode-rune
+# (2.6.4+) dlopens on X11/Xvnc without declaring in Depends.
+# It bundles the CLI that it runs as its server (/usr/share/opencode/opencode-cli in
+# 2.6.4+, or /opt/OpenCode/resources/opencode-cli in earlier Electron builds).
 # Its own updater can't install a .deb without root: rebuild (d_build_fresh) to update.
 ARG OPENCODE_DEB=
 RUN curl -fsSLo /tmp/opencode-desktop.deb \
         "${OPENCODE_DEB:-https://opencode.ai/update/api/latest/desktop/opencode/opencode-desktop-linux-$(dpkg --print-architecture).deb}" \
     && apt-get update && apt-get install -y --no-install-recommends \
     /tmp/opencode-desktop.deb \
+    libxkbcommon-x11-0 \
     && rm /tmp/opencode-desktop.deb \
     && { mountpoint -q /var/cache/apt-ubuntu || apt-get clean; } \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
@@ -51,14 +54,14 @@ ARG USER_UID
 ARG USER_GID
 
 # OpenCode Desktop: the .rpm from opencode.ai's "latest" URL, as the .deb in "ubuntu";
-# its architecture is named the uname -m way (x86_64, aarch64). It installs to
-# /opt/OpenCode, as the .deb does, so the wrapper and the CLI link below are the same.
-# dnf installs its dependencies (libXScrnSaver beyond what Chrome needs). OPENCODE_RPM
-# can override the URL.
+# its architecture is named the uname -m way (x86_64, aarch64). It uses the same layout
+# as the .deb, so setup-opencode.sh handles both. libxkbcommon-x11 is installed
+# explicitly because opencode-rune (2.6.4+) dlopens it on X11/Xvnc without declaring it
+# in RPM Requires. OPENCODE_RPM can override the URL.
 ARG OPENCODE_RPM=
 RUN curl -fsSLo /tmp/opencode-desktop.rpm \
         "${OPENCODE_RPM:-https://opencode.ai/update/api/latest/desktop/opencode/opencode-desktop-linux-$(uname -m).rpm}" \
-    && dnf -y install /tmp/opencode-desktop.rpm \
+    && dnf -y install /tmp/opencode-desktop.rpm libxkbcommon-x11 \
     && rm /tmp/opencode-desktop.rpm \
     && { mountpoint -q /var/cache/apt-fedora || dnf clean all; }
 
