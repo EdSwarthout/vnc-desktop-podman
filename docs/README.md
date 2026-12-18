@@ -47,6 +47,7 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `env.rc`        | Shell helpers (`d_0`, `d_pull`, `d_build`, `d_build_fresh`, `d_select`, `d_info`, `d_run_new`, `d_run`, `d_run_cmd`, `d_vnc`, `d_novnc`, `d_rdp`, `d_ssh`, `d_ssh_enroll`, `d_logs`, `d_exec`, `d_commit`, `d_commit_watch`, `d_uncommit`, `d_all`, `d_screenshots`, `d_test`, `d_rm`; see [Quick reference](#quick-reference)) |
 | `.containerignore` | Keeps `d_build`'s context (the repo root) to the files the Containerfiles copy |
 | `.env`          | Your VNC password and local settings (not in git)             |
+| `.env.example`  | Template of common `.env` settings with defaults commented out |
 
 ## Requirements
 
@@ -93,7 +94,7 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
      (or `$d_dir`), or set `d_aptcaches[ubuntu]=…` etc. in `.env`. Desktops,
      agent desktops and `devtools` use their distro's cache.
 
-2. **Create `.env`** next to `env.rc` with the VNC password (VNC only uses
+2. **Create `.env`** next to `env.rc` (or start from `.env.example`: `cp .env.example .env && chmod 600 .env`) with the VNC password (VNC only uses
    the first 8 characters) and your `d_dir`. `env.rc` sources it, so it can
    override any of the defaults at the top of `env.rc` (`d_dir`, `d_cache_dir`, `d_user`,
    `d_bind`, `d_distro`, `d_target`, `d_aptcaches`, `d_homes0`, `d_run_opts`,
@@ -1114,6 +1115,8 @@ all of it came from the shared cache; apt, dnf and pacman each report it their o
 | `d_rm [-f] [--rm-home] [N]` | Remove container, committed image, **and per-instance home directory** (`-f` skips prompt; shared/custom homes are kept unless `--rm-home` is passed) |
 
 ### Common variables (`.env` or per-command)
+
+See [`.env.example`](../.env.example) for a copyable template with these defaults commented out (`cp .env.example .env && chmod 600 .env`).
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
