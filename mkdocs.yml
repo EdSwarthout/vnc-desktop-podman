@@ -57,6 +57,7 @@ validation:
 nav:
   - Overview: README.md
   - User Guide: docs/README.md
+  - Unified Desktops: container/desktops/README.md
   - NVIDIA NGC Getting Started: docs/NVIDIA-NGC-Getting-Started.md
   - Desktop Screenshots: docs/Desktop-Screenshot-Examples.md
   - Why Use It: docs/Advantages-article.md

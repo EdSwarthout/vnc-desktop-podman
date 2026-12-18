@@ -17,18 +17,25 @@ ARG USERID
 ARG USER_UID
 ARG USER_GID
 
-# Union of ../gnome (ubuntu) and ../lxqt (ubuntu), plus zenity for the GUI desktop picker.
+# Union of ../gnome (ubuntu) and ../lxqt (ubuntu), plus zenity for the GUI desktop picker
+# and runtime system deps for the $HOME agent/tool installers (bubblewrap for Codex,
+# gnome-keyring for Claude Desktop, libxkbcommon-x11-0 for OpenCode Desktop, python3-tk
+# for Open Terminal desktop tools).
 # keep list sorted
 RUN apt-get update && apt-get install -y --no-install-recommends \
     breeze-icon-theme \
+    bubblewrap \
     featherpad \
+    gnome-keyring \
     gnome-screenshot \
     gnome-session-flashback \
     gnome-terminal \
     libxcb-cursor0 \
+    libxkbcommon-x11-0 \
     lxqt-core \
     lxqt-menu-data \
     openbox \
+    python3-tk \
     qt6-svg-plugins \
     qterminal \
     screengrab \
@@ -86,18 +93,25 @@ ARG USERID
 ARG USER_UID
 ARG USER_GID
 
-# Union of ../gnome (ubuntu) and ../lxqt (lxqt-ubuntu24), plus zenity for the GUI desktop picker.
+# Union of ../gnome (ubuntu) and ../lxqt (lxqt-ubuntu24), plus zenity for the GUI desktop
+# picker and runtime system deps for the $HOME agent/tool installers (bubblewrap for Codex,
+# gnome-keyring for Claude Desktop, libxkbcommon-x11-0 for OpenCode Desktop, python3-tk
+# for Open Terminal desktop tools).
 # keep list sorted
 RUN apt-get update && apt-get install -y --no-install-recommends \
     breeze-icon-theme \
+    bubblewrap \
     featherpad \
+    gnome-keyring \
     gnome-screenshot \
     gnome-session-flashback \
     gnome-terminal \
     libqt5svg5 \
+    libxkbcommon-x11-0 \
     lxqt-core \
     lxqt-menu-data \
     openbox \
+    python3-tk \
     qterminal \
     screengrab \
     scrot \

@@ -349,8 +349,15 @@ app is still in beta; it gives a new home a passwordless keyring for the app's s
 
 #### Prebuilt images (GHCR)
 
+The [Release Unified Desktops Image](../.github/workflows/release-desktops-image.yml)
+workflow builds and publishes a multi-arch (`amd64` and `arm64`) Ubuntu Unified `desktops`
+image (GNOME Flashback + LXQt, with the runtime system dependencies for all `$HOME` agent
+and tool installers preinstalled):
+
+- `ghcr.io/edswarthout/vnc-desktop-ubuntu:desktops-2604`
+
 The [Release Images](../.github/workflows/release-images.yml) workflow builds and publishes
-multi-arch (`amd64` and `arm64`) Ubuntu Podman images to GitHub Container Registry:
+multi-arch (`amd64` and `arm64`) Ubuntu GNOME single-agent images to GitHub Container Registry:
 
 - `ghcr.io/edswarthout/vnc-desktop-ubuntu:gnome-antigravity-2604`
 - `ghcr.io/edswarthout/vnc-desktop-ubuntu:gnome-claude-2604`
@@ -369,8 +376,9 @@ To pull and tag one locally for `d_run` (falls back with a message telling you a
 `d_build` is required if the target isn't published on `$d_registry`):
 
 ```bash
+d_target=desktops d_pull
+# or single-agent images:
 d_target=gnome-antigravity d_pull
-# or:
 d_target=gnome-claude d_pull
 d_target=gnome-codex d_pull
 d_target=gnome-opencode d_pull

@@ -1,9 +1,26 @@
 # Unified Multi-Desktop Layer (`container/desktops/`)
 
 Self-contained Layer 2 target (`d_target=desktops`) that co-installs **GNOME Flashback**
-(default) and **LXQt** (X11) in a single image on top of `browser`. Pair it with the `$HOME`
-GUI app installers (`install_*_desktop`) and sequential shared homes (`d_home_name`) to run
-multiple desktops and GUI apps from one image.
+(default) and **LXQt** (X11) in a single image on top of `browser`, along with the runtime
+system dependencies needed by the `$HOME` agent and tool installers (`bubblewrap` for
+Codex Desktop, `gnome-keyring` for Claude Desktop, `libxkbcommon-x11-0` for OpenCode
+Desktop, and `python3-tk` for Open Terminal desktop tools). Pair it with the `$HOME` GUI
+app installers (`install_*_desktop`) and sequential shared homes (`d_home_name`) to run
+multiple desktops and agent apps from one image.
+
+## Prebuilt image (GHCR)
+
+The [Release Unified Desktops Image](../../.github/workflows/release-desktops-image.yml)
+workflow builds and publishes a multi-arch (`amd64` and `arm64`) Ubuntu 26.04 image:
+
+- `ghcr.io/edswarthout/vnc-desktop-ubuntu:desktops-2604`
+
+```bash
+source env.rc
+d_target=desktops d_pull
+d_select 1; d_target=desktops d_run
+d_target=desktops d_exec install_antigravity_desktop   # or install_claude_desktop, install_codex_desktop, ...
+```
 
 ## Supported distros
 
