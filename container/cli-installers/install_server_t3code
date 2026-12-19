@@ -1,5 +1,6 @@
 #!/bin/bash
-# install_t3code: the T3 Code CLI (t3, a web GUI for coding agents such as Claude Code),
+# install_server_t3code: T3 Code (t3) — categorized as `server` because it runs a local
+# web GUI server on 127.0.0.1:3773 controlling coding-agent CLIs (such as Claude Code),
 # run as the user. T3's installer (sh, tar, sha256sum, curl) unpacks a self-contained
 # release (~500 MB, no Node needed) into ~/.t3/runtime/versions/<version> and writes a
 # launcher ~/.local/bin/t3 (on PATH), both on the home volume; `t3 update` updates it.

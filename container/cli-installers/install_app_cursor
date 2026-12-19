@@ -1,5 +1,5 @@
 #!/bin/bash
-# install_cursor_desktop: install Cursor editor into ~/.local/ without root.
+# install_app_cursor: install Cursor editor into ~/.local/ without root.
 # Extracts Cursor's official Linux .deb into ~/.local/opt/cursor (works on Debian/Ubuntu,
 # Fedora, Arch, and NGC), writes ~/.local/bin/cursor and desktop entries.
 # Persists across image rebuilds and shared homes; works on amd64 and arm64.
@@ -16,7 +16,7 @@ WRAPPER="$BIN_DIR/cursor"
 
 usage() {
     cat <<'EOF'
-Usage: install_cursor_desktop [--xai-sdk] [--uninstall | -h | --help]
+Usage: install_app_cursor [--xai-sdk] [--uninstall | -h | --help]
 
 Extracts Cursor editor into ~/.local/opt/cursor, writes a launcher
 ~/.local/bin/cursor, and registers desktop menu entries in
@@ -40,9 +40,9 @@ for arg in "$@"; do
         --uninstall)
             rm -rf "$APP_DIR" "$VENV_DIR" "$WRAPPER" \
                 "$APP_ENTRY_DIR/cursor.desktop" "$APP_ENTRY_DIR/cursor-url-handler.desktop"
-            echo "install_cursor_desktop: removed $APP_DIR and launchers (kept ~/.config/)"
+            echo "install_app_cursor: removed $APP_DIR and launchers (kept ~/.config/)"
             exit 0 ;;
-        *) echo "install_cursor_desktop: unknown argument: $arg" >&2; usage >&2; exit 2 ;;
+        *) echo "install_app_cursor: unknown argument: $arg" >&2; usage >&2; exit 2 ;;
     esac
 done
 
@@ -82,7 +82,7 @@ if [ -z "$url" ]; then
     case "$(uname -m)" in
         x86_64)  arch=x64 ;;
         aarch64) arch=arm64 ;;
-        *) echo "install_cursor_desktop: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+        *) echo "install_app_cursor: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
     esac
     url="https://api2.cursor.sh/updates/download/golden/linux-${arch}-deb/cursor/latest"
 fi
@@ -90,7 +90,7 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-echo "install_cursor_desktop: downloading $url"
+echo "install_app_cursor: downloading $url"
 curl -fsSLo "$tmp/cursor.deb" "$url"
 mkdir -p "$tmp/root"
 extract_deb "$tmp/cursor.deb" "$tmp/root"
@@ -99,7 +99,7 @@ app_src=""
 for d in "$tmp/root/usr/share/cursor" "$tmp/root/opt/Cursor" "$tmp/root/opt/cursor"; do
     if [ -d "$d" ] && [ -x "$d/cursor" ]; then app_src="$d"; break; fi
 done
-[ -n "$app_src" ] || { echo "install_cursor_desktop: could not locate cursor binary in .deb" >&2; exit 1; }
+[ -n "$app_src" ] || { echo "install_app_cursor: could not locate cursor binary in .deb" >&2; exit 1; }
 
 mkdir -p "$(dirname "$APP_DIR")" "$BIN_DIR" "$APP_ENTRY_DIR"
 rm -rf "${APP_DIR}.old"
@@ -109,9 +109,9 @@ rm -rf "${APP_DIR}.old"
 
 missing=$(ldd "$APP_DIR/cursor" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u || true)
 if [ -n "$missing" ]; then
-    echo "install_cursor_desktop: warning: missing shared libraries:" >&2
+    echo "install_app_cursor: warning: missing shared libraries:" >&2
     printf '  %s\n' "$missing" >&2
-    echo "install_cursor_desktop: install missing packages with: vnc-pkg install <pkg>" >&2
+    echo "install_app_cursor: install missing packages with: vnc-pkg install <pkg>" >&2
 fi
 
 cat > "$WRAPPER" <<'EOF'
@@ -163,12 +163,12 @@ if [ "$install_xai_sdk" -eq 1 ]; then
         venv_args+=(--system-site-packages)
         pip_args+=(-c /etc/pip/constraint.txt)
     fi
-    echo "install_cursor_desktop: installing xai-sdk into $VENV_DIR"
+    echo "install_app_cursor: installing xai-sdk into $VENV_DIR"
     "$uv_bin" "${venv_args[@]}" "$VENV_DIR"
     "$uv_bin" "${pip_args[@]}" "xai-sdk${XAI_SDK_VERSION:+==${XAI_SDK_VERSION}}"
     "$VENV_DIR/bin/python" -c 'import xai_sdk; print("xai_sdk", xai_sdk.__version__)'
-    echo "install_cursor_desktop: SDK ready (activate with: source $VENV_DIR/bin/activate)"
+    echo "install_app_cursor: SDK ready (activate with: source $VENV_DIR/bin/activate)"
 fi
 
-echo "install_cursor_desktop: installed to $APP_DIR"
-echo "install_cursor_desktop: run 'cursor' or launch from the application menu"
+echo "install_app_cursor: installed to $APP_DIR"
+echo "install_app_cursor: run 'cursor' or launch from the application menu"

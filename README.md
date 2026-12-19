@@ -35,16 +35,19 @@ For standard (non-NGC) Linux desktops, a single **Unified `desktops` image**
 
 ## Install agent desktops, CLIs, and tools into `$HOME`
 
-Run any of these inside the container (in a terminal or via `d_exec`). All GUI
-installers support **amd64 and arm64**, add container-safe launchers (`--no-sandbox`,
+Run any of these inside the container (in a terminal or via `d_exec`). Scripts follow
+`install_<type>_<name>` (`app`, `browser`, `cli`, `server`; `desktop` is reserved for
+Desktop Environments, and `agy` is used for user-entered Antigravity commands). All GUI
+app installers support **amd64 and arm64**, add container-safe launchers (`--no-sandbox`,
 `--password-store=basic`, conditional `--use-angle=swiftshader`), and accept
 `--uninstall` (keeping `~/.config/`).
 
-| Category | Installers |
-|----------|------------|
-| **Agent desktop apps** | `install_antigravity_desktop` (App + Python SDK in `~/.local/opt/agy-venv`), `install_claude_desktop`, `install_codex_desktop`, `install_opencode_desktop`, `install_cursor_desktop` (`--xai-sdk` optional) |
-| **Agent CLIs** | `install_claude` (Claude Code), `install_agy` (Antigravity CLI), `install_opencode`, `install_codex`, `install_grok`, `install_t3code` |
-| **Desktop & container tools** | `install_podman_desktop`, `install_browser_helium`, `install_tether_desktop` (Open WebUI Tether), `install_open_terminal` (Open WebUI Open Terminal) |
+| Type | Installers |
+|------|------------|
+| **Apps (`install_app_*`)** | `install_app_agy` (Antigravity App + Python SDK in `~/.local/opt/agy-venv`), `install_app_claude`, `install_app_codex`, `install_app_opencode`, `install_app_cursor` (`--xai-sdk` optional), `install_app_podman` (Podman Desktop), `install_app_tether` (Open WebUI Tether) |
+| **CLIs (`install_cli_*`)** | `install_cli_claude` (Claude Code), `install_cli_agy` (Antigravity CLI), `install_cli_opencode`, `install_cli_codex`, `install_cli_grok` |
+| **Browsers (`install_browser_*`)** | `install_browser_helium` (Helium browser) |
+| **Servers (`install_server_*`)** | `install_server_openterminal` (Open WebUI Open Terminal server), `install_server_t3code` (T3 Code — local web server controlling coding-agent CLIs) |
 
 ## NVIDIA NGC GPU desktops
 
@@ -116,8 +119,8 @@ Then install whichever agent apps or CLIs you want inside the instance (from a d
 terminal or from the host with `d_exec`):
 
 ```bash
-d_target=desktops d_exec install_claude
-d_target=desktops d_exec install_antigravity_desktop
+d_target=desktops d_exec install_cli_claude
+d_target=desktops d_exec install_app_agy
 ```
 
 **Or build locally** (with shared apt cache):

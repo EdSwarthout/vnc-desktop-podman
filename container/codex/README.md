@@ -38,7 +38,7 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
   doesn't depend on an unlockable keyring), and conditional `--use-angle=swiftshader`
   (SwiftShader Vulkan WebGL/compositing on Xvnc without GLX/EGL errors). Basic storage
   keeps app secrets in the user's home configuration.
-- **`install_codex`** installs the standalone Codex CLI into `~/.local/bin/codex` for
+- **`install_cli_codex`** installs the standalone Codex CLI into `~/.local/bin/codex` for
   terminal use. The desktop app also bundles Codex.
 - `bubblewrap` is installed for Codex's local command sandbox.
 - The base image includes `git`, `gh`, `jq`, `nodejs`/`npm`, Python, `fd-find` (`fdfind`
@@ -49,7 +49,7 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
 The app package changes when the image is rebuilt. Use `d_target=lxqt-codex d_build_fresh`
 (or `gnome-codex`) or `d_build --no-cache` to fetch a current package. The desktop package
 manager updater cannot install system packages without root. The Codex CLI installed by
-`install_codex` is independently managed in the home directory.
+`install_cli_codex` is independently managed in the home directory.
 
 ## Starting it from a script
 

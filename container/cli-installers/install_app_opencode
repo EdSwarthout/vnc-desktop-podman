@@ -1,5 +1,5 @@
 #!/bin/bash
-# install_opencode_desktop: install OpenCode Desktop into ~/.local/ without root.
+# install_app_opencode: install OpenCode Desktop into ~/.local/ without root.
 # Extracts the official Linux .deb into ~/.local/opt/OpenCode (works on Debian/Ubuntu,
 # Fedora, Arch, and NGC), writes ~/.local/bin/ai.opencode and desktop entries.
 # Persists across image rebuilds and shared homes; works on amd64 and arm64.
@@ -16,7 +16,7 @@ CLI_LINK="$BIN_DIR/opencode"
 
 usage() {
     cat <<'EOF'
-Usage: install_opencode_desktop [--uninstall | -h | --help]
+Usage: install_app_opencode [--uninstall | -h | --help]
 
 Extracts OpenCode Desktop into ~/.local/opt/OpenCode, writes a launcher
 ~/.local/bin/ai.opencode (and ~/.local/bin/opencode symlink if absent), and
@@ -34,10 +34,10 @@ case "${1:-}" in
             "$APP_ENTRY_DIR/ai.opencode.desktop.desktop" \
             "$APP_ENTRY_DIR/opencode-desktop.desktop"
         [ -L "$CLI_LINK" ] && rm -f "$CLI_LINK"
-        echo "install_opencode_desktop: removed $APP_DIR and launchers (kept ~/.config/)"
+        echo "install_app_opencode: removed $APP_DIR and launchers (kept ~/.config/)"
         exit 0 ;;
     '') ;;
-    *) echo "install_opencode_desktop: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+    *) echo "install_app_opencode: unknown argument: $1" >&2; usage >&2; exit 2 ;;
 esac
 
 extract_deb() {
@@ -76,7 +76,7 @@ if [ -z "$url" ]; then
     case "$(uname -m)" in
         x86_64)  deb_arch=amd64 ;;
         aarch64) deb_arch=arm64 ;;
-        *) echo "install_opencode_desktop: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+        *) echo "install_app_opencode: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
     esac
     url="https://opencode.ai/update/api/latest/desktop/opencode/opencode-desktop-linux-${deb_arch}.deb"
 fi
@@ -84,7 +84,7 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-echo "install_opencode_desktop: downloading $url"
+echo "install_app_opencode: downloading $url"
 curl -fsSLo "$tmp/opencode.deb" "$url"
 mkdir -p "$tmp/root"
 extract_deb "$tmp/opencode.deb" "$tmp/root"
@@ -113,7 +113,7 @@ elif [ -x "$tmp/root/opt/OpenCode/ai.opencode" ] && [ ! -L "$tmp/root/opt/OpenCo
     app_bin="$APP_DIR/ai.opencode"
     cli_bin="$APP_DIR/resources/opencode-cli"
 else
-    echo "install_opencode_desktop: unrecognized OpenCode package layout" >&2
+    echo "install_app_opencode: unrecognized OpenCode package layout" >&2
     exit 1
 fi
 
@@ -124,11 +124,11 @@ if [ "$layout" = rune ] && command -v ldconfig >/dev/null 2>&1 \
 }libxkbcommon-x11.so.0 (needed on X11: libxkbcommon-x11-0 / libxkbcommon-x11)"
 fi
 if [ -n "$missing" ]; then
-    echo "install_opencode_desktop: warning: missing shared libraries:" >&2
+    echo "install_app_opencode: warning: missing shared libraries:" >&2
     while IFS= read -r lib; do
         printf '  %s\n' "$lib" >&2
     done <<< "$missing"
-    echo "install_opencode_desktop: install missing packages with: vnc-pkg install <pkg>" >&2
+    echo "install_app_opencode: install missing packages with: vnc-pkg install <pkg>" >&2
 fi
 
 if [ "$layout" = rune ]; then
@@ -170,5 +170,5 @@ for f in "$tmp/root/usr/share/applications/"*.desktop; do
     sed "s|^Exec=[^ ]*|Exec=$WRAPPER|" "$f" > "$out"
 done
 
-echo "install_opencode_desktop: installed to $APP_DIR"
-echo "install_opencode_desktop: run 'ai.opencode' or launch from the application menu"
+echo "install_app_opencode: installed to $APP_DIR"
+echo "install_app_opencode: run 'ai.opencode' or launch from the application menu"

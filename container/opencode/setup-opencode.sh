@@ -60,7 +60,7 @@ done
 
 # The terminal UI: `opencode` is the desktop app's bundled CLI (one copy in the image),
 # ahead of /usr/bin/opencode (the 2.6.4+ desktop binary) on PATH.
-# install_opencode (from the cli-installers overlay, run as the user like install_claude)
+# install_cli_opencode (from the cli-installers overlay, run as the user like install_cli_claude)
 # installs opencode's own build in ~/.opencode/bin, which wins on PATH from the next
 # shell on.
 ln -sf "$cli_bin" /usr/local/bin/opencode

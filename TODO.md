@@ -85,3 +85,17 @@ Moved from the `wayland-desktops` skill; see it for how these desktops work.
 - GPU: AMD render nodes are untested (top-level Intel: `hyprland` on hwd23 passed).
 - Arch `labwc`/`hyprland`: drop `neatvnc-rebuild` once Arch's neatvnc has `8057ec4`; Omarchy as a target.
 - Dropped: KMS on vkms (host modprobe, root fakes, 1024x768, CPU anyway).
+
+## Desktop Environment (DE) install scripts (`install_desktop_*`)
+
+GUI application installers under `container/cli-installers/` use the `install_app_*`
+prefix so that `desktop` stays unambiguous and reserved for **Desktop Environments (DEs)**
+— the full graphical workspace, window manager, and system suite. Add DE install scripts
+to extend the unified `desktops` image beyond its current `lxqt` and `gnome-flashback`
+sessions.
+
+## Browser CLI control feature (`container/chrome/install_chrome_devtools`)
+
+Fold `container/chrome/install_chrome_devtools` (currently specific to the `devtools`
+image in `container/chrome/`) into a broader browser CLI control feature covering
+browser automation, DevTools/MCP wiring, and CLI control across images.

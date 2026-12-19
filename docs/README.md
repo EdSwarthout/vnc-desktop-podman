@@ -31,7 +31,7 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `container/desktops/` | Unified multi-desktop target (`d_target=desktops`, Ubuntu & NVIDIA NGC): co-installs GNOME Flashback + LXQt (X11) with `d_desktop=gnome\|lxqt` and live `vnc-switch-desktop` ([README](../container/desktops/README.md)) |
 | `container/opencode/`, `antigravity/`, `claude/`, `codex/`, `grok/` | [Agent desktops](#agent-desktops): a `Containerfile` with one stage per distro, built on a desktop, and a README |
 | `container/chrome/` | `devtools`: a `Containerfile` and `install_chrome_devtools`, Ubuntu's `gnome` + Chrome Canary and browser tools |
-| `container/cli-installers/` | CLI (`install_claude`, `install_agy`, `install_opencode`, `install_codex`, `install_grok`, `install_t3code`) and `$HOME` GUI app (`install_{podman,antigravity,opencode,codex,cursor,claude,tether}_desktop`, `install_browser_helium`, `install_open_terminal`) installers, plus the overlay stage (`Containerfile`, `env.rc`: `d_build_cli_installers`, `d_cli_installers`) that puts them in `/usr/local/bin` on every image you `d_build` or `d_pull` (see [CLI installers](#cli-installers)) |
+| `container/cli-installers/` | `$HOME` installers named `install_<type>_<name>`: `cli` (`install_cli_{claude,agy,opencode,codex,grok}`), `app` (`install_app_{podman,agy,opencode,codex,cursor,claude,tether}`), `browser` (`install_browser_helium`), and `server` (`install_server_{openterminal,t3code}`), plus the overlay stage (`Containerfile`, `env.rc`: `d_build_cli_installers`, `d_cli_installers`) that puts them in `/usr/local/bin` on every image you `d_build` or `d_pull` (see [CLI installers](#cli-installers)) |
 | `container/start.sh` | Container entrypoint (all images): first-boot setup, starts the VNC session if the stage has one |
 | `container/sshd/` | User SSH server (Dropbear on port 2222, keys only, in every `base` stage): `sshd-start.sh`, `sshd-setup`, `session-env.sh`, and `env.rc` (`d_ssh`, `d_ssh_enroll`) |
 | `container/nvidia/` | NVIDIA NGC distros (`d_distro=nvpt`, `nvjax`, `nvcdl`): a `Containerfile` building each distro's `browser` base (stage `nvidia`: TigerVNC/noVNC, Chrome, Dropbear SSH, `uv`, nested podman and `vnc-pkg`; then `nvpt`, `nvjax`, `nvcdl`) and `env.rc` (tables, `d_gpu`, `d_nvidia_shm_size`); `lxqt`, `gnome` and `*-antigravity` layer on top; see [Distros](#distros) |
@@ -313,10 +313,10 @@ run beside the distro's plain desktops. Every image also has the
 | Target | Adds | Desktop & distros | VNC / noVNC (host) | README |
 |--------|------|-------------------|--------------------|--------|
 | `lxqt-opencode`, `gnome-opencode` | OpenCode Desktop and the `opencode` terminal UI | LXQt (ubuntu, fedora), GNOME Flashback (ubuntu) | 7150+N / 6330+N | [container/opencode](../container/opencode/README.md) |
-| `lxqt-antigravity`, `gnome-antigravity` | Google Antigravity App and its Python SDK (`install_agy` for the `agy` CLI) | LXQt (ubuntu, fedora), GNOME Flashback (ubuntu) | 7200+N / 6380+N | [container/antigravity](../container/antigravity/README.md) |
+| `lxqt-antigravity`, `gnome-antigravity` | Google Antigravity App and its Python SDK (`install_cli_agy` for the `agy` CLI) | LXQt (ubuntu, fedora), GNOME Flashback (ubuntu) | 7200+N / 6380+N | [container/antigravity](../container/antigravity/README.md) |
 | `gnome-claude` | the Claude desktop app (`claude-desktop`, beta) | GNOME Flashback (ubuntu) | 7400+N / 6580+N | [container/claude](../container/claude/README.md) |
 | `lxqt-codex`, `gnome-codex` | ChatGPT desktop app with Codex (preview) | LXQt (ubuntu, fedora), GNOME (ubuntu, debian) | 7500+N / 6630+N | [container/codex](../container/codex/README.md) |
-| `gnome-grok` | Cursor editor and xAI Python SDK (`xai-sdk`) (`install_grok` for the Grok Build CLI) | GNOME Flashback (ubuntu) | 7550+N / 6680+N | [container/grok](../container/grok/README.md) |
+| `gnome-grok` | Cursor editor and xAI Python SDK (`xai-sdk`) (`install_cli_grok` for the Grok Build CLI) | GNOME Flashback (ubuntu) | 7550+N / 6680+N | [container/grok](../container/grok/README.md) |
 
 ```bash
 d_target=lxqt-opencode d_build                  # builds vnc-desktop-ubuntu:lxqt-2604 first (lxqt-oc also works)
@@ -525,52 +525,52 @@ by a small overlay layer (`container/cli-installers/Containerfile`), last, befor
 installer rebuilds only that layer (`d_cli_installers=0` turns it off;
 `d_build_cli_installers` reapplies it). They are self-contained, so they also run
 from anywhere, for example straight from a checkout:
-`container/cli-installers/install_claude`. Run them as yourself (in a terminal on the
-desktop, or with `d_exec`): each runs its vendor's installer into the home, where the
-tool persists across rebuilds and updates itself.
+`container/cli-installers/install_cli_claude`. Scripts follow
+`install_<type>_<name>` (`app`, `browser`, `cli`, `server`; `desktop` is reserved for
+Desktop Environments, and `agy` is used for user-entered Antigravity references). Run
+them as yourself (in a terminal on the desktop, or with `d_exec`): each installs into
+the home volume, where the tool persists across rebuilds and updates itself (or upgrades
+in place on re-run).
 
 | Installer | Installs | Then |
 |-----------|----------|------|
-| `install_claude` | [Claude Code](https://claude.com/claude-code), `~/.local/bin/claude` | `claude` |
-| `install_agy` | the [Antigravity](https://antigravity.google) CLI, `~/.local/bin/agy` | `agy` |
-| `install_opencode` | [OpenCode](https://opencode.ai)'s own build, `~/.opencode/bin` (first on PATH via `~/.bashrc`) | `opencode` |
-| `install_codex` | [OpenAI Codex CLI](https://github.com/openai/codex), `~/.local/bin/codex` | `codex` |
-| `install_grok` | xAI's [Grok Build](https://grok.com/product/build/install.sh) unified CLI (`agent-host`, `grok`, `agent`, `gork`, `cursor-agent` in `~/.local/bin`) | `grok`; `grok update` |
-| `install_t3code` | [T3 Code](https://t3.codes), a web GUI for coding agents: a release in `~/.t3/runtime/versions/<v>` (~500 MB) and `~/.local/bin/t3` | `t3`; `t3 update` |
+| `install_cli_claude` | [Claude Code](https://claude.com/claude-code), `~/.local/bin/claude` | `claude` |
+| `install_cli_agy` | the [Antigravity](https://antigravity.google) CLI, `~/.local/bin/agy` | `agy` |
+| `install_cli_opencode` | [OpenCode](https://opencode.ai)'s own build, `~/.opencode/bin` (first on PATH via `~/.bashrc`) | `opencode` |
+| `install_cli_codex` | [OpenAI Codex CLI](https://github.com/openai/codex), `~/.local/bin/codex` | `codex` |
+| `install_cli_grok` | xAI's [Grok Build](https://grok.com/product/build/install.sh) unified CLI (`agent-host`, `grok`, `agent`, `gork`, `cursor-agent` in `~/.local/bin`) | `grok`; `grok update` |
 
 A new home's `~/.bashrc` puts `~/.local/bin` on PATH when it exists, so these work
 in the next shell. Notes:
-- `install_grok X.Y.Z` installs that version; `GROK_CHANNEL=alpha install_grok` the
-  alpha channel. It runs `https://grok.com/product/build/install.sh` (which also links
-  `~/.local/bin/cursor-agent` for Cursor's `cursor agent` shim). On first launch `grok`
-  opens Chrome to sign in (`grok login --device-auth` without one).
-- `T3CODE_VERSION=X.Y.Z` or `T3CODE_CHANNEL=nightly` for `install_t3code`. `t3`
-  serves the GUI on `http://127.0.0.1:3773` (inside the instance) and prints a
-  pairing URL: it opens no browser here, so open that URL in Chrome in the
-  instance. The agents it drives are CLIs on PATH (`install_claude`). `t3 up` and
-  `t3 service` need a systemd user session, which the instance doesn't have.
+- `install_cli_grok X.Y.Z` installs that version; `GROK_CHANNEL=alpha install_cli_grok`
+  the alpha channel. It runs `https://grok.com/product/build/install.sh` (which also
+  links `~/.local/bin/cursor-agent` for Cursor's `cursor agent` shim). On first launch
+  `grok` opens Chrome to sign in (`grok login --device-auth` without one).
 
-#### `$HOME` GUI app installers
+#### `$HOME` GUI app, browser, and server installers
 
 The same overlay also includes architecture-neutral (`amd64` + `arm64`) user-space
-installers that unpack GUI desktop apps into `~/.local/opt/<app>` (without root), write a
-container-safe wrapper (`--no-sandbox --password-store=basic`, plus conditional
-`--use-angle=swiftshader`) in `~/.local/bin/`, and
-register a desktop menu entry in `~/.local/share/applications/`. They persist across image
-rebuilds and shared homes (`d_home_name`), add 0 MB to base images, and accept `--uninstall`
-(removes binaries/launchers while keeping `~/.config/`). Re-running upgrades in place.
+installers that unpack GUI apps and browsers into `~/.local/opt/<app>` (without root),
+write a container-safe wrapper (`--no-sandbox --password-store=basic`, plus conditional
+`--use-angle=swiftshader`) in `~/.local/bin/`, and register a desktop menu entry in
+`~/.local/share/applications/` (using `install_app_*` so `desktop` stays reserved for
+Desktop Environments), as well as local server installers (`install_server_*`). They
+persist across image rebuilds and shared homes (`d_home_name`), add 0 MB to base images,
+and accept `--uninstall` where noted (removes binaries/launchers while keeping
+`~/.config/`). Re-running upgrades in place.
 
 | Installer | Installs | Launcher |
 |-----------|----------|----------|
-| `install_podman_desktop` | [Podman Desktop](https://podman-desktop.io) (`~/.local/opt/podman-desktop`); wrapper points `XDG_RUNTIME_DIR` at `/run/user/<uid>` (tmpfs mounted by `d_run`) so Podman Desktop finds its local Podman socket | `podman-desktop` |
-| `install_antigravity_desktop` | Google Antigravity App (`~/.local/opt/Antigravity`) + `google-antigravity` Python SDK in `~/.local/opt/agy-venv` via `uv` (`--no-sdk` to skip; respects NGC `/etc/pip/constraint.txt`) | `antigravity` |
-| `install_opencode_desktop` | OpenCode Desktop (`~/.local/opt/OpenCode`) + `~/.local/bin/opencode` CLI symlink (when not already present) | `ai.opencode` |
-| `install_codex_desktop` | ChatGPT / Codex Desktop (`~/.local/opt/chatgpt`; hints `vnc-pkg install bubblewrap` if `bwrap` is absent) | `chatgpt` |
-| `install_cursor_desktop` | Cursor editor (`~/.local/opt/cursor`; pass `--xai-sdk` to also install `xai-sdk` into `~/.local/opt/xai-venv`) | `cursor` |
-| `install_claude_desktop` | Claude Desktop (`~/.local/opt/claude-desktop`, passwordless keyring bootstrap; hints `vnc-pkg install gnome-keyring` if absent) | `claude-desktop` |
-| `install_tether_desktop` | [Open WebUI Tether](https://github.com/open-webui/tether) (`~/.local/opt/tether`, official `.deb`, SHA-256 verified against the GitHub release digest): Open WebUI's desktop companion, which signs in to an Open WebUI server and gives it this desktop's Open Terminal and tools (see [`d_pod`](#run-an-instance)) | `tether` |
-| `install_open_terminal` | [Open Terminal](https://github.com/open-webui/open-terminal), Open WebUI's terminal server, bare metal in this desktop (`uv tool install`): commands, files and, in host desktop mode, screenshots, mouse and keyboard on this X11 desktop, for an Open WebUI server that adds it as a machine. Writes `~/.config/open-terminal/config.toml` (mode 600: a generated API key; `127.0.0.1:8001`) and the launcher `open-terminal-desktop` (`--start`, `--stop`, `--key`); `--autostart` starts it with the session; `--no-desktop` leaves only the API (shell, files, git: no desktop tools or Chrome tab), also in an existing config. The desktop tools need tkinter (`vnc-pkg install python3-tk`) | `open-terminal-desktop` |
+| `install_app_podman` | [Podman Desktop](https://podman-desktop.io) (`~/.local/opt/podman-desktop`); wrapper points `XDG_RUNTIME_DIR` at `/run/user/<uid>` (tmpfs mounted by `d_run`) so Podman Desktop finds its local Podman socket | `podman-desktop` |
+| `install_app_agy` | Google Antigravity App (`~/.local/opt/Antigravity`) + `google-antigravity` Python SDK in `~/.local/opt/agy-venv` via `uv` (`--no-sdk` to skip; respects NGC `/etc/pip/constraint.txt`) | `antigravity` |
+| `install_app_opencode` | OpenCode Desktop (`~/.local/opt/OpenCode`) + `~/.local/bin/opencode` CLI symlink (when not already present) | `ai.opencode` |
+| `install_app_codex` | ChatGPT / Codex Desktop (`~/.local/opt/chatgpt`; hints `vnc-pkg install bubblewrap` if `bwrap` is absent) | `chatgpt` |
+| `install_app_cursor` | Cursor editor (`~/.local/opt/cursor`; pass `--xai-sdk` to also install `xai-sdk` into `~/.local/opt/xai-venv`) | `cursor` |
+| `install_app_claude` | Claude Desktop (`~/.local/opt/claude-desktop`, passwordless keyring bootstrap; hints `vnc-pkg install gnome-keyring` if absent) | `claude-desktop` |
+| `install_app_tether` | [Open WebUI Tether](https://github.com/open-webui/tether) (`~/.local/opt/tether`, official `.deb`, SHA-256 verified against the GitHub release digest): Open WebUI's desktop companion, which signs in to an Open WebUI server and gives it this desktop's Open Terminal and tools (see [`d_pod`](#run-an-instance)) | `tether` |
 | `install_browser_helium` | [Helium](https://helium.computer) browser (`~/.local/opt/helium`, official tarball, SHA-256 verified against the GitHub release digest, GPG when `gpg` exists). Widevine DRM is opt-in through Helium's own prompt the first time a site needs it | `helium` |
+| `install_server_openterminal` | [Open Terminal](https://github.com/open-webui/open-terminal), Open WebUI's terminal server, bare metal in this desktop (`uv tool install`): commands, files and, in host desktop mode, screenshots, mouse and keyboard on this X11 desktop, for an Open WebUI server that adds it as a machine. Writes `~/.config/open-terminal/config.toml` (mode 600: a generated API key; `127.0.0.1:8001`) and the launcher `open-terminal-desktop` (`--start`, `--stop`, `--key`); `--autostart` starts it with the session; `--no-desktop` leaves only the API (shell, files, git: no desktop tools or Chrome tab), also in an existing config. The desktop tools need tkinter (`vnc-pkg install python3-tk`) | `open-terminal-desktop` |
+| `install_server_t3code` | [T3 Code](https://t3.codes) — categorized under `server` because `t3` runs a local web GUI server (`http://127.0.0.1:3773`) controlling coding-agent CLIs on PATH (such as `install_cli_claude`). Unpacks a release in `~/.t3/runtime/versions/<v>` (~500 MB) and `~/.local/bin/t3`. Set `T3CODE_VERSION=X.Y.Z` or `T3CODE_CHANNEL=nightly`; open the printed pairing URL in Chrome in the instance (`t3 up` and `t3 service` need a systemd user session, which the instance doesn't have) | `t3`; `t3 update` |
 
 ## Run an instance
 
@@ -721,10 +721,10 @@ d_pod_ls; d_pod_rm webui       # list; remove the pod and its containers (homes 
   `d_pod` refuses pod-conflicting flags in `d_run_opts`.
 - `d_rm` removes the instance and leaves its pod. `d_run_cmd`, `d_test` and `d_screenshots`
   ignore `d_pod`.
-- Inside the desktop, `install_tether_desktop` installs
+- Inside the desktop, `install_app_tether` installs
   [Open WebUI Tether](https://github.com/open-webui/tether), which gives an Open WebUI
   server this desktop's terminal and tools (sign in to `http://localhost:8080`).
-  `install_open_terminal` does the same without an app: Open Terminal as a server on
+  `install_server_openterminal` does the same without an app: Open Terminal as a server on
   `127.0.0.1:8001`, which Open WebUI in the pod adds as a machine
   (`http://localhost:8001`, key from `open-terminal-desktop --key`).
   The separate `webuipod` project runs Open WebUI and Open Terminal in
@@ -847,7 +847,7 @@ new one and `d_run` again. To go back to the self-signed certificate, unset
 1. **Install Claude Code** (once per instance; it lives in the home dir and
    updates itself):
    ```bash
-   install_claude     # native installer → ~/.local/bin/claude
+   install_cli_claude     # native installer → ~/.local/bin/claude
    claude
    ```
    A new home's `~/.bashrc` puts `~/.local/bin` on PATH when it exists, so tools that

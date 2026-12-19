@@ -191,18 +191,21 @@ jobs:
                          /usr/local/bin/vnc-session.gnome /usr/local/bin/vnc-session.lxqt \
                          /usr/local/bin/vnc-switch-desktop \
                          /usr/local/bin/google-chrome-stable /usr/local/bin/vnc-pkg \
-                         /usr/local/bin/install_claude /usr/local/bin/install_agy \
-                         /usr/local/bin/install_codex /usr/local/bin/install_opencode \
-                         /usr/local/bin/install_grok /usr/local/bin/install_t3code \
-                         /usr/local/bin/install_antigravity_desktop \
-                         /usr/local/bin/install_claude_desktop \
-                         /usr/local/bin/install_codex_desktop \
-                         /usr/local/bin/install_opencode_desktop \
-                         /usr/local/bin/install_cursor_desktop \
-                         /usr/local/bin/install_podman_desktop \
-                         /usr/local/bin/install_tether_desktop \
-                         /usr/local/bin/install_open_terminal \
+                         /usr/local/bin/install_app_agy \
+                         /usr/local/bin/install_app_claude \
+                         /usr/local/bin/install_app_codex \
+                         /usr/local/bin/install_app_cursor \
+                         /usr/local/bin/install_app_opencode \
+                         /usr/local/bin/install_app_podman \
+                         /usr/local/bin/install_app_tether \
                          /usr/local/bin/install_browser_helium \
+                         /usr/local/bin/install_cli_agy \
+                         /usr/local/bin/install_cli_claude \
+                         /usr/local/bin/install_cli_codex \
+                         /usr/local/bin/install_cli_grok \
+                         /usr/local/bin/install_cli_opencode \
+                         /usr/local/bin/install_server_openterminal \
+                         /usr/local/bin/install_server_t3code \
                          /opt/uv/bin/uv; do
                 test -x "$bin"
               done

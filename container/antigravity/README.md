@@ -67,9 +67,9 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
   in a new home shows GNOME's **"Choose password for new keyring"** prompt: set a password
   to encrypt Chrome's saved passwords and cookies on disk, or leave it blank to avoid
   unlock prompts (see [Inside the container](../../docs/README.md#inside-the-container)).
-- **`install_agy`**: installs the Antigravity CLI with Google's installer
+- **`install_cli_agy`**: installs the Antigravity CLI with Google's installer
   (`https://antigravity.google/cli/install.sh`) into `~/.local/bin/agy`, on the home
-  volume, where it updates itself, like `install_claude`. Run it once per home, as
+  volume, where it updates itself, like `install_cli_claude`. Run it once per home, as
   the user. Arguments go to the installer (`--dir PATH`).
 - **Python SDK** ([antigravity-sdk-python](https://github.com/google-antigravity/antigravity-sdk-python)):
   `google-antigravity` from PyPI, whose wheels carry the compiled runtime the SDK runs

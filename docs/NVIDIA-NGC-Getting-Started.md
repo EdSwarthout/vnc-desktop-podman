@@ -18,8 +18,9 @@ Each NGC image is a three-layer build:
 
 1. **Layer 1 — `browser`** (`container/nvidia/Containerfile`): NVIDIA's NGC image plus
    TigerVNC/noVNC, Google Chrome, Dropbear SSH (keys only), `uv` in user-writable
-   `/opt/uv`, coding-agent CLI installers (`install_agy`, `install_claude`,
-   `install_opencode`, `install_codex`, `install_grok`, `install_t3code`), nested
+   `/opt/uv`, coding-agent CLI and server installers (`install_cli_agy`,
+   `install_cli_claude`, `install_cli_opencode`, `install_cli_codex`,
+   `install_cli_grok`, `install_server_t3code`), nested
    rootless Podman, `vnc-pkg`, and the distro's ML/CUDA Python stack.
 2. **Layer 2 — Desktop**: `lxqt` (lightweight) or `gnome` (GNOME Flashback).
 3. **Layer 3 — Agent Desktop** (optional): `lxqt-antigravity` (`lxqt-agy`) or
@@ -355,7 +356,7 @@ included.)
    - Install once per home directory (lives in `~/.local/bin/agy`, persists across
      rebuilds, and updates itself):
      ```bash
-     install_agy
+     install_cli_agy
      agy
      ```
    - Best for lightweight sessions over `d_ssh` or inside a `tmux` split next to

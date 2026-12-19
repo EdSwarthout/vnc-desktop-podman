@@ -5,7 +5,7 @@ Self-contained Layer 2 target (`d_target=desktops`) that co-installs **GNOME Fla
 system dependencies needed by the `$HOME` agent and tool installers (`bubblewrap` for
 Codex Desktop, `gnome-keyring` for Claude Desktop, `libxkbcommon-x11-0` for OpenCode
 Desktop, and `python3-tk` for Open Terminal desktop tools). Pair it with the `$HOME` GUI
-app installers (`install_*_desktop`) and sequential shared homes (`d_home_name`) to run
+app installers (`install_app_*`) and sequential shared homes (`d_home_name`) to run
 multiple desktops and agent apps from one image.
 
 ## Prebuilt image (GHCR)
@@ -19,7 +19,7 @@ workflow builds and publishes a multi-arch (`amd64` and `arm64`) Ubuntu 26.04 im
 source env.rc
 d_target=desktops d_pull
 d_select 1; d_target=desktops d_run
-d_target=desktops d_exec install_antigravity_desktop   # or install_claude_desktop, install_codex_desktop, ...
+d_target=desktops d_exec install_app_agy               # or install_app_claude, install_app_codex, ...
 ```
 
 ## Supported distros

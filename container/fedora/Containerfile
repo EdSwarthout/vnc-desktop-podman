@@ -139,7 +139,7 @@ RUN old=$(getent passwd "${USER_UID}" | cut -d: -f1) \
     && visudo -cf "/etc/sudoers.d/${USERID}"
 
 # A new home's .bashrc is /etc/skel's (start.sh's first boot). Unlike Debian's and
-# Ubuntu's, Fedora's already puts ~/.local/bin (install_claude, t3, …) on PATH for
+# Ubuntu's, Fedora's already puts ~/.local/bin (install_cli_claude, t3, …) on PATH for
 # non-login shells; the grep fails the build if that changes.
 RUN grep -q '\.local/bin' /etc/skel/.bashrc
 

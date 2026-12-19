@@ -1,5 +1,5 @@
 #!/bin/bash
-# install_podman_desktop: install Podman Desktop into ~/.local/ (home volume) without root.
+# install_app_podman: install Podman Desktop into ~/.local/ (home volume) without root.
 # Persists across image rebuilds and shared homes; works on amd64 and arm64.
 # The wrapper points XDG_RUNTIME_DIR at /run/user/<uid> (mounted by d_run) so Podman
 # Desktop's Linux extension finds /run/user/<uid>/podman/podman.sock without colliding
@@ -16,7 +16,7 @@ DESKTOP_FILE="$APP_ENTRY_DIR/podman-desktop.desktop"
 
 usage() {
     cat <<'EOF'
-Usage: install_podman_desktop [--uninstall | -h | --help]
+Usage: install_app_podman [--uninstall | -h | --help]
 
 Installs Podman Desktop into ~/.local/opt/podman-desktop, writes a launcher
 ~/.local/bin/podman-desktop (configured for /run/user/<uid>/podman/podman.sock),
@@ -32,10 +32,10 @@ case "${1:-}" in
     -h|--help) usage; exit 0 ;;
     --uninstall)
         rm -rf "$APP_DIR" "$WRAPPER" "$DESKTOP_FILE"
-        echo "install_podman_desktop: removed $APP_DIR, $WRAPPER, $DESKTOP_FILE (kept ~/.config/)"
+        echo "install_app_podman: removed $APP_DIR, $WRAPPER, $DESKTOP_FILE (kept ~/.config/)"
         exit 0 ;;
     '') ;;
-    *) echo "install_podman_desktop: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+    *) echo "install_app_podman: unknown argument: $1" >&2; usage >&2; exit 2 ;;
 esac
 
 url="${PODMAN_DESKTOP_TGZ:-}"
@@ -43,7 +43,7 @@ if [ -z "$url" ]; then
     case "$(uname -m)" in
         x86_64)  arch=x64 ;;
         aarch64) arch=arm64 ;;
-        *) echo "install_podman_desktop: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+        *) echo "install_app_podman: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
     esac
     if [ -n "${PODMAN_DESKTOP_VERSION:-}" ]; then
         ver="${PODMAN_DESKTOP_VERSION#v}"
@@ -58,7 +58,7 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-echo "install_podman_desktop: downloading $url"
+echo "install_app_podman: downloading $url"
 mkdir -p "$tmp/app"
 curl -fsSL "$url" | tar -xz --strip-components=1 --no-same-owner -C "$tmp/app"
 test -x "$tmp/app/podman-desktop"
@@ -71,9 +71,9 @@ rm -rf "${APP_DIR}.old"
 
 missing=$(ldd "$APP_DIR/podman-desktop" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u || true)
 if [ -n "$missing" ]; then
-    echo "install_podman_desktop: warning: missing shared libraries:" >&2
+    echo "install_app_podman: warning: missing shared libraries:" >&2
     printf '  %s\n' "$missing" >&2
-    echo "install_podman_desktop: install missing packages with: vnc-pkg install <pkg>" >&2
+    echo "install_app_podman: install missing packages with: vnc-pkg install <pkg>" >&2
 fi
 
 cat > "$WRAPPER" <<'EOF'
@@ -139,5 +139,5 @@ Categories=Development;System;
 StartupWMClass=Podman Desktop
 EOF
 
-echo "install_podman_desktop: installed to $APP_DIR"
-echo "install_podman_desktop: run 'podman-desktop' or launch from the application menu"
+echo "install_app_podman: installed to $APP_DIR"
+echo "install_app_podman: run 'podman-desktop' or launch from the application menu"

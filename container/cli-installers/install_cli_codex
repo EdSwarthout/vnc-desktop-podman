@@ -1,5 +1,5 @@
 #!/bin/bash
-# install_codex: OpenAI Codex CLI, run as the user. The standalone installer puts
+# install_cli_codex: OpenAI Codex CLI, run as the user. The standalone installer puts
 # codex in ~/.local/bin (home volume), where it persists across rebuilds. Run the
 # downloaded script from a file so its final interactive launch inherits the terminal
 # instead of stdin from a curl pipe.

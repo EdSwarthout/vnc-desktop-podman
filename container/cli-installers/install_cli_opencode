@@ -1,5 +1,5 @@
 #!/bin/bash
-# install_opencode: opencode's own build of its CLI/TUI, run as the user: ~/.opencode/bin
+# install_cli_opencode: opencode's own build of its CLI/TUI, run as the user: ~/.opencode/bin
 # (home volume), which updates itself; the installer puts that dir first on PATH in
 # ~/.bashrc, so it wins from the next shell on. Arguments go to the installer (e.g.
 # --version X, --no-modify-path).

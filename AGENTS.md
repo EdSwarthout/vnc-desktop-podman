@@ -23,8 +23,9 @@ and nested rootless podman, in three layers:
   `nvcdl`), `gnome-claude` (Ubuntu), `lxqt-codex` (Ubuntu, Fedora), `gnome-codex` (Ubuntu,
   Debian), `gnome-grok` (Ubuntu); plus `devtools` (`container/chrome/` on Ubuntu's `gnome`).
 - **overlays** on the image `d_build`/`d_pull` produces, in order: `container/cli-installers/`
-  (the `install_*` scripts into `/usr/local/bin`; on by default) then `container/user-files/`
-  (`user_files.tar`; opt-in).
+  (the `install_<type>_<name>` scripts into `/usr/local/bin` where `<type>` is `app`,
+  `browser`, `cli`, or `server` — `desktop` is reserved for Desktop Environments; on by
+  default) then `container/user-files/` (`user_files.tar`; opt-in).
 - **pods**: `d_pod=NAME d_run` runs an instance in a podman pod with its sidecars
   (`container/pod/env.rc`, through `d_run`'s `_d_run_net` hook; see `runtime-and-env`).
 
@@ -86,6 +87,11 @@ other UIDs, and host `pids.max` are not testable nested — say so instead of gu
   top-level `env.rc`), not in shared `container/start.sh` or top-level `env.rc` functions
   (see `self-contained-layer` skill).
 - **No legacy compatibility needed**: prefer the clean scheme.
+- **Naming conventions**: `$HOME` installers in `container/cli-installers/` follow
+  `install_<type>_<name>` (`app`, `browser`, `cli`, `server`; `desktop` is reserved for
+  Desktop Environments, enforced by `tests/shellcheck.sh`). Use `agy` for any
+  user-entered reference to Antigravity (e.g. `install_app_agy`, `install_cli_agy`,
+  `*-agy` target aliases).
 - **Docs, CI, and git**:
   - Any new `COPY` source needs a `!` line in `.containerignore`; new shell scripts go in
     a list in `tests/shellcheck.sh` (CI runs it). Keep `bash tests/shellcheck.sh`

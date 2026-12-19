@@ -274,8 +274,8 @@ jobs:
                 [ ! -e /usr/local/share/user_files.tar ]
                 for bin in /usr/local/bin/start.sh /usr/local/bin/vncserver /usr/local/bin/vnc-session \
                            /usr/local/bin/google-chrome-stable /usr/local/bin/vnc-pkg \
-                           /usr/local/bin/install_claude /usr/local/bin/install_agy \
-                           /usr/local/bin/install_codex /usr/local/bin/install_opencode; do
+                           /usr/local/bin/install_cli_claude /usr/local/bin/install_cli_agy \
+                           /usr/local/bin/install_cli_codex /usr/local/bin/install_cli_opencode; do
                   test -x "$bin"
                 done
               '

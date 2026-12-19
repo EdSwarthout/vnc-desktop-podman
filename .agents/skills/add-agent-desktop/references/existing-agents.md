@@ -24,10 +24,10 @@ Packaging notes for existing agent desktops under `container/<agent>/`:
   when `~/.local/share/keyrings/default` is absent (plus conditional `--use-angle=swiftshader`).
 - **`codex`** (`lxqt-codex`, `gnome-codex`; Ubuntu, Debian, Fedora):
   `ubuntu`/`debian` `.deb` and `fedora` `.rpm` stages for OpenAI's ChatGPT desktop app with
-  Codex (preview); shared `setup-chatgpt.sh` wraps Electron for rootless use (`--no-sandbox --password-store=basic` + conditional `--use-angle=swiftshader`). `install_codex`
+  Codex (preview); shared `setup-chatgpt.sh` wraps Electron for rootless use (`--no-sandbox --password-store=basic` + conditional `--use-angle=swiftshader`). `install_cli_codex`
   in `cli-installers/` installs the standalone Codex CLI.
 - **`grok`** (`gnome-grok`; Ubuntu on `gnome`, self-contained `container/grok/env.rc`):
   Cursor editor `.deb` (`linux-x64-deb` / `linux-arm64-deb` via `api2.cursor.sh`, wrapped by
   `setup-cursor.sh` with `--no-sandbox --password-store=basic` + conditional `--use-angle=swiftshader`) plus Python `xai-sdk` in
-  user-owned `/opt/venv` via `uv`. `install_grok` in `cli-installers/` runs
+  user-owned `/opt/venv` via `uv`. `install_cli_grok` in `cli-installers/` runs
   `https://grok.com/product/build/install.sh` (unified `agent-host` + `cursor-agent` link).

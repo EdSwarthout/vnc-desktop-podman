@@ -1,5 +1,5 @@
 #!/bin/bash
-# install_antigravity_desktop: install Google Antigravity App (and by default its Python
+# install_app_agy: install Google Antigravity App (and by default its Python
 # SDK in ~/.local/opt/agy-venv via uv) into ~/.local/ without root.
 # Persists across image rebuilds and shared homes; works on amd64 and arm64.
 # Env overrides: ANTIGRAVITY_VERSION, ANTIGRAVITY_TGZ, ANTIGRAVITY_SDK_VERSION.
@@ -15,7 +15,7 @@ DESKTOP_FILE="$APP_ENTRY_DIR/antigravity.desktop"
 
 usage() {
     cat <<'EOF'
-Usage: install_antigravity_desktop [--no-sdk] [--uninstall | -h | --help]
+Usage: install_app_agy [--no-sdk] [--uninstall | -h | --help]
 
 Installs Google Antigravity App into ~/.local/opt/Antigravity, creates a
 launcher ~/.local/bin/antigravity, registers a desktop entry, and (unless
@@ -36,9 +36,9 @@ for arg in "$@"; do
         --no-sdk) install_sdk=0 ;;
         --uninstall)
             rm -rf "$APP_DIR" "$VENV_DIR" "$WRAPPER" "$DESKTOP_FILE"
-            echo "install_antigravity_desktop: removed $APP_DIR, $VENV_DIR, $WRAPPER, $DESKTOP_FILE (kept ~/.config/)"
+            echo "install_app_agy: removed $APP_DIR, $VENV_DIR, $WRAPPER, $DESKTOP_FILE (kept ~/.config/)"
             exit 0 ;;
-        *) echo "install_antigravity_desktop: unknown argument: $arg" >&2; usage >&2; exit 2 ;;
+        *) echo "install_app_agy: unknown argument: $arg" >&2; usage >&2; exit 2 ;;
     esac
 done
 
@@ -47,7 +47,7 @@ if [ -z "$url" ]; then
     case "$(uname -m)" in
         x86_64)  plat=linux-x64 ;;
         aarch64) plat=linux-arm ;;
-        *) echo "install_antigravity_desktop: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+        *) echo "install_app_agy: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
     esac
     rel=$(curl -fsSL https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/releases \
         | jq -er --arg v "${ANTIGRAVITY_VERSION:-}" \
@@ -58,7 +58,7 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-echo "install_antigravity_desktop: downloading $url"
+echo "install_app_agy: downloading $url"
 mkdir -p "$tmp/app"
 curl -fsSL "$url" | tar -xz --strip-components=1 --no-same-owner -C "$tmp/app"
 bin_name=""
@@ -69,7 +69,7 @@ for cand in antigravity-app antigravity; do
     fi
 done
 if [ -z "$bin_name" ]; then
-    echo "install_antigravity_desktop: executable not found in archive" >&2
+    echo "install_app_agy: executable not found in archive" >&2
     ls -la "$tmp/app" >&2
     exit 1
 fi
@@ -82,9 +82,9 @@ rm -rf "${APP_DIR}.old"
 
 missing=$(ldd "$APP_DIR/$bin_name" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u || true)
 if [ -n "$missing" ]; then
-    echo "install_antigravity_desktop: warning: missing shared libraries:" >&2
+    echo "install_app_agy: warning: missing shared libraries:" >&2
     printf '  %s\n' "$missing" >&2
-    echo "install_antigravity_desktop: install missing packages with: vnc-pkg install <pkg>" >&2
+    echo "install_app_agy: install missing packages with: vnc-pkg install <pkg>" >&2
 fi
 
 cat > "$WRAPPER" <<'EOF'
@@ -124,7 +124,7 @@ if [ "$install_sdk" -eq 1 ]; then
         uv_bin=/opt/uv/bin/uv
     fi
     if [ -z "$uv_bin" ]; then
-        echo "install_antigravity_desktop: installing uv into $BIN_DIR"
+        echo "install_app_agy: installing uv into $BIN_DIR"
         curl -LsSf https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$BIN_DIR" sh
         uv_bin="$BIN_DIR/uv"
     fi
@@ -135,12 +135,12 @@ if [ "$install_sdk" -eq 1 ]; then
         venv_args+=(--system-site-packages)
         pip_args+=(-c /etc/pip/constraint.txt)
     fi
-    echo "install_antigravity_desktop: installing google-antigravity SDK into $VENV_DIR"
+    echo "install_app_agy: installing google-antigravity SDK into $VENV_DIR"
     "$uv_bin" "${venv_args[@]}" "$VENV_DIR"
     "$uv_bin" "${pip_args[@]}" "google-antigravity${ANTIGRAVITY_SDK_VERSION:+==${ANTIGRAVITY_SDK_VERSION}}"
     "$VENV_DIR/bin/python" -c 'from google.antigravity import Agent, LocalAgentConfig'
-    echo "install_antigravity_desktop: SDK ready (activate with: source $VENV_DIR/bin/activate)"
+    echo "install_app_agy: SDK ready (activate with: source $VENV_DIR/bin/activate)"
 fi
 
-echo "install_antigravity_desktop: installed to $APP_DIR"
-echo "install_antigravity_desktop: run 'antigravity' or launch from the application menu"
+echo "install_app_agy: installed to $APP_DIR"
+echo "install_app_agy: run 'antigravity' or launch from the application menu"

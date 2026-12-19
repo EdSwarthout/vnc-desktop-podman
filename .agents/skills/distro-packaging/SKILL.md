@@ -52,18 +52,26 @@ Layer 1 builds `base` → `vnc` → `browser` for each distro:
   builds `vncviewer` 1.16.2 from upstream source in a multi-stage `vncviewer-build` stage
   (Ubuntu 26.04 / Debian 13 ship 1.15); `nvidia/Containerfile` installs SourceForge's
   `ubuntu-24.04LTS/{amd64,arm64}` `xtigervncviewer` 1.16.2 `.deb`.
-- **Agent CLI installers (`container/cli-installers/`)**: `install_claude`, `install_agy`,
-  `install_opencode`, `install_codex`, `install_grok`, `install_t3code` are **not** in the
-  distro stages: `container/cli-installers/{Containerfile,env.rc}` overlays
-  `install_*` into `/usr/local/bin` on the image `d_build`/`d_pull` produces (top-level target
-  only, last before the user-files overlay; `d_cli_installers=0` off,
-  `d_build_cli_installers` reapplies; the release workflows add the same step), so editing
-  an installer rebuilds one small layer. They are self-contained: no lookups relative to
-  their own path and no calls to sibling installers (checked by `tests/shellcheck.sh`), so
-  they run from anywhere. Run by user into the home volume (self-updating,
-  never baked into images). Grok and T3 Code are CLI installers only (no agent desktops).
-  The same folder has the `$HOME` GUI installers (`install_*_desktop`, and
-  `install_browser_helium`; Widevine is left to Helium's own opt-in prompt).
+- **`$HOME` installers (`container/cli-installers/`)**: scripts follow
+  `install_<type>_<name>` (`app`, `browser`, `cli`, `server`; `desktop` is reserved for
+  Desktop Environments, enforced by `tests/shellcheck.sh`; use `agy` for any user-entered
+  reference to Antigravity). They are **not** in the distro stages:
+  `container/cli-installers/{Containerfile,env.rc}` overlays `install_*` into
+  `/usr/local/bin` on the image `d_build`/`d_pull` produces (top-level target only, last
+  before the user-files overlay; `d_cli_installers=0` off, `d_build_cli_installers`
+  reapplies; the release workflows add the same step), so editing an installer rebuilds
+  one small layer. They are self-contained: no lookups relative to their own path and no
+  calls to sibling installers (checked by `tests/shellcheck.sh`), so they run from
+  anywhere. Run by user into the home volume (self-updating or upgrade-in-place, never
+  baked into images):
+  - `cli`: `install_cli_claude`, `install_cli_agy`, `install_cli_opencode`,
+    `install_cli_codex`, `install_cli_grok`
+  - `app`: `install_app_agy`, `install_app_claude`, `install_app_codex`,
+    `install_app_cursor`, `install_app_opencode`, `install_app_podman`,
+    `install_app_tether`
+  - `browser`: `install_browser_helium` (Widevine is left to Helium's own opt-in prompt)
+  - `server`: `install_server_openterminal`, `install_server_t3code` (T3 Code is a local
+    web server controlling coding-agent CLIs)
 - **`user_files.tar`** is no longer baked into Layer 1 (`base`); it is applied as a
   generic top-level overlay by `container/user-files/` (`d_build_user_files`, or
   automatically after `d_pull`/`d_build` when `d_user_files=1` or a dir/tar path). Never

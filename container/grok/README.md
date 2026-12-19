@@ -1,6 +1,6 @@
 # Grok agent desktop (`d_target=gnome-grok`)
 
-Cursor editor, xAI's Grok Build CLI installer (`install_grok`), and the xAI Python SDK
+Cursor editor, xAI's Grok Build CLI installer (`install_cli_grok`), and the xAI Python SDK
 (`xai-sdk`) on Ubuntu's GNOME Flashback (with Google Chrome, TigerVNC/noVNC, nested
 podman and the CLI installers). Stage `ubuntu` of the [`Containerfile`](Containerfile)
 here, built on `vnc-desktop-ubuntu:gnome-2604` and tagged
@@ -40,7 +40,7 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
   on `PATH` and `VIRTUAL_ENV=/opt/venv`. Run `python3 -c 'import xai_sdk'` directly, or
   upgrade/add packages without root via `uv pip install -U xai-sdk` (ephemeral until
   rebuilt; pass `--build-arg XAI_SDK_VERSION=X.Y.Z` to pin).
-- **Grok Build CLI (`install_grok`)**: inherited from `browser`; runs
+- **Grok Build CLI (`install_cli_grok`)**: inherited from `browser`; runs
   `https://grok.com/product/build/install.sh` into `~/.grok` and `~/.local/bin`
   (`grok`, `agent`, `gork`, `agent-host`, and `cursor-agent` for Cursor's `cursor agent`
   shim). Persists on the home volume and updates itself with `grok update`.

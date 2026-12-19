@@ -137,11 +137,11 @@ RUN old=$(getent passwd "${USER_UID}" | cut -d: -f1) \
     && visudo -cf "/etc/sudoers.d/${USERID}"
 
 # A new home's .bashrc is /etc/skel's (start.sh's first boot), which leaves ~/.local/bin to
-# .profile, and a terminal's bash isn't a login shell: add it here too, since install_claude,
+# .profile, and a terminal's bash isn't a login shell: add it here too, since install_cli_claude,
 # t3 and others put their commands there. The grep fails the build if the skel gets it.
 RUN ! grep -q '\.local/bin' /etc/skel/.bashrc \
     && printf '%s\n' '' \
-        '# ~/.local/bin on PATH (also for non-login shells): install_claude, t3, … put commands there' \
+        '# ~/.local/bin on PATH (also for non-login shells): install_cli_claude, t3, … put commands there' \
         'if [ -d "$HOME/.local/bin" ] && [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then' \
         '    export PATH="$HOME/.local/bin${PATH:+:${PATH}}"' \
         'fi' >> /etc/skel/.bashrc

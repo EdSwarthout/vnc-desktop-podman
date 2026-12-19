@@ -5,7 +5,7 @@ app and a terminal UI, on LXQt (with Google Chrome, TigerVNC/noVNC, nested podma
 the CLI installers). Stages `ubuntu` (the `.deb`) and `fedora` (the `.rpm`) of the
 [`Containerfile`](Containerfile) here, built on `vnc-desktop-<distro>:lxqt-<version>` and tagged
 `vnc-desktop-<distro>:lxqt-opencode-<version>`. It builds on amd64 and arm64: the desktop
-package's URL follows the image's architecture, and `install_opencode` installs a
+package's URL follows the image's architecture, and `install_cli_opencode` installs a
 native arm64 CLI on arm64.
 
 ```bash
@@ -50,11 +50,11 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
   on `PATH`, so both stay on the same version. On start the desktop app copies that CLI
   into the home (`~/.local/share/rune-opencode.stable/cli/<version>/`, about 260 MB) and
   runs it as its background server (`opencode-cli serve --service`).
-- **`install_opencode`**: run it as yourself, like `install_claude`. It installs
+- **`install_cli_opencode`**: run it as yourself, like `install_cli_claude`. It installs
   opencode's own build in `~/.opencode/bin` (on the home volume, updates itself) and
   puts that directory first on your PATH in `~/.bashrc`. From the next shell on,
   `opencode` is that copy. Arguments go to opencode's installer, e.g.
-  `install_opencode --version 2.3.2`.
+  `install_cli_opencode --version 2.3.2`.
 - From the base: `fd-find` (`fdfind` on Ubuntu, `fd` on Fedora), `fzf`, `ripgrep`, `git`,
   `gh`, `jq`, `nodejs`/`npm`, `python3`; from the `lxqt` stage: `featherpad`, a GUI text
   editor, to look at and edit what the agent wrote.
@@ -63,7 +63,7 @@ Nested (from inside an instance) it prefixes the parent's VNC port: `<parent por
 
 The image's copy changes only when you rebuild: `d_target=lxqt-opencode d_build_fresh`
 (or `gnome-opencode`), or `d_build --no-cache`. The desktop app's own updater can't
-install a package without root, so its update offers fail. `install_opencode` gives you a
+install a package without root, so its update offers fail. `install_cli_opencode` gives you a
 terminal UI that keeps itself up to date between rebuilds.
 
 ## Starting it from a script

@@ -102,11 +102,11 @@ installers, `gnome-screenshot`, `xprop`/`xwininfo`) plus, in its stage `ubuntu`,
 A model in Open WebUI can drive this desktop's Chrome when the instance is one of its
 machines: Open Terminal lists the skills in the instance's `~/.agents/skills`, and the model
 runs them with its shell tool. No MCP server is needed, and it also works with
-`install_open_terminal --no-desktop`.
+`install_server_openterminal --no-desktop`.
 
 1. In the instance, once:
    ```bash
-   install_open_terminal          # unless it already runs there; or Tether
+   install_server_openterminal    # unless it already runs there; or Tether
    install_chrome_devtools        # skills, including desktop-chrome
    ```
 2. In Open WebUI, add the machine with its key (`open-terminal-desktop --key`), see

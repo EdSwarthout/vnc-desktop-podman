@@ -86,4 +86,14 @@ if grep -nE 'BASH_SOURCE|dirname "?\$0|/usr/local/bin/install_' container/cli-in
     exit 1
 fi
 
+# Every script in container/cli-installers/ must follow install_<type>_<name>
+# (app, browser, cli, server; desktop is reserved for Desktop Environments).
+for f in container/cli-installers/install_*; do
+    base=$(basename "$f")
+    if [[ ! $base =~ ^install_(app|browser|cli|server)_[a-z0-9]+$ ]]; then
+        echo "shellcheck.sh: $f does not match install_<app|browser|cli|server>_<name>" >&2
+        exit 1
+    fi
+done
+
 echo "shellcheck: ${#bash_scripts[@]} bash + ${#sh_scripts[@]} sh scripts clean"

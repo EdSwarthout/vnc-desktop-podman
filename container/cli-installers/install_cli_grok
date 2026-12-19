@@ -1,5 +1,5 @@
 #!/bin/bash
-# install_grok: xAI's Grok Build unified CLI (grok / agent-host), run as the user:
+# install_cli_grok: xAI's Grok Build unified CLI (grok / agent-host), run as the user:
 # ~/.grok/downloads and ~/.local/bin (home volume); it persists and updates itself
 # (`grok update`). Arguments go to the installer (a version X.Y.Z; default the latest).
 # GROK_CHANNEL (stable|alpha) is an env var.
