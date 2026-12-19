@@ -5,11 +5,13 @@ repo_url: https://github.com/EdSwarthout/vnc-desktop-podman
 repo_name: EdSwarthout/vnc-desktop-podman
 
 # Populated by .github/workflows/pages.yml (gitignored) so only docs and screenshots
-# are staged, never .env or user_files/.
-docs_dir: _site_docs
+# are staged, never .env or user_files/. Relative to .github/mkdocs.yml.
+docs_dir: ../_site_docs
+site_dir: ../site
 
 theme:
   name: material
+  favicon: assets/favicon.svg
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default

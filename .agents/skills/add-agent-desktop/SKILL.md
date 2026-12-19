@@ -71,7 +71,7 @@ For packaging notes on existing agents (`opencode`, `antigravity`, `claude`,
    - Update the user guide `docs/README.md`: intro, file table, Images table, Agent desktops table,
      Prebuilt images (if published), `d_all` list, and Day-to-day section.
    - Update the overview `README.md` ("Agent desktops, ready to go" list),
-     `mkdocs.yml` (`nav` → `Agent Desktops`, for the GitHub Pages sidebar TOC), and
+     `.github/mkdocs.yml` (`nav` → `Agent Desktops`, for the GitHub Pages sidebar TOC), and
      `docs/Advantages-article.md`.
    - Update `AGENTS.md`'s intro list of agent desktops (target and distros), the port
      table in the `runtime-and-env` skill, and `references/existing-agents.md`.

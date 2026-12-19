@@ -8,7 +8,8 @@ on:
       - 'docs/**'
       - 'chrome/*.md'
       - 'container/*/README.md'
-      - 'mkdocs.yml'
+      - '.github/mkdocs.yml'
+      - '.github/favicon.svg'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -27,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
 
@@ -37,8 +38,9 @@ jobs:
       - name: Stage documentation files
         run: |
           rm -rf _site_docs
-          mkdir -p _site_docs/docs _site_docs/chrome
+          mkdir -p _site_docs/docs _site_docs/chrome _site_docs/assets
           cp README.md _site_docs/
+          cp .github/favicon.svg _site_docs/assets/favicon.svg
           (cd docs && find . -type f \( -name '*.md' -o -name '*.png' \) -exec cp --parents {} ../_site_docs/docs/ \;)
           cp chrome/*.md _site_docs/chrome/
           for f in container/*/README.md; do
@@ -47,9 +49,9 @@ jobs:
           done
 
       - name: Build site
-        run: mkdocs build --site-dir site
+        run: mkdocs build -f .github/mkdocs.yml
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
@@ -62,4 +64,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
