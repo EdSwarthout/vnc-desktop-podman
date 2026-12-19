@@ -1565,5 +1565,24 @@ else
     fail "d_run no image" "$out"
 fi
 
+# Re-sourcing env.rc clears stale layer settings (e.g. d_pod/d_pod_ports left over from
+# webuipod/env.rc, or d_ssh/d_desktop set in the shell) while still honoring .env values.
+printf 'd_pod=fromenv\nd_ssh=1\n' > "$tmp/layer.env"
+out=$(run_env "container=; source '$repo/env.rc'
+    d_pod=webui; d_pod_ports=(3000:8080 8000:8000); d_pod_share=ipc; d_ssh=1; d_desktop=lxqt; d_gpu=0; d_cli_installers=0; d_user_files=1
+    source '$repo/env.rc'
+    printf 'clean:pod=%s|ports=%d|share=%s|ssh=%s|de=%s|gpu=%s|ci=%s|uf=%s\n' \"\$d_pod\" \"\${#d_pod_ports[@]}\" \"\$d_pod_share\" \"\$d_ssh\" \"\$d_desktop\" \"\$d_gpu\" \"\$d_cli_installers\" \"\$d_user_files\"
+    d_dotenv='$tmp/layer.env' source '$repo/env.rc'
+    printf 'env:pod=%s|ssh=%s\n' \"\$d_pod\" \"\$d_ssh\"
+    d_pod=override; d_dotenv='$tmp/layer.env' source '$repo/env.rc'
+    printf 'env2:pod=%s|ssh=%s\n' \"\$d_pod\" \"\$d_ssh\"" 2>&1)
+if grep -Fxq 'clean:pod=|ports=0|share=net|ssh=0|de=|gpu=auto|ci=1|uf=0' <<< "$out" \
+   && grep -Fxq 'env:pod=fromenv|ssh=1' <<< "$out" \
+   && grep -Fxq 'env2:pod=fromenv|ssh=1' <<< "$out"; then
+    pass "re-sourcing env.rc resets layer settings (d_pod, d_pod_ports, d_ssh, d_desktop, ...) to defaults + .env"
+else
+    fail "re-source layer vars reset" "$out"
+fi
+
 echo "$fails failed"
 [ "$fails" -eq 0 ]

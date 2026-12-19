@@ -44,6 +44,11 @@ source "$_d_rcdir/container/<name>/env.rc"
 ```
 Inside `container/<name>/env.rc`:
 - Add `# shellcheck disable=SC2034,SC2154  # tables and settings belong to ../../env.rc`.
+- **Register user-configurable settings in `_d_layer_vars`**: because `container/<name>/env.rc`
+  runs after `.env`, default each setting with `${var:-default}` (or `declare -p var ... || var=()`)
+  and append its name to `_d_layer_vars+=(...)`. Top-level `env.rc` unsets `_d_layer_vars`
+  before sourcing `.env` on re-source, so stale shell values (e.g. `d_pod` left over from
+  `webuipod/env.rc`) clear cleanly instead of sticking across re-sources.
 - **Extend tables safely** (because this runs after `.env`, use `${…:-default}` for scalars
   and associative-array entries, and guard array appends against duplicates on re-source):
   ```bash
