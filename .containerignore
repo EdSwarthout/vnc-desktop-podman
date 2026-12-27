@@ -8,6 +8,7 @@
 !container/cli-installers
 !container/desktops/vnc-session
 !container/desktops/vnc-switch-desktop
+!container/desktops-host/desktops-host-start.sh
 !container/gnomewl/grd-set-credentials
 !container/gnomewl/mock-logind.py
 !container/gnomewl/mock-session-manager.py

@@ -33,6 +33,13 @@ For standard (non-NGC) Linux desktops, a single **Unified `desktops` image**
   `container/cli-installers/` is overlaid automatically on `d_pull` and `d_build` so
   pulling the latest repo updates your installers without rebuilding the desktop.
 
+- **Need host files in an independent desktop?** Use `d_target=desktops-host`
+  ([Host-mounted desktops](container/desktops-host/README.md)), thinly layered on
+  `desktops`: it mounts your host `$HOME` at `/host/home` (`~/host-home`) plus any
+  directories in `d_host_mounts=(...)`, while keeping the container desktop's own `$HOME`
+  (configs, browser profile, nested podman, and SSH keys) completely isolated from the
+  host.
+
 ## Install agent desktops, CLIs, and tools into `$HOME`
 
 Run any of these inside the container (in a terminal or via `d_exec`). Scripts follow

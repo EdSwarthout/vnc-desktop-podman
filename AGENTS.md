@@ -14,9 +14,11 @@ and nested rootless podman, in three layers:
 - **desktops** on `browser`: `container/<desktop>/Containerfile` (one stage per `<distro>`):
   Ubuntu `xfce`, `lxqt`, `gnome` (Flashback), `kde`, `mate`, `cinnamon`, unified `desktops`
   (`container/desktops/`: GNOME Flashback + LXQt X11 with `d_desktop` and `vnc-switch-desktop`),
+  host-mounted `desktops-host` (`container/desktops-host/`: thinly layered on `desktops`,
+  mounts host `$HOME` at `/host/home` + `d_host_mounts` with an isolated container `$HOME`),
   Wayland `labwc` and `gnomewl`; Debian `gnome` (Shell); Fedora `xfce`, `lxqt`; Arch
   `openbox`, Wayland `labwc`, `hyprland` (GPU only); NVIDIA NGC (`nvpt`, `nvjax`, `nvcdl`)
-  `lxqt`, `gnome` (Flashback), unified `desktops`.
+  `lxqt`, `gnome` (Flashback), unified `desktops`, `desktops-host`.
 - **agent desktops** `<desktop>-<agent>`: `container/<agent>/Containerfile`:
   `lxqt-opencode` (Ubuntu, Fedora), `lxqt-antigravity` (Ubuntu, Fedora, `nvpt`, `nvjax`,
   `nvcdl`), `gnome-opencode` (Ubuntu), `gnome-antigravity` (Ubuntu, `nvpt`, `nvjax`,

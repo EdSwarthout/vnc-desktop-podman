@@ -1,0 +1,26 @@
+ARG BASE=localhost/vnc-desktop-ubuntu:desktops-2604
+
+# Host-mounted unified multi-desktop image (d_target=desktops-host), thinly layered on
+# `desktops` (GNOME Flashback + LXQt X11, Chrome, CLI/$HOME installers, Dropbear SSH,
+# nested podman). Mounts the host's $HOME at /host/home (symlinked at ~/host-home) plus
+# any host directories listed in d_host_mounts, while keeping the container desktop's own
+# $HOME ($d_home -> /home/$d_user) completely isolated from the host desktop.
+FROM ${BASE} AS desktops-host-base
+USER root
+
+ARG USERID
+ARG USER_UID
+ARG USER_GID
+
+RUN mkdir -p /host/home \
+    && chown "${USERID}:$(id -gn "${USERID}")" /host /host/home
+
+COPY --chmod=0755 container/desktops-host/desktops-host-start.sh /usr/local/bin/desktops-host-start.sh
+
+USER ${USERID}
+CMD ["/usr/local/bin/desktops-host-start.sh"]
+
+FROM desktops-host-base AS ubuntu
+FROM desktops-host-base AS nvpt
+FROM desktops-host-base AS nvjax
+FROM desktops-host-base AS nvcdl

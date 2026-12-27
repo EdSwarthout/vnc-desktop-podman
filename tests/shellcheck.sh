@@ -15,9 +15,11 @@ bash_scripts=(
     container/grok/env.rc
     container/nested-mix/env.rc
     container/desktops/env.rc
+    container/desktops-host/env.rc
     container/pod/env.rc
     container/desktops/vnc-session
     container/desktops/vnc-switch-desktop
+    container/desktops-host/desktops-host-start.sh
     container/start.sh
     container/vnc-pkg
     container/vnc-podman-sock

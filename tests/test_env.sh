@@ -924,8 +924,8 @@ out=$(run_env "container=; d_targets_nvpt=(lxqt); d_targets_nvjax=(lxqt lxqt-ant
     source '$repo/env.rc'
     echo \"nvpt=\${d_targets_nvpt[*]}\"
     echo \"nvjax=\${d_targets_nvjax[*]}\"" 2>&1)
-if grep -Fxq -- 'nvpt=browser lxqt gnome lxqt-antigravity gnome-antigravity desktops' <<< "$out" \
-   && grep -Fxq -- 'nvjax=browser lxqt gnome lxqt-antigravity gnome-antigravity desktops' <<< "$out"; then
+if grep -Fxq -- 'nvpt=browser lxqt gnome lxqt-antigravity gnome-antigravity desktops desktops-host' <<< "$out" \
+   && grep -Fxq -- 'nvjax=browser lxqt gnome lxqt-antigravity gnome-antigravity desktops desktops-host' <<< "$out"; then
     pass "re-sourcing env.rc refreshes stale d_targets_nvpt and d_targets_nvjax"
 else
     fail "stale d_targets refresh" "got: $out"
@@ -1582,6 +1582,140 @@ if grep -Fxq 'clean:pod=|ports=0|share=net|ssh=0|de=|gpu=auto|ci=1|uf=0' <<< "$o
     pass "re-sourcing env.rc resets layer settings (d_pod, d_pod_ports, d_ssh, d_desktop, ...) to defaults + .env"
 else
     fail "re-source layer vars reset" "$out"
+fi
+
+# 20. Host-mounted multi-desktop target (container/desktops-host/env.rc)
+mkdir -p "$tmp/dh_u26/apt-cache-ubuntu/archives" "$tmp/dh_nv/apt-cache-ubuntu/archives" \
+         "$tmp/dh_host_home" "$tmp/home/sub" "$tmp/dh_data" "$tmp/dh_models" "$tmp/dh_space dir"
+out_dh_u26=$(run_env "container=; source '$repo/env.rc'; source '$repo/env.rc'; d_dir='$tmp/dh_u26'
+    d_target=desktops-host d_select 1
+    printf 'cnt_u=%s cnt_nv=%s\n' \"\$(printf '%s\n' \"\${d_targets_ubuntu[@]}\" | grep -cx desktops-host)\" \"\$(printf '%s\n' \"\${d_targets_nvpt[@]}\" | grep -cx desktops-host)\"
+    d_target=desktops-host d_build
+    echo '---RUN_DEF---'
+    VNC_PASSWORD=secret d_target=desktops-host d_run
+    echo '---RUN_MOUNTS---'
+    ( d_host_mounts=(/var/tmp '$tmp/dh_data:/data' '$tmp/dh_models:/models:ro' '$tmp/dh_space dir:/mnt/my space:rw' '~/sub:/from-tilde:ro')
+      VNC_PASSWORD=secret d_target=desktops-host d_desktop=lxqt d_ssh=1 \
+          d_host_home='$tmp/dh_host_home' d_host_home_mode=ro d_host_home_mount=/mnt/hosthome \
+          d_run )
+    echo '---RUN_CMD---'
+    ( d_host_mounts=(/var/tmp:ro)
+      d_target=desktops-host d_host_home='$tmp/dh_host_home' d_run_cmd true )
+    echo '---RUN_OFF---'
+    VNC_PASSWORD=secret d_target=desktops-host d_host_home=0 d_run
+    echo '---RUN_OTHER---'
+    ( d_host_mounts=(/var/tmp)
+      VNC_PASSWORD=secret d_target=desktops d_run )
+    echo '---INFO---'
+    ( d_host_mounts=(/var/tmp '$tmp/dh_models:/models:ro')
+      d_target=desktops-host d_host_home='$tmp/dh_host_home' d_info )" 2>&1)
+out_dh_nv=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/dh_nv'
+    d_distro=nvpt d_target=desktops-host d_select 1
+    d_distro=nvpt d_target=desktops-host d_build" 2>&1)
+dh_def=$(sed -n '/---RUN_DEF---/,/---RUN_MOUNTS---/p' <<< "$out_dh_u26")
+dh_mnt=$(sed -n '/---RUN_MOUNTS---/,/---RUN_CMD---/p' <<< "$out_dh_u26")
+dh_cmd=$(sed -n '/---RUN_CMD---/,/---RUN_OFF---/p' <<< "$out_dh_u26")
+dh_off=$(sed -n '/---RUN_OFF---/,/---RUN_OTHER---/p' <<< "$out_dh_u26")
+dh_oth=$(sed -n '/---RUN_OTHER---/,/---INFO---/p' <<< "$out_dh_u26")
+dh_inf=$(sed -n '/---INFO---/,$p' <<< "$out_dh_u26")
+dh_build_line=$(grep -F '[podman build ' <<< "$out_dh_u26" | grep -F -- '-t vnc-desktop-ubuntu:desktops-host-2604' || true)
+dh_nv_build=$(grep -F '[podman build ' <<< "$out_dh_nv" | grep -F -- '-t vnc-desktop-nvpt:desktops-host-2611' || true)
+if grep -Fq 'u26-desktops-host-6901' <<< "$out_dh_u26" \
+   && grep -Fq 'cnt_u=1 cnt_nv=1' <<< "$out_dh_u26" \
+   && grep -Fq -- "-f $repo/container/desktops-host/Containerfile" <<< "$dh_build_line" \
+   && grep -Fq -- '--target ubuntu' <<< "$dh_build_line" \
+   && grep -Fq -- 'BASE=localhost/vnc-desktop-ubuntu:desktops-2604' <<< "$dh_build_line" \
+   && grep -Fq 'Host home and directory mounts (isolated desktop)' <<< "$dh_build_line" \
+   && grep -Fq -- "-v $tmp/dh_u26/u26-desktops-host-6901:/home/tester" <<< "$dh_def" \
+   && grep -Fq -- "-v $tmp/home:/host/home:rw -e VNC_HOST_HOME_MOUNT=/host/home" <<< "$dh_def" \
+   && grep -Fq -- "-v $tmp/dh_host_home:/mnt/hosthome:ro -e VNC_HOST_HOME_MOUNT=/mnt/hosthome" <<< "$dh_mnt" \
+   && grep -Fq -- "-v /var/tmp:/var/tmp:rw" <<< "$dh_mnt" \
+   && grep -Fq -- "-v $tmp/dh_data:/data:rw" <<< "$dh_mnt" \
+   && grep -Fq -- "-v $tmp/dh_models:/models:ro" <<< "$dh_mnt" \
+   && grep -Fq -- "-v $tmp/dh_space dir:/mnt/my space:rw" <<< "$dh_mnt" \
+   && grep -Fq -- "-v $tmp/home/sub:/from-tilde:ro" <<< "$dh_mnt" \
+   && grep -Fq -- "-e VNC_DESKTOP=lxqt" <<< "$dh_mnt" \
+   && grep -Fq -- "-p 7901:2222" <<< "$dh_mnt" \
+   && grep -Fq -- "-v $tmp/dh_host_home:/host/home:rw" <<< "$dh_cmd" \
+   && grep -Fq -- "-v /var/tmp:/var/tmp:ro" <<< "$dh_cmd" \
+   && ! grep -Fq 'VNC_HOST_HOME_MOUNT=' <<< "$dh_off" \
+   && ! grep -Fq '/host/home' <<< "$dh_off" \
+   && ! grep -Fq 'VNC_HOST_HOME_MOUNT=' <<< "$dh_oth" \
+   && ! grep -Fq '/var/tmp:/var/tmp' <<< "$dh_oth" \
+   && grep -Fq "hosthome: $tmp/dh_host_home -> /host/home (rw)" <<< "$dh_inf" \
+   && grep -Fq "mounts:   /var/tmp $tmp/dh_models:/models:ro" <<< "$dh_inf" \
+   && grep -Fq 'nvpt2611-desktops-host-7601' <<< "$out_dh_nv" \
+   && grep -Fq -- '--target nvpt' <<< "$dh_nv_build" \
+   && grep -Fq -- 'BASE=localhost/vnc-desktop-nvpt:desktops-2611' <<< "$dh_nv_build"; then
+    pass "d_target=desktops-host builds on ubuntu/nvpt, mounts isolated home + host home + d_host_mounts (spaces, tilde, ro/rw, d_desktop, d_ssh, d_run_cmd, d_info), and ignores non-desktops-host targets"
+else
+    fail "d_target=desktops-host" "u26=$out_dh_u26 | nv=$out_dh_nv"
+fi
+
+# 20a. desktops-host validation: fail fast on unsafe/missing/duplicate/reserved mounts
+dh_bad_ok=1
+for dh_case in \
+    "d_home_dir='$tmp/home' d_target=desktops-host d_run" \
+    "d_target=desktops-host d_host_home='$tmp/no-such-home' d_run" \
+    "d_target=desktops-host d_host_home_mode=bad d_run" \
+    "d_target=desktops-host d_host_home_mount=/home/tester/host d_run" \
+    "d_target=desktops-host d_host_home_mount=/etc/host d_run" \
+    "d_host_mounts=('$tmp/no-such-dir'); d_target=desktops-host d_run" \
+    "d_host_mounts=('$tmp/dh_data:/etc'); d_target=desktops-host d_run" \
+    "d_host_mounts=('$tmp/dh_data:/home/tester'); d_target=desktops-host d_run" \
+    "d_host_mounts=('$tmp/dh_data:/home/tester/.config/foo'); d_target=desktops-host d_run" \
+    "d_host_mounts=('$tmp/dh_data:/models:bad'); d_target=desktops-host d_run" \
+    "d_host_mounts=('$tmp/dh_data:'); d_target=desktops-host d_run" \
+    "d_host_mounts=('$tmp/dh_data:/host/home'); d_target=desktops-host d_run" \
+    "d_host_mounts=('$tmp/dh_data:/dup' '$tmp/dh_models:/dup'); d_target=desktops-host d_run"; do
+    out_dh_bad=$(run_env "VNC_PASSWORD=secret container=; source '$repo/env.rc'; d_dir='$tmp/dh_u26'; d_select 2 >/dev/null; $dh_case" 2>&1 || true)
+    if grep -Fq '[podman run ' <<< "$out_dh_bad"; then
+        fail "desktops-host reject ($dh_case)" "unexpected podman run: $out_dh_bad"
+        dh_bad_ok=0
+    fi
+done
+# Works cleanly with d_pod as well (no pod-conflicting flags added)
+out_dh_pod=$(pod_run "d_host_mounts=('$tmp/dh_data:/data:ro'); VNC_PASSWORD=secret d_target=desktops-host d_pod=dhp d_run")
+if [ "$dh_bad_ok" -eq 1 ] \
+   && grep -Fq -- 'podman pod create --name dhp' <<< "$out_dh_pod" \
+   && grep -Fq -- "-v $tmp/dh_data:/data:ro" <<< "$out_dh_pod" \
+   && grep -Fq -- '--pod dhp vnc-desktop-ubuntu:desktops-host-2604' <<< "$out_dh_pod"; then
+    pass "desktops-host rejects unsafe/missing/duplicate/reserved mounts fail-fast and integrates with d_pod"
+else
+    fail "desktops-host validation/pod" "bad_ok=$dh_bad_ok | pod=$out_dh_pod"
+fi
+
+# 20b. desktops-host layer vars reset on re-source and desktops-host-start.sh creates symlink + idempotent bookmarks without creating .bashrc
+out_dh_reset=$(run_env "container=; source '$repo/env.rc'
+    d_host_home=0; d_host_home_mount=/mnt/x; d_host_home_mode=ro; d_host_mounts=(/tmp)
+    source '$repo/env.rc'
+    printf 'reset:hh=%s|hm=%s|mode=%s|cnt=%d\n' \"\$d_host_home\" \"\$d_host_home_mount\" \"\$d_host_home_mode\" \"\${#d_host_mounts[@]}\"" 2>&1)
+mkdir -p "$tmp/start_test/home" "$tmp/start_test/hosthome" "$tmp/start_test/mnt data" "$tmp/start_test/bin"
+cat > "$tmp/start_test/bin/sshd-start.sh" <<'EOF'
+#!/bin/sh
+echo "HANDOFF_SSHD"
+EOF
+chmod 755 "$tmp/start_test/bin/sshd-start.sh"
+# Exercise desktops-host-start.sh twice (with patched handoff path) to verify symlink, URL-encoded bookmarks, idempotency, and no ~/.bashrc created
+sed "s|/usr/local/bin/sshd-start.sh|$tmp/start_test/bin/sshd-start.sh|g" \
+    "$repo/container/desktops-host/desktops-host-start.sh" > "$tmp/start_test/run-start.sh"
+chmod 755 "$tmp/start_test/run-start.sh"
+out_start1=$(HOME="$tmp/start_test/home" VNC_HOST_HOME_MOUNT="$tmp/start_test/hosthome" \
+    VNC_HOST_MOUNT_TARGETS="$tmp/start_test/mnt data:$tmp/dh_models" bash "$tmp/start_test/run-start.sh")
+out_start2=$(HOME="$tmp/start_test/home" VNC_HOST_HOME_MOUNT="$tmp/start_test/hosthome" \
+    VNC_HOST_MOUNT_TARGETS="$tmp/start_test/mnt data:$tmp/dh_models" bash "$tmp/start_test/run-start.sh")
+bm_file="$tmp/start_test/home/.config/gtk-3.0/bookmarks"
+if grep -Fxq 'reset:hh=1|hm=/host/home|mode=rw|cnt=0' <<< "$out_dh_reset" \
+   && [ "$out_start1" = HANDOFF_SSHD ] && [ "$out_start2" = HANDOFF_SSHD ] \
+   && [ "$(readlink "$tmp/start_test/home/host-home")" = "$tmp/start_test/hosthome" ] \
+   && [ ! -e "$tmp/start_test/home/.bashrc" ] \
+   && [ "$(wc -l < "$bm_file")" -eq 3 ] \
+   && grep -Fxq "file://$tmp/start_test/hosthome Host Home" "$bm_file" \
+   && grep -Fxq "file://$tmp/start_test/mnt%20data" "$bm_file" \
+   && grep -Fxq "file://$tmp/dh_models" "$bm_file"; then
+    pass "desktops-host resets layer vars on re-source, and desktops-host-start.sh creates ~/host-home + idempotent URL-encoded bookmarks without touching ~/.bashrc"
+else
+    fail "desktops-host reset/start" "reset=$out_dh_reset | s1=$out_start1 | bm=$(cat "$bm_file" 2>/dev/null || true)"
 fi
 
 echo "$fails failed"

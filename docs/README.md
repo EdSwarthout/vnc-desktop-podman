@@ -29,6 +29,7 @@ Overview: [the project README](../README.md). Why use it: [A full Linux desktop 
 | `container/deb/`, `fedora/`, `archlinux/` | `Containerfile` with the distro's stages `base` → `vnc` → `browser` (`deb/` is shared by Ubuntu and Debian; see [Images](#images)) |
 | `container/xfce/`, `lxqt/`, `gnome/`, `kde/`, `mate/`, `cinnamon/`, `openbox/`, `labwc/`, `gnomewl/`, `hyprland/` | Desktops: a `Containerfile` with one stage per distro that has the desktop, built on that distro's `browser` (`labwc/`, `gnomewl/`, and `hyprland/` also have their session scripts, configs, or hooks) |
 | `container/desktops/` | Unified multi-desktop target (`d_target=desktops`, Ubuntu & NVIDIA NGC): co-installs GNOME Flashback + LXQt (X11) with `d_desktop=gnome\|lxqt` and live `vnc-switch-desktop` ([README](../container/desktops/README.md)) |
+| `container/desktops-host/` | Host-mounted multi-desktop target (`d_target=desktops-host`, thinly layered on `desktops`): mounts host `$HOME` at `/host/home` (`~/host-home`) + `d_host_mounts=(...)` while keeping the container desktop's own `$HOME` isolated ([README](../container/desktops-host/README.md)) |
 | `container/opencode/`, `antigravity/`, `claude/`, `codex/`, `grok/` | [Agent desktops](#agent-desktops): a `Containerfile` with one stage per distro, built on a desktop, and a README |
 | `container/chrome/` | `devtools`: a `Containerfile` and `install_chrome_devtools`, Ubuntu's `gnome` + Chrome Canary and browser tools |
 | `container/cli-installers/` | `$HOME` installers named `install_<type>_<name>`: `cli` (`install_cli_{claude,agy,opencode,codex,grok}`), `app` (`install_app_{podman,agy,opencode,codex,cursor,claude,tether}`), `browser` (`install_browser_helium`), and `server` (`install_server_{openterminal,t3code}`), plus the overlay stage (`Containerfile`, `env.rc`: `d_build_cli_installers`, `d_cli_installers`) that puts them in `/usr/local/bin` on every image you `d_build` or `d_pull` (see [CLI installers](#cli-installers)) |
@@ -215,6 +216,14 @@ persisted in `~/.config/vnc-desktop/desktop`) without stopping the container or 
 VNC clients. Pair with the [`$HOME` GUI installers](#cli-installers) and shared homes
 (`d_home_name`) to run multiple desktops and GUI apps from one image. See
 [container/desktops/README.md](../container/desktops/README.md).
+
+**Host-mounted `desktops-host` target (`d_target=desktops-host`):** thinly layered on
+`desktops` (Ubuntu 26.04 and NVIDIA NGC `nvpt`/`nvjax`/`nvcdl`), `container/desktops-host/`
+mounts the host's `$HOME` at `/host/home` (linked at `~/host-home`, `rw` or `ro`) plus any
+extra host directories listed in `d_host_mounts=(/data /srv/models:/models:ro)`, while
+keeping the container's `/home/$USER` on its own isolated instance volume so GNOME
+Flashback, LXQt, Chrome, keyrings, and nested Podman never disturb the host desktop. See
+[container/desktops-host/README.md](../container/desktops-host/README.md).
 
 ### Wayland desktops
 
@@ -1141,6 +1150,9 @@ See [`.env.example`](../.env.example) for a copyable template with these default
 | `d_aptcache_names[<distro>]` | the distro (`nvpt`/`nvjax`/`nvcdl`: `ubuntu`) | A distro's package cache, named after its image's os-release ID |
 | `d_homes0[<distro>]` | `$d_dir` | Override the parent directory for a distro's instance homes |
 | `d_home_name` / `d_home_dir` | *(empty: per-instance)* | Mount a named shared home (`<homes dir>/home-<name>`) or an explicit directory path (`d_home_dir` wins; strictly sequential across running containers) |
+| `d_desktop` | *(empty: saved or `gnome`)* | Per-run desktop override (`gnome` or `lxqt`) for `d_target=desktops` / `desktops-host` |
+| `d_host_home` / `d_host_home_mount` / `d_host_home_mode` | `1` / `/host/home` / `rw` | `d_target=desktops-host`: mount host `$HOME` (`1`, `0`/disabled, or `/path`) at `d_host_home_mount` (`rw` or `ro`) while keeping container `$HOME` isolated |
+| `d_host_mounts` | `()` | `d_target=desktops-host`: array of extra host directory mounts (`SRC`, `SRC:ro\|rw`, `SRC:DST`, or `SRC:DST:ro\|rw`; bare `SRC` mounts at the same path `rw`) |
 | `d_run_opts` | `("-d" "--cap-add=NET_RAW")` | Extra container-level `podman run` flags (non-conflicting with `--pod`: `-v`, `-e`, `--device`, caps, resource limits) |
 | `d_podrun_opts` | `()` | Pod-or-run flags: passed to `podman pod create` with `d_pod` or `podman run` standalone (`--network`, extra `-p`, `--dns`, `--add-host`, `--userns=keep-id:...`) |
 | `d_pids_limit` | `16384` | Process/thread limit per instance (shared with nested instances) |
