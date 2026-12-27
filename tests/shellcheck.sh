@@ -40,6 +40,9 @@ bash_scripts=(
     tests/wayvnc_pointer.sh
     tests/shellcheck.sh
     tests/doc_paths.sh
+    docs/research/selkies/host-scripts/selkies-trial-logs.sh
+    docs/research/selkies/host-scripts/selkies-trial-open.sh
+    docs/research/selkies/host-scripts/selkies-trial-status.sh
 )
 sh_scripts=(
     container/opencode/setup-opencode.sh

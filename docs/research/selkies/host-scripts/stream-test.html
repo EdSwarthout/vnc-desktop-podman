@@ -1,0 +1,745 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Remote Desktop Stream &amp; Crisp-Text Test (60 fps)</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --bar: #131822;
+    --border: #273042;
+    --text: #e6edf7;
+    --muted: #8b9bb4;
+    --accent: #4f9cf9;
+    --active: #1f3352;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 12px;
+  }
+  #toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    height: 40px;
+    background: var(--bar);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+    overflow-x: auto;
+  }
+  #toolbar button, #toolbar select {
+    background: #1a2130;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 8px;
+    font: inherit;
+    cursor: pointer;
+  }
+  #toolbar button:hover, #toolbar select:hover { border-color: var(--accent); }
+  #toolbar button.on { background: var(--active); border-color: var(--accent); color: #fff; }
+  #toolbar label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--muted);
+  }
+  #speed { width: 84px; accent-color: var(--accent); }
+  #sep { width: 1px; height: 20px; background: var(--border); flex: 0 0 1px; }
+  #stats {
+    margin-left: auto;
+    color: #c8d6eb;
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    gap: 12px;
+  }
+  #stats span b { color: #7ee787; font-weight: 600; }
+  #stage {
+    position: fixed;
+    top: 40px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  body.fs #toolbar { opacity: 0.92; }
+</style>
+</head>
+<body>
+<div id="toolbar">
+  <select id="view" title="Test view (keys 1-5)">
+    <option value="split">1: Split (All 4)</option>
+    <option value="motion">2: Motion 60fps</option>
+    <option value="chroma">3: 4:4:4 Text &amp; Chroma</option>
+    <option value="scroll">4: Scrolling Code</option>
+    <option value="stress">5: Full-Motion Stress</option>
+  </select>
+  <button id="pauseBtn" title="Pause/Play (Space)">Pause</button>
+  <label>Speed
+    <input id="speed" type="range" min="0.25" max="3" step="0.25" value="1">
+    <span id="speedVal">1.00x</span>
+  </label>
+  <button id="audioBtn" title="1 Hz audio/visual sync pulse">Audio Tick: OFF</button>
+  <button id="recBtn" title="Capture 5s 60fps WebM from canvas">Record 5s WebM</button>
+  <button id="fsBtn" title="Fullscreen (F)">Fullscreen</button>
+  <div id="sep"></div>
+  <div id="stats">
+    <span>FPS: <b id="fps">--</b></span>
+    <span>F#: <b id="frameNum">0</b></span>
+    <span id="clock">00:00:00.000</span>
+    <span id="geom">0x0 @1</span>
+  </div>
+</div>
+<div id="stage"><canvas id="c"></canvas></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const stage = document.getElementById('stage');
+
+  const viewSel = document.getElementById('view');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const speedInput = document.getElementById('speed');
+  const speedVal = document.getElementById('speedVal');
+  const audioBtn = document.getElementById('audioBtn');
+  const recBtn = document.getElementById('recBtn');
+  const fsBtn = document.getElementById('fsBtn');
+  const fpsEl = document.getElementById('fps');
+  const frameEl = document.getElementById('frameNum');
+  const clockEl = document.getElementById('clock');
+  const geomEl = document.getElementById('geom');
+
+  const state = {
+    view: 'split',
+    paused: false,
+    speed: 1.0,
+    simTime: 0,
+    frame: 0,
+    audioOn: false,
+    lastSec: -1,
+    audioCtx: null,
+    flashOn: false,
+    recording: false,
+    dpr: 1,
+    w: 1,
+    h: 1,
+    fpsCount: 0,
+    fpsLast: performance.now(),
+    lastNow: performance.now(),
+  };
+
+  function resize() {
+    const r = stage.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    state.dpr = dpr;
+    state.w = Math.max(1, Math.round(r.width * dpr));
+    state.h = Math.max(1, Math.round(r.height * dpr));
+    if (canvas.width !== state.w || canvas.height !== state.h) {
+      canvas.width = state.w;
+      canvas.height = state.h;
+    }
+    geomEl.textContent = `${state.w}x${state.h} @${dpr.toFixed(2).replace(/\.00$/, '')}`;
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  function setView(v) {
+    state.view = v;
+    viewSel.value = v;
+  }
+
+  function togglePause() {
+    state.paused = !state.paused;
+    pauseBtn.textContent = state.paused ? 'Play' : 'Pause';
+    pauseBtn.classList.toggle('on', state.paused);
+  }
+
+  viewSel.addEventListener('change', () => setView(viewSel.value));
+  pauseBtn.addEventListener('click', togglePause);
+  speedInput.addEventListener('input', () => {
+    state.speed = parseFloat(speedInput.value);
+    speedVal.textContent = state.speed.toFixed(2) + 'x';
+  });
+
+  audioBtn.addEventListener('click', () => {
+    state.audioOn = !state.audioOn;
+    if (state.audioOn && !state.audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) state.audioCtx = new AC();
+    }
+    if (state.audioOn && state.audioCtx && state.audioCtx.state === 'suspended') {
+      state.audioCtx.resume().catch(() => {});
+    }
+    audioBtn.textContent = 'Audio Tick: ' + (state.audioOn ? 'ON' : 'OFF');
+    audioBtn.classList.toggle('on', state.audioOn);
+  });
+
+  function triggerBeep() {
+    if (!state.audioOn || !state.audioCtx) return;
+    const now = state.audioCtx.currentTime;
+    const osc = state.audioCtx.createOscillator();
+    const gain = state.audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1000, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.18, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+    osc.connect(gain);
+    gain.connect(state.audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.07);
+  }
+
+  function toggleFullscreen() {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+  fsBtn.addEventListener('click', toggleFullscreen);
+  document.addEventListener('fullscreenchange', () => {
+    document.body.classList.toggle('fs', !!document.fullscreenElement);
+    fsBtn.textContent = document.fullscreenElement ? 'Exit FS' : 'Fullscreen';
+  });
+
+  recBtn.addEventListener('click', () => {
+    if (state.recording) return;
+    if (typeof MediaRecorder === 'undefined' || !canvas.captureStream) {
+      recBtn.textContent = 'No MediaRecorder';
+      setTimeout(() => { recBtn.textContent = 'Record 5s WebM'; }, 2000);
+      return;
+    }
+    const candidates = [
+      'video/webm;codecs=vp9',
+      'video/webm;codecs=vp8',
+      'video/webm',
+    ];
+    const mimeType = candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+    const stream = canvas.captureStream(60);
+    let rec;
+    try {
+      rec = new MediaRecorder(stream, mimeType ? { mimeType, videoBitsPerSecond: 16_000_000 } : undefined);
+    } catch (err) {
+      console.error(err);
+      return;
+    }
+    const chunks = [];
+    rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+    rec.onstop = () => {
+      state.recording = false;
+      recBtn.classList.remove('on');
+      recBtn.textContent = 'Record 5s WebM';
+      const blob = new Blob(chunks, { type: mimeType || 'video/webm' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `stream-test-${state.w}x${state.h}-60fps.webm`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    };
+    state.recording = true;
+    recBtn.classList.add('on');
+    recBtn.textContent = 'Recording 5s...';
+    rec.start();
+    setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 5000);
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+    if (e.code === 'Space') { e.preventDefault(); togglePause(); }
+    else if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+    else if (e.key === '1') setView('split');
+    else if (e.key === '2') setView('motion');
+    else if (e.key === '3') setView('chroma');
+    else if (e.key === '4') setView('scroll');
+    else if (e.key === '5') setView('stress');
+  });
+
+  function formatClock(ms) {
+    const total = Math.max(0, Math.floor(ms));
+    const h = String(Math.floor(total / 3600000) % 24).padStart(2, '0');
+    const m = String(Math.floor(total / 60000) % 60).padStart(2, '0');
+    const s = String(Math.floor(total / 1000) % 60).padStart(2, '0');
+    const frac = String(total % 1000).padStart(3, '0');
+    return `${h}:${m}:${s}.${frac}`;
+  }
+
+  function drawHeader(x, y, w, title, dpr, targetCtx = ctx) {
+    const hh = Math.round(22 * dpr);
+    targetCtx.fillStyle = '#141a26';
+    targetCtx.fillRect(x, y, w, hh);
+    targetCtx.strokeStyle = '#2d374b';
+    targetCtx.lineWidth = 1;
+    targetCtx.beginPath();
+    targetCtx.moveTo(x, y + hh - 0.5);
+    targetCtx.lineTo(x + w, y + hh - 0.5);
+    targetCtx.stroke();
+    targetCtx.fillStyle = '#b9c9e4';
+    targetCtx.font = `600 ${Math.round(11 * dpr)}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+    targetCtx.textBaseline = 'middle';
+    targetCtx.textAlign = 'left';
+    targetCtx.fillText(title, x + Math.round(8 * dpr), y + hh / 2);
+    return hh;
+  }
+
+  // Panel 1: 60 fps Motion & Judder
+  function drawMotion(x, y, w, h, t, dpr) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.fillStyle = '#0e131d';
+    ctx.fillRect(x, y, w, h);
+
+    const hh = drawHeader(x, y, w, '1. 60 fps MOTION, JUDDER & SYNC', dpr);
+    const px = x, py = y + hh, pw = w, ph = h - hh;
+    const pad = Math.round(12 * dpr);
+
+    // Sweeping vertical bars (high-contrast edges reveal tearing/stutter)
+    const barBandH = Math.max(40 * dpr, ph * 0.34);
+    const barBandY = py + pad;
+    ctx.fillStyle = '#05070b';
+    ctx.fillRect(px + pad, barBandY, pw - pad * 2, barBandH);
+    const bw = Math.max(6 * dpr, Math.round(12 * dpr));
+    const span = pw - pad * 2 - bw;
+    const barSpecs = [
+      { mult: 0.45, color: '#ffffff', label: 'SLOW' },
+      { mult: 0.90, color: '#4f9cf9', label: 'MED' },
+      { mult: 1.80, color: '#ffb84d', label: 'FAST' },
+    ];
+    const rowH = barBandH / barSpecs.length;
+    barSpecs.forEach((b, i) => {
+      const ry = barBandY + i * rowH;
+      const phase = ((t * b.mult) % 2 + 2) % 2;
+      const u = phase <= 1 ? phase : 2 - phase;
+      const bx = Math.round(px + pad + u * span);
+      ctx.fillStyle = b.color;
+      ctx.fillRect(bx, ry + 3 * dpr, bw, rowH - 6 * dpr);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(px + pad, ry + rowH - 1, pw - pad * 2, 1);
+      ctx.fillStyle = '#8b9bb4';
+      ctx.font = `${Math.round(10 * dpr)}px ui-monospace, monospace`;
+      ctx.textBaseline = 'top';
+      ctx.fillText(b.label, px + pad + 4 * dpr, ry + 4 * dpr);
+    });
+
+    // Moving numbered blocks (drop-frame detector)
+    const blockBandY = barBandY + barBandH + pad;
+    const blockH = Math.round(34 * dpr);
+    const blockW = Math.round(38 * dpr);
+    const cols = 8;
+    const trackW = pw - pad * 2;
+    ctx.fillStyle = '#090d14';
+    ctx.fillRect(px + pad, blockBandY, trackW, blockH);
+    const offset = ((t * 260 * dpr) % (trackW + blockW));
+    for (let i = 0; i < cols; i++) {
+      let lx = (i * (trackW + blockW) / cols + offset) % (trackW + blockW) - blockW;
+      const bx = px + pad + lx;
+      if (bx + blockW < px + pad || bx > px + pw - pad) continue;
+      ctx.fillStyle = i % 2 === 0 ? '#2ea043' : '#f85149';
+      ctx.fillRect(Math.round(bx), blockBandY + 2 * dpr, blockW - 2 * dpr, blockH - 4 * dpr);
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `700 ${Math.round(12 * dpr)}px ui-monospace, monospace`;
+      ctx.fillText(String((state.frame + i) % 60).padStart(2, '0'), bx + (blockW - 2 * dpr) / 2, blockBandY + blockH / 2);
+    }
+    ctx.textAlign = 'left';
+
+    // Orbiting clock hand + 60Hz flasher + 1Hz A/V sync indicator
+    const remY = blockBandY + blockH + pad;
+    const remH = Math.max(40 * dpr, py + ph - remY - pad);
+    const radius = Math.max(18 * dpr, Math.min(remH * 0.44, pw * 0.2));
+    const cx = px + pad + radius + 12 * dpr;
+    const cy = remY + remH / 2;
+
+    ctx.strokeStyle = '#3b4a66';
+    ctx.lineWidth = Math.max(1, Math.round(1.5 * dpr));
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2 - Math.PI / 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * (radius * 0.82), cy + Math.sin(a) * (radius * 0.82));
+      ctx.lineTo(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius);
+      ctx.stroke();
+    }
+
+    const angle = (t % 1) * Math.PI * 2 - Math.PI / 2;
+    ctx.strokeStyle = '#7ee787';
+    ctx.lineWidth = Math.max(2, Math.round(2.5 * dpr));
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(angle) * (radius * 0.88), cy + Math.sin(angle) * (radius * 0.88));
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(angle) * (radius * 0.88), cy + Math.sin(angle) * (radius * 0.88), 3 * dpr, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Right side boxes: 60Hz toggle + 1Hz A/V flash
+    const boxX = cx + radius + Math.round(24 * dpr);
+    const boxW = Math.max(60 * dpr, Math.min(180 * dpr, (px + pw - pad - boxX) / 2 - 6 * dpr));
+    const boxH = Math.min(remH, Math.round(78 * dpr));
+    const boxY = cy - boxH / 2;
+
+    if (boxW > 28 * dpr) {
+      ctx.fillStyle = (state.frame % 2 === 0) ? '#ffffff' : '#000000';
+      ctx.fillRect(boxX, boxY, boxW, boxH);
+      ctx.strokeStyle = '#4f9cf9';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(boxX + 0.5, boxY + 0.5, boxW - 1, boxH - 1);
+      ctx.fillStyle = (state.frame % 2 === 0) ? '#000000' : '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `700 ${Math.round(11 * dpr)}px ui-monospace, monospace`;
+      ctx.fillText('60Hz ALT', boxX + boxW / 2, boxY + boxH / 2);
+
+      const syncX = boxX + boxW + Math.round(10 * dpr);
+      const frac = t - Math.floor(t);
+      const flash = frac < 0.08;
+      ctx.fillStyle = flash ? '#ffdf5d' : '#1b2434';
+      ctx.fillRect(syncX, boxY, boxW, boxH);
+      ctx.strokeStyle = flash ? '#ffffff' : '#3b4a66';
+      ctx.strokeRect(syncX + 0.5, boxY + 0.5, boxW - 1, boxH - 1);
+      ctx.fillStyle = flash ? '#000000' : '#8b9bb4';
+      ctx.fillText('1Hz SYNC', syncX + boxW / 2, boxY + boxH / 2);
+      ctx.textAlign = 'left';
+    }
+
+    ctx.restore();
+  }
+
+  // Panel 2: 4:4:4 Chroma Subsampling & Crisp Text Torture Test
+  const chromaPairs = [
+    { bg: '#0000ff', fg: '#ff0000', name: 'RED #ff0000 on BLUE #0000ff' },
+    { bg: '#ff0000', fg: '#0000ff', name: 'BLUE #0000ff on RED #ff0000' },
+    { bg: '#ff00ff', fg: '#00ff00', name: 'GREEN #00ff00 on MAGENTA #ff00ff' },
+    { bg: '#ff0000', fg: '#00ffff', name: 'CYAN #00ffff on RED #ff0000' },
+    { bg: '#000000', fg: '#ffffff', name: 'WHITE on BLACK (luma control)' },
+    { bg: '#ffffff', fg: '#000000', name: 'BLACK on WHITE (luma control)' },
+  ];
+
+  let chromaCache = null;
+  let chromaCacheKey = '';
+
+  function makeTilePattern(targetCtx, pw, ph, fg, drawFn) {
+    const tile = document.createElement('canvas');
+    tile.width = pw;
+    tile.height = ph;
+    const tctx = tile.getContext('2d');
+    tctx.fillStyle = fg;
+    drawFn(tctx);
+    return targetCtx.createPattern(tile, 'repeat');
+  }
+
+  function renderChromaCache(w, h, dpr) {
+    const off = document.createElement('canvas');
+    off.width = Math.max(1, w);
+    off.height = Math.max(1, h);
+    const octx = off.getContext('2d', { alpha: false });
+    octx.fillStyle = '#0c0f15';
+    octx.fillRect(0, 0, w, h);
+
+    const hh = drawHeader(0, 0, w, '2. 4:4:4 CHROMA & CRISP 1px TEXT (4:2:0 blurs colored edges)', dpr, octx);
+    const py = hh, ph = h - hh;
+    const rows = chromaPairs.length;
+    const rowH = ph / rows;
+    const pad = Math.round(6 * dpr);
+
+    chromaPairs.forEach((p, idx) => {
+      const ry = Math.floor(py + idx * rowH);
+      const rh = Math.ceil(rowH);
+      octx.fillStyle = p.bg;
+      octx.fillRect(0, ry, w, rh);
+
+      // Right-side 1px line & checkerboard zone using cached repeat patterns
+      const patW = Math.min(Math.round(w * 0.32), Math.round(240 * dpr));
+      const patX = w - patW;
+      const boxH = Math.max(4, rh - pad * 2);
+
+      // 1px vertical stripes (left third)
+      const s1W = Math.floor(patW / 3);
+      octx.fillStyle = makeTilePattern(octx, 2, 1, p.fg, (t) => t.fillRect(0, 0, 1, 1));
+      octx.fillRect(patX, ry + pad, Math.max(4, s1W - 2), boxH);
+
+      // 1px horizontal stripes (middle third)
+      const s2X = patX + s1W + 4;
+      octx.fillStyle = makeTilePattern(octx, 1, 2, p.fg, (t) => t.fillRect(0, 0, 1, 1));
+      octx.fillRect(s2X, ry + pad, Math.max(4, s1W - 6), boxH);
+
+      // 1px checkerboard (right third)
+      const s3X = patX + s1W * 2 + 4;
+      const s3W = Math.max(4, w - s3X - pad);
+      octx.fillStyle = makeTilePattern(octx, 2, 2, p.fg, (t) => {
+        t.fillRect(0, 0, 1, 1);
+        t.fillRect(1, 1, 1, 1);
+      });
+      octx.fillRect(s3X, ry + pad, s3W, boxH);
+
+      // Text lines at 11px, 12px, 14px CSS -> scaled cleanly to device pixels
+      octx.fillStyle = p.fg;
+      octx.textBaseline = 'top';
+      octx.textAlign = 'left';
+      const sizes = [11, 12, 14];
+      let ty = ry + Math.round(5 * dpr);
+      for (let si = 0; si < sizes.length; si++) {
+        const fs = Math.round(sizes[si] * dpr);
+        if (ty + fs > ry + rh - 2) break;
+        octx.font = `${sizes[si] === 14 ? '700 ' : ''}${fs}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+        const txt = si === 0
+          ? `${p.name} | 11px: 0O1lI {}[]<> ~!@#$%^&*()`
+          : si === 1
+            ? `12px: const fn = (x: number) => x !== 0 ? a[i] : b.get('ok');`
+            : `14px: Quick brown fox 0123456789 Il1| O0Q`;
+        octx.fillText(txt, pad + 2 * dpr, ty);
+        ty += Math.round((sizes[si] + 4) * dpr);
+      }
+    });
+
+    return off;
+  }
+
+  function drawChroma(x, y, w, h, _t, dpr) {
+    const key = `${w}x${h}@${dpr}`;
+    if (!chromaCache || chromaCacheKey !== key) {
+      chromaCache = renderChromaCache(w, h, dpr);
+      chromaCacheKey = key;
+    }
+    ctx.drawImage(chromaCache, x, y);
+  }
+
+  // Panel 3: Smooth Scrolling Syntax-Highlighted Code / Logs
+  const codeLines = [
+    ['#6a737d', '// Smooth scrolling test: watch text sharpness during motion & after Space pause'],
+    ['#ff7b72', 'pub fn ', '#d2a8ff', 'encode_frame', '#e6edf7', '(src: &Dmabuf, qp: u8) -> Result<Packet, Error> {'],
+    ['#e6edf7', '    let t0 = Instant::now();'],
+    ['#ff7b72', '    let ', '#e6edf7', 'fmt = ', '#79c0ff', 'ChromaFormat::YUV444', '#e6edf7', '; ', '#6a737d', '// crisp colored glyphs require 4:4:4'],
+    ['#ff7b72', '    if ', '#e6edf7', 'encoder.supports(fmt) && qp <= ', '#79c0ff', '18', '#e6edf7', ' {'],
+    ['#e6edf7', '        encoder.set_paintover(', '#a5d6ff', '"lossless-still"', '#e6edf7', ');'],
+    ['#e6edf7', '    }'],
+    ['#ff7b72', '    let ', '#e6edf7', 'pkt = encoder.submit(src, t0.elapsed())?;'],
+    ['#e6edf7', '    metrics::histogram!(', '#a5d6ff', '"encode_ms"', '#e6edf7', ').record(t0.elapsed());'],
+    ['#e6edf7', '    Ok(pkt)'],
+    ['#e6edf7', '}'],
+    ['#6a737d', 'INFO:ws:Capture started for primary: 2312x1336 @ 60.0 fps (DRI3 zero-copy)'],
+    ['#7ee787', '[X11] Encoder: VAAPI H265 4:2:0/4:4:4 on /dev/dri/renderD128 (i915 driver)'],
+    ['#ffa657', 'WARN:input:Keyboard Lock active only in Gaming Mode (Ctrl+Shift+X)'],
+    ['#d2a8ff', 'const ', '#e6edf7', 'selkiesUrl = ', '#a5d6ff', '`https://127.0.0.1:8901/`', '#e6edf7', ';'],
+    ['#e6edf7', 'curl -sSk -K - https://127.0.0.1:6081/api/diagnostics | jq ', '#a5d6ff', "'.server.gpu'"],
+  ];
+
+  function drawScroll(x, y, w, h, t, dpr) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.fillStyle = '#0d1117';
+    ctx.fillRect(x, y, w, h);
+
+    const hh = drawHeader(x, y, w, '3. SMOOTH SCROLLING CODE (test Paint-Over by pressing Space)', dpr);
+    const px = x, py = y + hh, pw = w, ph = h - hh;
+
+    const lineH = Math.round(20 * dpr);
+    const fs = Math.round(12.5 * dpr);
+    ctx.font = `${fs}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+
+    const scrollPx = t * 110 * dpr;
+    const total = codeLines.length * lineH;
+    const firstIdx = Math.floor(scrollPx / lineH);
+    const startY = py - (scrollPx % lineH);
+    const visible = Math.ceil(ph / lineH) + 2;
+
+    for (let i = 0; i < visible; i++) {
+      const n = firstIdx + i;
+      const ly = Math.round(startY + i * lineH);
+      const spec = codeLines[((n % codeLines.length) + codeLines.length) % codeLines.length];
+
+      // subtle zebra line background
+      if (n % 2 === 0) {
+        ctx.fillStyle = 'rgba(255,255,255,0.025)';
+        ctx.fillRect(px, ly, pw, lineH);
+      }
+
+      // line number gutter
+      ctx.fillStyle = '#161b22';
+      ctx.fillRect(px, ly, Math.round(48 * dpr), lineH);
+      ctx.fillStyle = '#6e7681';
+      ctx.textAlign = 'right';
+      ctx.fillText(String((n % 9999) + 1), px + Math.round(42 * dpr), ly + lineH / 2);
+
+      // colored code spans
+      ctx.textAlign = 'left';
+      let cx = px + Math.round(58 * dpr);
+      for (let j = 0; j < spec.length; j += 2) {
+        ctx.fillStyle = spec[j];
+        const seg = spec[j + 1];
+        ctx.fillText(seg, cx, ly + lineH / 2);
+        cx += ctx.measureText(seg).width;
+      }
+      if (total <= 0) break;
+    }
+
+    ctx.restore();
+  }
+
+  // Panel 4: Full-Motion Synthetic Video (Encoder & Bitrate Stress)
+  function drawStress(x, y, w, h, t, dpr) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+
+    // Animated full-screen diagonal gradient
+    const g = ctx.createLinearGradient(
+      x + Math.sin(t * 0.8) * w * 0.4,
+      y,
+      x + w,
+      y + h + Math.cos(t * 0.6) * h * 0.4
+    );
+    const h0 = (t * 45) % 360;
+    g.addColorStop(0.0, `hsl(${h0}, 75%, 24%)`);
+    g.addColorStop(0.35, `hsl(${(h0 + 95) % 360}, 82%, 30%)`);
+    g.addColorStop(0.7, `hsl(${(h0 + 190) % 360}, 78%, 26%)`);
+    g.addColorStop(1.0, `hsl(${(h0 + 285) % 360}, 75%, 22%)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w, h);
+
+    // Moving diagonal grid (creates global motion vectors across every macroblock)
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = Math.max(1, Math.round(dpr));
+    const step = Math.round(32 * dpr);
+    const gx = (t * 140 * dpr) % step;
+    const gy = (t * 95 * dpr) % step;
+    ctx.beginPath();
+    for (let lx = x - step + gx; lx < x + w + step; lx += step) {
+      ctx.moveTo(lx, y);
+      ctx.lineTo(lx, y + h);
+    }
+    for (let ly = y - step + gy; ly < y + h + step; ly += step) {
+      ctx.moveTo(x, ly);
+      ctx.lineTo(x + w, ly);
+    }
+    ctx.stroke();
+
+    // Layered smooth sine-wave ribbons
+    for (let r = 0; r < 5; r++) {
+      ctx.beginPath();
+      const base = y + h * (0.2 + r * 0.16);
+      const amp = h * (0.06 + r * 0.015);
+      for (let lx = 0; lx <= w; lx += Math.max(8, Math.round(16 * dpr))) {
+        const u = lx / w;
+        const wy = base + Math.sin(u * Math.PI * (3 + r) + t * (1.8 + r * 0.35)) * amp
+                        + Math.cos(u * Math.PI * 5 - t * 1.1) * amp * 0.35;
+        if (lx === 0) ctx.moveTo(x + lx, wy);
+        else ctx.lineTo(x + lx, wy);
+      }
+      ctx.strokeStyle = `hsla(${(h0 + r * 62) % 360}, 95%, 65%, 0.72)`;
+      ctx.lineWidth = Math.round((3 + r) * dpr);
+      ctx.stroke();
+    }
+
+    // Drifting translucent cards with fine text & 1px borders
+    const cardW = Math.max(110 * dpr, Math.min(200 * dpr, w * 0.28));
+    const cardH = Math.round(62 * dpr);
+    for (let i = 0; i < 4; i++) {
+      const ang = t * (0.7 + i * 0.18) + i * 1.57;
+      const cx = x + (w - cardW) * (0.5 + 0.42 * Math.cos(ang));
+      const cy = y + 26 * dpr + (h - cardH - 34 * dpr) * (0.5 + 0.42 * Math.sin(ang * 1.3));
+      ctx.fillStyle = 'rgba(11, 14, 20, 0.76)';
+      ctx.fillRect(Math.round(cx), Math.round(cy), Math.round(cardW), cardH);
+      ctx.strokeStyle = `hsl(${(h0 + i * 90) % 360}, 95%, 68%)`;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(cx) + 0.5, Math.round(cy) + 0.5, Math.round(cardW) - 1, cardH - 1);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `600 ${Math.round(11 * dpr)}px ui-monospace, monospace`;
+      ctx.textBaseline = 'top';
+      ctx.textAlign = 'left';
+      ctx.fillText(`CARD #${i + 1}  F=${state.frame}`, Math.round(cx + 8 * dpr), Math.round(cy + 10 * dpr));
+      ctx.fillStyle = '#c8d6eb';
+      ctx.font = `${Math.round(10 * dpr)}px ui-monospace, monospace`;
+      ctx.fillText(`t=${t.toFixed(2)}s  ${state.w}x${state.h}`, Math.round(cx + 8 * dpr), Math.round(cy + 30 * dpr));
+    }
+
+    drawHeader(x, y, w, '4. FULL-MOTION STRESS (compare bitrate, CPU% & latency vs noVNC)', dpr);
+    ctx.restore();
+  }
+
+  function tick(now) {
+    const dt = Math.min(0.1, (now - state.lastNow) / 1000);
+    state.lastNow = now;
+
+    if (!state.paused) {
+      state.simTime += dt * state.speed;
+      state.frame += 1;
+      const sec = Math.floor(state.simTime);
+      if (sec !== state.lastSec) {
+        state.lastSec = sec;
+        triggerBeep();
+      }
+    }
+
+    state.fpsCount += 1;
+    if (now - state.fpsLast >= 500) {
+      const measured = (state.fpsCount * 1000) / (now - state.fpsLast);
+      fpsEl.textContent = measured.toFixed(1);
+      state.fpsCount = 0;
+      state.fpsLast = now;
+    }
+    frameEl.textContent = String(state.frame);
+    clockEl.textContent = formatClock(state.simTime * 1000);
+
+    const { w, h, dpr, simTime } = state;
+    if (state.view === 'split') {
+      const hw = Math.floor(w / 2);
+      const hh = Math.floor(h / 2);
+      drawMotion(0, 0, hw, hh, simTime, dpr);
+      drawChroma(hw, 0, w - hw, hh, simTime, dpr);
+      drawScroll(0, hh, hw, h - hh, simTime, dpr);
+      drawStress(hw, hh, w - hw, h - hh, simTime, dpr);
+
+      // crisp 1px dividers
+      ctx.fillStyle = '#2d374b';
+      ctx.fillRect(hw - 1, 0, 2, h);
+      ctx.fillRect(0, hh - 1, w, 2);
+    } else if (state.view === 'motion') {
+      drawMotion(0, 0, w, h, simTime, dpr);
+    } else if (state.view === 'chroma') {
+      drawChroma(0, 0, w, h, simTime, dpr);
+    } else if (state.view === 'scroll') {
+      drawScroll(0, 0, w, h, simTime, dpr);
+    } else if (state.view === 'stress') {
+      drawStress(0, 0, w, h, simTime, dpr);
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

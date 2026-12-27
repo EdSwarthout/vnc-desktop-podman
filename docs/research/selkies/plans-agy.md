@@ -214,7 +214,7 @@ flowchart TD
    - Keep `container/selkies/` **opt-in (`d_selkies=0`) and out of published GHCR images by default**, since upstream Selkies release bundles link GPL-2.0+ `libx264`/`x265`.
    - Document clearly in `README.md` / `docs/README.md` that Selkies is MPL-2.0 and upstream release bundles include GPL-2.0+ `libx264`/`x265`.
    - If publishing prebuilt Selkies-enabled images to GHCR later where GPL-free binaries are desired, build Selkies from source with pixelflux's `openh264` Cargo feature instead of `gpl` (yielding MPL-2.0 + BSD OpenH264/kvazaar/libvpx/SVT-AV1).
-5. **Host Dashboard Integration ([Plan 03](../03-host-dashboard.md)):**
+5. **Host Dashboard Integration ([Plan 03](../../plans/03-host-dashboard.md)):**
    - Add a **Selkies** native-tab launch button (`window.open("https://127.0.0.1:" + port, "selkies-" + d_name)`) alongside `d_novnc`, `d_vnc`, and `d_rdp`, plus recording status and `selkies gpu-probe` telemetry in the instance card.
 
 ---
