@@ -29,6 +29,20 @@
 
 ---
 
+## 2a. Functional & Platform Requirements
+
+1. **`Super` key & system chords (e.g., `Super+PgUp` / `Super+PgDown`) MUST be supported:**
+   - **Web client (`web/selkies-web-core/lib/input.ts`):** Browsers restrict `navigator.keyboard.lock()` to fullscreen, and Selkies' web client only requests Keyboard Lock in **Gaming Mode (`Ctrl+Shift+X`)**, not plain Fullscreen (`Ctrl+Shift+F`) — and Gaming Mode also locks the pointer. On Linux hosts, the desktop compositor/WM may still intercept `Super` chords unless it honors shortcut inhibition.
+   - **Windowed `Super` parity with TigerVNC 1.16 (`Ctrl+Alt+G`):** To use `Super+PgUp`/`Super+PgDown` reliably in a normal window without pointer lock, keep **TigerVNC 1.16 (`d_vnc`)** available and/or add support for Selkies' **native Rust client (`selkies-client`)**, which uses X11 `XGrabKeyboard` and Wayland `zwp_keyboard_shortcuts_inhibitor_v1` (`crates/selkies-app/src/hold.rs`) with a configurable grab toggle (`Ctrl+Alt+G`). Add `selkies-client` integration (`d_selkies_client` / host install notes) as a follow-up.
+2. **GPU hardware encoding across Intel/AMD iGPUs (VA-API) and NVIDIA discrete GPUs (e.g., RTX 4090 NVENC):**
+   - **Intel VA-API (Ubuntu/Debian):** In addition to passing `/dev/dri/renderD*` (`d_dri_render=auto`), the container image must install `intel-media-va-driver-non-free` (or `intel-media-va-driver`) so `/usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so` is present; otherwise `pixelflux` falls back to CPU `x264` (`no VA driver initialized`).
+   - **Hybrid hosts (Intel iGPU + NVIDIA discrete GPU, e.g., RTX 4090):** `d_dri_render=auto` only passes the Mesa Intel/AMD render node. Passing `--device nvidia.com/gpu=all` via NVIDIA CDI enables **NVENC** encoding (on NGC targets today, and optionally on standard Ubuntu `desktops`), with `SELKIES_AUTO_GPU` / `SELKIES_ENCODE_DRI` controlling GPU selection.
+3. **Phase 0 empirical baseline (`u26-desktops-6901`, Selkies `2.3.2`, `hwd23`):**
+   - **Initial software baseline:** Attached cleanly to `Xtigervnc` `:1` (`2216x1216` alignment with `--enable-resize=false`, preventing VNC resize fighting; browser `device_pixel_ratio=1.25` triggered `DPI 96 -> 120` under `--quarantine-xdg=targeted`). `XShm` + software `x264` encoded at ~`5.8–6.4 ms` (`0.1–0.9 ms` WebSockets RTT over CA-trusted `novnc.{crt,key}`).
+   - **Intel VA-API enabled:** Installing `intel-media-va-driver-non-free` (`libigdgmm12` + `iHD_drv_video.so`) immediately unlocked `vaapi` hardware encoding for **`h264` (`420-8`), `h265` (`420-8`, `420-10`, `444-8`, `444-10`, fullcolor), and `vp9` (`420-8`, `420-10`, `444-8`, `444-10`, fullcolor)** on `/dev/dri/renderD128` (`i915`, Intel RPL-S).
+
+---
+
 ## 3. Architectural Decision & Invariant Alignment
 
 ### Why NOT rebase onto `ghcr.io/selkies-project/selkies/base`
