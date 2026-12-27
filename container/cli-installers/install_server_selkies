@@ -1,0 +1,338 @@
+#!/bin/bash
+# install_server_selkies: install Selkies (https://github.com/selkies-project/selkies)
+# into ~/.local/ without root from the official self-contained glibc release bundle
+# (amd64 and arm64), verifying SHA256SUMS. Adds ~/.local/bin/selkies and the launcher
+# ~/.local/bin/selkies-server, which attaches Selkies to the running X11 display (:1)
+# over HTTPS on port 6081 (clear of Open WebUI's 8080 in d_pod pods) using noVNC's
+# certificate and a mode-600 password file (~/.config/vnc-desktop/selkies-pass).
+# Persists across image rebuilds and shared homes.
+# Env overrides: SELKIES_VERSION (e.g. 2.3.2; default: latest), SELKIES_PORT (default
+# 6081), SELKIES_TARBALL (direct .tar.gz URL; skips SHA-256 verification).
+# Options: --autostart, --uninstall, -h|--help.
+set -euo pipefail
+
+REPO=selkies-project/selkies
+APP_DIR="$HOME/.local/opt/selkies"
+BIN_DIR="$HOME/.local/bin"
+SELKIES_BIN="$BIN_DIR/selkies"
+LAUNCHER="$BIN_DIR/selkies-server"
+CFG_DIR="$HOME/.config/vnc-desktop"
+PASS_FILE="$CFG_DIR/selkies-pass"
+AUTOSTART="$HOME/.config/autostart/selkies-server.desktop"
+PORT=${SELKIES_PORT:-6081}
+
+usage() {
+    cat <<'EOF'
+Usage: install_server_selkies [--autostart]
+       install_server_selkies --uninstall | -h | --help
+
+Installs the self-contained Selkies glibc release bundle into ~/.local/opt/selkies
+(SHA-256 verified against SHA256SUMS), symlinks ~/.local/bin/selkies, creates a
+mode-600 password file at ~/.config/vnc-desktop/selkies-pass if missing, and writes
+the launcher ~/.local/bin/selkies-server:
+
+  selkies-server [ARGS...]          run in the foreground (Ctrl+C stops it)
+  selkies-server --start [ARGS...]  run in the background (~/.local/state/selkies/server.log)
+  selkies-server --stop             stop the background server
+  selkies-server --status           show PID, port, listening state, and log path
+  selkies-server --gpu-probe        run `selkies gpu-probe`
+
+Expose port 6081 from the host when launching the container, e.g.:
+  d_podrun_opts=(-p 127.0.0.1:8901:6081) d_run
+Then open https://127.0.0.1:8901/ in your browser.
+
+Defaults (safe side-by-side mode with TigerVNC/noVNC):
+  --enable-resize=false (avoids resize fighting with VNC clients)
+  --audio-enabled=false --microphone-enabled=false --webcam-enabled=false
+  --quarantine-xdg=targeted --enable-https=true (reuses novnc.{crt,key})
+
+Options:
+  --autostart   Also start selkies-server with the desktop session (~/.config/autostart)
+  --uninstall   Stop and remove Selkies, the launcher, and the autostart entry
+                (keeps ~/.config/vnc-desktop/selkies-pass and ~/.config/selkies)
+
+Environment overrides:
+  SELKIES_VERSION  Release tag (e.g. 2.3.2; default: latest)
+  SELKIES_PORT     Container listen port for selkies-server (default: 6081)
+  SELKIES_TARBALL  Direct .tar.gz download URL (skips SHA-256 verification)
+EOF
+}
+
+autostart='' uninstall=''
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h|--help) usage; exit 0 ;;
+        --uninstall) uninstall=1 ;;
+        --autostart) autostart=1 ;;
+        *) echo "install_server_selkies: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+done
+
+if [ -n "$uninstall" ]; then
+    [ -z "$autostart" ] \
+        || { echo "install_server_selkies: --uninstall takes no other option" >&2; exit 2; }
+    [ ! -x "$LAUNCHER" ] || "$LAUNCHER" --stop 2>/dev/null || true
+    rm -rf "$APP_DIR" "$SELKIES_BIN" "$LAUNCHER" "$AUTOSTART"
+    echo "install_server_selkies: removed Selkies, launcher, and autostart entry (kept $PASS_FILE and $HOME/.config/selkies)"
+    exit 0
+fi
+
+[[ $PORT =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] \
+    || { echo "install_server_selkies: bad SELKIES_PORT: $PORT" >&2; exit 2; }
+
+case "$(uname -m)" in
+    x86_64)  arch=x86_64 ;;
+    aarch64) arch=aarch64 ;;
+    *) echo "install_server_selkies: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+if [ -n "${SELKIES_TARBALL:-}" ]; then
+    asset_name=$(basename "${SELKIES_TARBALL%%\?*}")
+    tar_path="$tmp/selkies.tar.gz"
+    echo "install_server_selkies: warning: SELKIES_TARBALL set; skipping SHA-256 verification" >&2
+    echo "install_server_selkies: downloading $SELKIES_TARBALL"
+    curl -fSL --progress-bar -o "$tar_path" "$SELKIES_TARBALL"
+else
+    if [ -n "${SELKIES_VERSION:-}" ]; then
+        ver=${SELKIES_VERSION#v}
+        base_url="https://github.com/$REPO/releases/download/$ver"
+    else
+        base_url="https://github.com/$REPO/releases/latest/download"
+    fi
+    echo "install_server_selkies: fetching $base_url/SHA256SUMS"
+    curl -fsSL -o "$tmp/SHA256SUMS" "$base_url/SHA256SUMS"
+    match=$(awk -v re="^selkies-.*-${arch}-linux-gnu\\.tar\\.gz$" '$2 ~ re { print $1 " " $2 }' "$tmp/SHA256SUMS")
+    if [ -z "$match" ]; then
+        echo "install_server_selkies: no ${arch} linux-gnu tarball found in SHA256SUMS" >&2
+        exit 1
+    fi
+    line_count=$(printf '%s\n' "$match" | wc -l)
+    if [ "$line_count" -ne 1 ]; then
+        echo "install_server_selkies: expected 1 matching asset in SHA256SUMS, got $line_count" >&2
+        exit 1
+    fi
+    expected_sha=${match%% *}
+    asset_name=${match#* }
+    tar_path="$tmp/$asset_name"
+    echo "install_server_selkies: downloading $base_url/$asset_name"
+    curl -fSL --progress-bar -o "$tar_path" "$base_url/$asset_name"
+    printf '%s  %s\n' "$expected_sha" "$tar_path" | sha256sum -c --quiet - \
+        || { echo "install_server_selkies: SHA-256 mismatch for $asset_name" >&2; exit 1; }
+    echo "install_server_selkies: SHA-256 verified ($asset_name)"
+fi
+
+mkdir -p "$tmp/app"
+tar -xzf "$tar_path" --strip-components=1 --no-same-owner -C "$tmp/app"
+rm -f "$tar_path"
+test -x "$tmp/app/bin/selkies" \
+    || { echo "install_server_selkies: bin/selkies not found in tarball" >&2; exit 1; }
+
+mkdir -p "$(dirname "$APP_DIR")" "$BIN_DIR"
+rm -rf "${APP_DIR}.old"
+[ -e "$APP_DIR" ] && mv "$APP_DIR" "${APP_DIR}.old"
+mv "$tmp/app" "$APP_DIR"
+rm -rf "${APP_DIR}.old"
+ln -sfn "$APP_DIR/bin/selkies" "$SELKIES_BIN"
+
+# Mode-600 password file (never printed, never passed in env or argv).
+if [ -s "$PASS_FILE" ]; then
+    echo "install_server_selkies: keeping existing $PASS_FILE"
+else
+    mkdir -p "$CFG_DIR"
+    if [ -s "$HOME/.config/tigervnc/passwd.plain" ]; then
+        ( umask 077; cat "$HOME/.config/tigervnc/passwd.plain" > "$PASS_FILE" )
+        echo "install_server_selkies: initialized $PASS_FILE from ~/.config/tigervnc/passwd.plain (mode 600)"
+    elif [ -s "$HOME/.config/tigervnc/passwd" ]; then
+        if ( umask 077
+             openssl enc -d -des-ecb -K e84ad660c4721ae0 -nopad -provider legacy -provider default \
+                 -in "$HOME/.config/tigervnc/passwd" 2>/dev/null \
+             | tr -d '\0' > "$PASS_FILE" ) && [ -s "$PASS_FILE" ]; then
+            echo "install_server_selkies: initialized $PASS_FILE from ~/.config/tigervnc/passwd (mode 600; TigerVNC stores at most 8 characters)"
+        else
+            rm -f "$PASS_FILE"
+        fi
+    fi
+    if [ ! -s "$PASS_FILE" ]; then
+        ( umask 077
+          if command -v openssl >/dev/null 2>&1; then
+              openssl rand -hex 12 > "$PASS_FILE"
+          else
+              od -An -N12 -tx1 /dev/urandom | tr -d ' \n' > "$PASS_FILE"
+          fi )
+        echo "install_server_selkies: generated random password in $PASS_FILE (mode 600)"
+    fi
+fi
+
+cat > "$LAUNCHER" <<EOF
+#!/bin/bash
+# selkies-server: run Selkies (install_server_selkies) attached to this X11 display.
+set -euo pipefail
+
+APP_BIN="\$HOME/.local/opt/selkies/bin/selkies"
+CFG_DIR="\$HOME/.config/vnc-desktop"
+PASS_FILE="\$CFG_DIR/selkies-pass"
+STATE_DIR="\$HOME/.local/state/selkies"
+LOG_FILE="\$STATE_DIR/server.log"
+PID_FILE="/tmp/selkies-server.pid"
+PORT=\${SELKIES_PORT:-$PORT}
+
+_running() {
+    local p cmdline
+    [ -f "\$PID_FILE" ] || return 1
+    p=\$(cat "\$PID_FILE" 2>/dev/null) || return 1
+    [[ \$p =~ ^[0-9]+$ ]] && kill -0 "\$p" 2>/dev/null || return 1
+    cmdline=\$(tr '\0' ' ' < "/proc/\$p/cmdline" 2>/dev/null || true)
+    [[ \$cmdline == *selkies* ]]
+}
+
+_setup_tls() {
+    if [ -s "\$CFG_DIR/novnc.crt" ] && [ -s "\$CFG_DIR/novnc.key" ]; then
+        CERT=\$CFG_DIR/novnc.crt
+        KEY=\$CFG_DIR/novnc.key
+    else
+        CERT=\$CFG_DIR/novnc-self.crt
+        KEY=\$CFG_DIR/novnc-self.key
+        if [ ! -s "\$CERT" ] || [ ! -s "\$KEY" ]; then
+            ( umask 077
+              mkdir -p "\$CFG_DIR"
+              openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+                  -subj /CN=vnc-desktop \
+                  -addext "subjectAltName=DNS:\$(hostname),DNS:localhost,IP:127.0.0.1" \
+                  -keyout "\$KEY" -out "\$CERT" 2>/dev/null ) \
+                || { echo "selkies-server: failed to create self-signed TLS certificate" >&2; exit 1; }
+        fi
+    fi
+}
+
+_exec_selkies() {
+    [ -x "\$APP_BIN" ] || { echo "selkies-server: missing \$APP_BIN" >&2; exit 1; }
+    [ -s "\$PASS_FILE" ] || { echo "selkies-server: missing \$PASS_FILE" >&2; exit 1; }
+    export DISPLAY=\${DISPLAY:-:1}
+    _setup_tls
+    local -a prefix=()
+    if [ "\$(awk '/^CapAmb:/ { print \$2 }' /proc/self/status 2>/dev/null)" != 0000000000000000 ] \
+       && command -v setpriv >/dev/null 2>&1; then
+        prefix=(setpriv --inh-caps=-all --ambient-caps=-all)
+    fi
+    exec "\${prefix[@]}" "\$APP_BIN" \\
+        --public --port="\$PORT" \\
+        --enable-https=true --https-cert="\$CERT" --https-key="\$KEY" \\
+        --basic-auth-user="\$(id -un)" \\
+        --basic-auth-password-file="\$PASS_FILE" \\
+        --audio-enabled=false \\
+        --microphone-enabled=false \\
+        --webcam-enabled=false \\
+        --enable-resize=false \\
+        --quarantine-xdg=targeted \\
+        "\$@"
+}
+
+case "\${1:-}" in
+    --start)
+        shift
+        if _running; then
+            echo "selkies-server: running (pid \$(cat "\$PID_FILE"), port \$PORT, log \$LOG_FILE)"
+            exit 0
+        fi
+        mkdir -p "\$STATE_DIR"
+        [ -x "\$APP_BIN" ] || { echo "selkies-server: missing \$APP_BIN" >&2; exit 1; }
+        [ -s "\$PASS_FILE" ] || { echo "selkies-server: missing \$PASS_FILE" >&2; exit 1; }
+        export DISPLAY=\${DISPLAY:-:1}
+        _setup_tls
+        prefix=()
+        if [ "\$(awk '/^CapAmb:/ { print \$2 }' /proc/self/status 2>/dev/null)" != 0000000000000000 ] \
+           && command -v setpriv >/dev/null 2>&1; then
+            prefix=(setpriv --inh-caps=-all --ambient-caps=-all)
+        fi
+        nohup "\${prefix[@]}" "\$APP_BIN" \\
+            --public --port="\$PORT" \\
+            --enable-https=true --https-cert="\$CERT" --https-key="\$KEY" \\
+            --basic-auth-user="\$(id -un)" \\
+            --basic-auth-password-file="\$PASS_FILE" \\
+            --audio-enabled=false \\
+            --microphone-enabled=false \\
+            --webcam-enabled=false \\
+            --enable-resize=false \\
+            --quarantine-xdg=targeted \\
+            "\$@" </dev/null >> "\$LOG_FILE" 2>&1 9>&- &
+        pid=\$!
+        echo "\$pid" > "\$PID_FILE"
+        sleep 0.5
+        if ! kill -0 "\$pid" 2>/dev/null; then
+            rm -f "\$PID_FILE"
+            echo "selkies-server: exited immediately (check \$LOG_FILE)" >&2
+            exit 1
+        fi
+        echo "selkies-server: started (pid \$pid, port \$PORT, log \$LOG_FILE)"
+        ;;
+    --stop)
+        if _running; then
+            p=\$(cat "\$PID_FILE")
+            kill "\$p" 2>/dev/null || true
+            for _ in \$(seq 20); do
+                kill -0 "\$p" 2>/dev/null || break
+                sleep 0.1
+            done
+            kill -9 "\$p" 2>/dev/null || true
+            echo "selkies-server: stopped (pid \$p)"
+        else
+            echo "selkies-server: not running"
+        fi
+        rm -f "\$PID_FILE"
+        ;;
+    --status)
+        if _running; then
+            p=\$(cat "\$PID_FILE")
+            echo "selkies-server: running (pid \$p, port \$PORT, log \$LOG_FILE)"
+            if command -v ss >/dev/null 2>&1; then
+                ss -tln | grep ":\${PORT} " || echo "selkies-server: note: port \$PORT not listening yet"
+            fi
+        else
+            echo "selkies-server: stopped (port \$PORT, log \$LOG_FILE)"
+            exit 1
+        fi
+        ;;
+    --gpu-probe)
+        exec "\$APP_BIN" gpu-probe
+        ;;
+    -h|--help)
+        echo "usage: selkies-server [--start [ARGS...] | --stop | --status | --gpu-probe | ARGS...]"
+        ;;
+    *)
+        _exec_selkies "\$@"
+        ;;
+esac
+EOF
+chmod 755 "$LAUNCHER"
+
+if [ -n "$autostart" ]; then
+    mkdir -p "$(dirname "$AUTOSTART")"
+    cat > "$AUTOSTART" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Selkies Server
+Comment=Low-latency remote desktop server attached to :1
+Exec=$LAUNCHER --start
+X-GNOME-Autostart-enabled=true
+NoDisplay=true
+EOF
+    echo "install_server_selkies: starts with the desktop session ($AUTOSTART)"
+fi
+
+# Hint when an Intel render node is present without the VA-API userspace driver.
+for node in /dev/dri/renderD*; do
+    [ -r "$node" ] && [ -w "$node" ] || continue
+    if [ "$(cat "/sys/class/drm/${node##*/}/device/vendor" 2>/dev/null)" = 0x8086 ]; then
+        if ! compgen -G '/usr/lib/*/dri/iHD_drv_video.so' >/dev/null 2>&1; then
+            echo "install_server_selkies: hint: Intel GPU found ($node) without iHD_drv_video.so; for VA-API encoding run: vnc-pkg install intel-media-va-driver-non-free" >&2
+        fi
+        break
+    fi
+done
+
+echo "install_server_selkies: installed $(basename "$asset_name" .tar.gz) to $APP_DIR"
+echo "install_server_selkies: run 'selkies-server --start' (port $PORT; forward with e.g. d_podrun_opts=(-p 127.0.0.1:8901:$PORT))"

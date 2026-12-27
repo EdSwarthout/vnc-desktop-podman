@@ -47,7 +47,7 @@ app installers support **amd64 and arm64**, add container-safe launchers (`--no-
 | **Apps (`install_app_*`)** | `install_app_agy` (Antigravity App + Python SDK in `~/.local/opt/agy-venv`), `install_app_claude`, `install_app_codex`, `install_app_opencode`, `install_app_cursor` (`--xai-sdk` optional), `install_app_podman` (Podman Desktop), `install_app_tether` (Open WebUI Tether) |
 | **CLIs (`install_cli_*`)** | `install_cli_claude` (Claude Code), `install_cli_agy` (Antigravity CLI), `install_cli_opencode`, `install_cli_codex`, `install_cli_grok` |
 | **Browsers (`install_browser_*`)** | `install_browser_helium` (Helium browser) |
-| **Servers (`install_server_*`)** | `install_server_openterminal` (Open WebUI Open Terminal server), `install_server_t3code` (T3 Code — local web server controlling coding-agent CLIs) |
+| **Servers (`install_server_*`)** | `install_server_openterminal` (Open WebUI Open Terminal server), `install_server_t3code` (T3 Code — local web server controlling coding-agent CLIs), `install_server_selkies` (Selkies low-latency remote desktop server) |
 
 ## NVIDIA NGC GPU desktops
 

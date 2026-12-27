@@ -1,6 +1,6 @@
 # Selkies Integration Plan for `vnc-desktop-podman`
 
-> **Status:** Proposed plan (comparing `vnc-desktop-podman` with upstream `selkies` and defining a phased integration roadmap).
+> **Status:** Phase 0 **done** (#1 zero-repo trial + #2 `container/cli-installers/install_server_selkies` on branch `selkies`); Phases 1–4 proposed.
 
 ## 1. Executive Summary
 
@@ -39,7 +39,8 @@
    - **Hybrid hosts (Intel iGPU + NVIDIA discrete GPU, e.g., RTX 4090):** `d_dri_render=auto` only passes the Mesa Intel/AMD render node. Passing `--device nvidia.com/gpu=all` via NVIDIA CDI enables **NVENC** encoding (on NGC targets today, and optionally on standard Ubuntu `desktops`), with `SELKIES_AUTO_GPU` / `SELKIES_ENCODE_DRI` controlling GPU selection.
 3. **Phase 0 empirical baseline (`u26-desktops-6901`, Selkies `2.3.2`, `hwd23`):**
    - **Initial software baseline:** Attached cleanly to `Xtigervnc` `:1` (`2216x1216` alignment with `--enable-resize=false`, preventing VNC resize fighting; browser `device_pixel_ratio=1.25` triggered `DPI 96 -> 120` under `--quarantine-xdg=targeted`). `XShm` + software `x264` encoded at ~`5.8–6.4 ms` (`0.1–0.9 ms` WebSockets RTT over CA-trusted `novnc.{crt,key}`).
-   - **Intel VA-API enabled:** Installing `intel-media-va-driver-non-free` (`libigdgmm12` + `iHD_drv_video.so`) immediately unlocked `vaapi` hardware encoding for **`h264` (`420-8`), `h265` (`420-8`, `420-10`, `444-8`, `444-10`, fullcolor), and `vp9` (`420-8`, `420-10`, `444-8`, `444-10`, fullcolor)** on `/dev/dri/renderD128` (`i915`, Intel RPL-S).
+   - **Intel VA-API enabled:** Installing `intel-media-va-driver-non-free` (`libigdgmm12` + `iHD_drv_video.so`) immediately unlocked **zero-copy `DRI3/VAAPI`** hardware encoding for **`h264` (`420-8`), `h265` (`420-8`, `420-10`, `444-8`, `444-10`, fullcolor), and `vp9` (`420-8`, `420-10`, `444-8`, `444-10`, fullcolor)** on `/dev/dri/renderD128` (`i915`, Intel RPL-S). Under `stream-test.html` (`2312x1336`, `H265` 4:2:0 8-bit `nv12`, `CRF 12`), VA-API encoded in **`3.96–4.54 ms`** (`0.066 ms` wire median) with `selkies` using only **`~1.0%` CPU**; source FPS topped out at ~`12.5 fps` solely because Chrome on `Xtigervnc` runs CPU SwiftShader (directly motivating GPU-backed XLibre `Xvfb` / `d_target=selkies`).
+   - **4:4:4 chroma matrix observed on Linux Chrome:** Browser WebCodecs reported `fullColor` only for **`h264`**, while Intel VA-API offers 4:4:4 only for **`h265`/`vp9`** (so `h265`/`vp9` on Intel stays 4:2:0 in Chrome unless Chrome adds 4:4:4 decode for them). For crispest text: software `x264` (`h264` + 4:4:4) works today, **RTX 4090 NVENC** provides hardware `h264` 4:4:4, and **XLibre `Xvfb` / Wayland** unlocks `Lossless Paint-Over` PNG tiles on top of any 4:2:0 stream.
 
 ---
 
@@ -91,28 +92,19 @@ flowchart TD
 
 ## 4. Phased Implementation Plan
 
-### Phase 0: Zero-Repo-Change Trial & `$HOME` Prototype (Attach to Existing X11)
+### Phase 0: Zero-Repo-Change Trial & `$HOME` Prototype *(Done)*
 
 **Goal:** Validate Selkies streaming on the existing `Xvnc` display (which already exposes the `MIT-SHM`, `DAMAGE`, `XFIXES`, `XTEST`, and `RANDR` extensions Selkies' fallback X11 capture requires) with zero repo changes first, and enforce a clear **go/no-go gate** before modifying Containerfiles or `env.rc`.
 
-1. **Zero-repo-change trial (go/no-go gate):**
-   - Start a throwaway nested `lxqt` or Unified `desktops` instance with an extra published port via `d_podrun_opts=(-p 127.0.0.1:8901:6081)` (container port `6081` avoids clashing with Open WebUI's `8080` in `d_pod` pods).
-   - Inside the container, download the pinned Selkies release (`2.3.1`, `selkies-2.3.1-<arch>-linux-gnu.tar.gz`), verify against `SHA256SUMS`, unpack into `/tmp` or `~/.local/opt/selkies`, write a mode-600 `~/.config/vnc-desktop/selkies-pass`, and attach to `DISPLAY=:1`:
-     ```bash
-     selkies --public --port=6081 \
-       --enable-https=true \
-       --https-cert="$HOME/.config/vnc-desktop/novnc-self.crt" \
-       --https-key="$HOME/.config/vnc-desktop/novnc-self.key" \
-       --basic-auth-user="$USER" \
-       --basic-auth-password-file="$HOME/.config/vnc-desktop/selkies-pass" \
-       --audio-enabled=false \
-       --microphone-enabled=false --webcam-enabled=false \
-       --enable-resize=false
-     ```
-   - **Benchmark & validate against noVNC:** picture quality/responsiveness in Chromium & Firefox (`https://127.0.0.1:8901`), CPU usage compared directly to noVNC, keyboard chords (Gaming Mode `Ctrl+Shift+X`), bidirectional text & image clipboard, resize behavior when both a TigerVNC client and Selkies are connected, and nested Podman stability. **Stop here if Selkies isn't clearly better than noVNC for the target workloads.**
-2. **Optional `$HOME` installer (`container/cli-installers/install_server_selkies`):**
-   - Once the trial passes, package the unpack/verify flow as `install_server_selkies` following the `install_<type>_<name>` and run-from-anywhere invariants (checked by [`tests/shellcheck.sh`](../../../tests/shellcheck.sh)), unpacking to `~/.local/opt/selkies/`, symlinking `~/.local/bin/selkies`, and supporting `--uninstall`.
-   - *Expected limitation of Phase 0:* Because `Xtigervnc` owns `:1`, OpenGL apps remain CPU-rendered and there are no pluggable multi-monitor RandR outputs.
+1. **Zero-repo-change trial (go/no-go gate) *(Done)*:**
+   - Verified on `u26-desktops-6901` with host `127.0.0.1:8901` → container port `6081` (clear of Open WebUI's `8080` in `d_pod` pods).
+   - Latest stable release tag is **`2.3.2`** (no `v` prefix; `selkies-2.3.2-<arch>-linux-gnu.tar.gz`, verified against `SHA256SUMS`; `v2.3.1` returned 404).
+   - Host helpers and `stream-test.html` 60 fps HTML5 Canvas benchmark archived under [`host-scripts/`](host-scripts/README.md).
+2. **`$HOME` installer ([`container/cli-installers/install_server_selkies`](../../../container/cli-installers/install_server_selkies)) *(Done)*:**
+   - Packaged the unpack/verify flow as `install_server_selkies` following the `install_<type>_<name>` and run-from-anywhere invariants (auto-covered by [`tests/shellcheck.sh`](../../../tests/shellcheck.sh) via `container/cli-installers/install_*`).
+   - Downloads `selkies-<ver>-<arch>-linux-gnu.tar.gz` (`x86_64`/`aarch64`), verifies `SHA256SUMS`, installs atomically into `~/.local/opt/selkies/`, symlinks `~/.local/bin/selkies`, creates mode-`600` `~/.config/vnc-desktop/selkies-pass` if absent, and writes `~/.local/bin/selkies-server` (`--start`, `--stop`, `--status`, `--gpu-probe`, `--autostart`, `--uninstall`).
+   - Confirmed VA-API active (`h264`, `h265`, `vp9`), HTTPS `401`/`200` + valid PNG `/api/screenshot`, zero secret leakage, clean `--stop`/`--start` lifecycle, and clean `--uninstall` preserving `selkies-pass`.
+   - *Expected limitation of Phase 0:* Because `Xtigervnc` owns `:1`, OpenGL apps (including Chrome) remain CPU-rendered on SwiftShader, `Lossless Paint-Over` is unavailable, and there are no pluggable multi-monitor RandR outputs.
 
 ---
 
@@ -196,7 +188,7 @@ flowchart TD
 
 1. **Build Context & Static Checks:**
    - Add `!container/selkies` to `.containerignore`.
-   - Register `container/selkies/env.rc`, `container/selkies/selkies-start.sh`, `container/selkies/vnc-selkies`, and `container/cli-installers/install_server_selkies` in [`tests/shellcheck.sh`](../../../tests/shellcheck.sh) (0 warnings).
+   - Register `container/selkies/env.rc`, `container/selkies/selkies-start.sh`, and `container/selkies/vnc-selkies` in [`tests/shellcheck.sh`](../../../tests/shellcheck.sh) (0 warnings; `container/cli-installers/install_server_selkies` is already auto-covered via `container/cli-installers/install_*`).
    - Run `bash tests/doc_paths.sh` after updating `README.md`, `docs/README.md`, `AGENTS.md`, and `.agents/skills/runtime-and-env/SKILL.md`.
 2. **Unit Tests ([`tests/test_env.sh`](../../../tests/test_env.sh)):**
    - Port calculation (`<VNC port> + 2000`), `d_bind` prefixing, `webtransport` UDP publishing, `d_pod` pod creation compatibility.

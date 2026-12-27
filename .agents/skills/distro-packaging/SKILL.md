@@ -71,7 +71,8 @@ Layer 1 builds `base` → `vnc` → `browser` for each distro:
     `install_app_tether`
   - `browser`: `install_browser_helium` (Widevine is left to Helium's own opt-in prompt)
   - `server`: `install_server_openterminal`, `install_server_t3code` (T3 Code is a local
-    web server controlling coding-agent CLIs)
+    web server controlling coding-agent CLIs), `install_server_selkies` (Selkies glibc
+    bundle into `~/.local/opt/selkies`, launcher `selkies-server` on `:1` port `6081`)
 - **`user_files.tar`** is no longer baked into Layer 1 (`base`); it is applied as a
   generic top-level overlay by `container/user-files/` (`d_build_user_files`, or
   automatically after `d_pull`/`d_build` when `d_user_files=1` or a dir/tar path). Never
