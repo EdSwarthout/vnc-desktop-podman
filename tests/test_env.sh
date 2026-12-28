@@ -1669,5 +1669,99 @@ else
     fail "d_target=selkies" "$out | ub_kg=$ub_kg_counts | nvpt=$out_nvpt (gpu_count=$nvpt_gpu_count, kg=$nvpt_kg_count) | pod=$out_pod | nested=$out_nested"
 fi
 
+# Phase 1c: full-DE d_selkies=1 overlay (desktops, pull, base/selkies guards, pod_create,
+# d_selkies=0 unchanged, overlay order cli-installers -> selkies -> user-files, re-source reset).
+mkdir -p "$tmp/sel_ov/apt-cache-ubuntu/archives" "$tmp/sel_ov/uf/common" \
+    "$tmp/sel_ov/u26-desktops-6901/.config/tigervnc" "$tmp/sel_ov/u26-desktops-6901/.config/vnc-desktop"
+echo hi > "$tmp/sel_ov/uf/common/.keep"
+printf '12345678' > "$tmp/sel_ov/u26-desktops-6901/.config/tigervnc/passwd"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=test \
+    -keyout "$tmp/sel_ov_key.pem" \
+    -out "$tmp/sel_ov/u26-desktops-6901/.config/vnc-desktop/novnc-self.crt" 2>/dev/null
+
+# d_selkies=0 (default) leaves desktops build, pull, run, and info completely unchanged
+ov_off=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/sel_ov'; VNC_PASSWORD=supersecretpassword
+    d_target=desktops d_build
+    d_target=desktops d_pull
+    d_select 1 >/dev/null
+    d_target=desktops d_run
+    d_target=desktops d_info" 2>&1)
+
+# d_selkies=1 d_user_files=... d_target=desktops d_build runs target -> cli-installers -> selkies -> user-files once
+ov_bld=$(run_env "STUB_INSPECT=ed container=; source '$repo/env.rc'; source '$repo/env.rc'
+    d_dir='$tmp/sel_ov'
+    d_target=desktops d_selkies=1 d_user_files='$tmp/sel_ov/uf' d_build" 2>&1)
+ov_bld_lines=$(grep -F '[podman build ' <<< "$ov_bld" || true)
+ov_dt_ln=$(grep -nF 'container/desktops/Containerfile' <<< "$ov_bld_lines" | cut -d: -f1)
+ov_ci_ln=$(grep -nF 'container/cli-installers/Containerfile' <<< "$ov_bld_lines" | cut -d: -f1)
+ov_sk_ln=$(grep -nF 'container/selkies/Containerfile' <<< "$ov_bld_lines" | cut -d: -f1)
+ov_uf_ln=$(grep -nF 'container/user-files/Containerfile' <<< "$ov_bld_lines" | cut -d: -f1)
+ov_sk_line=$(grep -F 'container/selkies/Containerfile' <<< "$ov_bld_lines" || true)
+
+# d_pull with d_selkies=1 overlays once preserving pulled image USER (ed)
+ov_pull=$(run_env "STUB_INSPECT=ed container=; source '$repo/env.rc'
+    d_dir='$tmp/sel_ov'; d_target=desktops d_selkies=1 d_pull" 2>&1)
+ov_pull_sk=$(grep -F '[podman build ' <<< "$ov_pull" | grep -F 'container/selkies/Containerfile' || true)
+
+# Guards: d_target=selkies does not double-overlay; d_target=base skips/refuses overlay
+ov_no_dbl=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/sel_ov'; d_target=selkies d_selkies=1 d_build" 2>&1)
+ov_base_bld=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/sel_ov'; d_target=base d_selkies=1 d_build" 2>&1)
+ov_base_err=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/sel_ov'; d_target=base d_build_selkies" 2>&1 || true)
+
+# Runtime: d_selkies=1 on desktops (with d_desktop=lxqt, d_selkies_gpu=1, d_selkies_session,
+# d_info, d_selkies, d_selkies_client, d_pod, d_pod_create without creating $d_home, re-source reset)
+ov_run=$(run_env "container=; source '$repo/env.rc'; source '$repo/env.rc'
+    d_dir='$tmp/sel_ov'; d_bind=127.0.0.1; VNC_PASSWORD=supersecretpassword
+    echo \"pwraps=\$(declare -f _d_pull_user_files_orig | grep -c _d_pull_selkies)\"
+    echo \"bwraps=\$(declare -f _d_build_user_files_orig | grep -c _d_build_selkies)\"
+    echo \"rwraps=\$(declare -f d_run | grep -c _d_run_selkies)\"
+    d_select 1 >/dev/null
+    d_target=desktops d_selkies=1 d_desktop=lxqt d_selkies_gpu=1 d_run
+    d_target=desktops d_selkies=1 d_desktop=lxqt d_selkies_gpu=1 d_selkies_session=/usr/local/bin/vnc-session.lxqt d_info | grep '^selkies:' | sed 's/^/ovinfo:/'
+    d_target=desktops d_selkies=1 d_selkies || true
+    PATH='$tmp/sel_bin':\"\$PATH\" d_target=desktops d_selkies=1 d_selkies_client --seamless
+    d_selkies=1; d_selkies_session=custom
+    source '$repo/env.rc'
+    printf 'ovreset:s=%s|sess=%s\n' \"\$d_selkies\" \"\$d_selkies_session\"" 2>&1)
+ov_run_line=$(grep -F '[podman run ' <<< "$ov_run" | head -n 1 || true)
+ov_run_kg=$(grep -o -- '--group-add keep-groups' <<< "$ov_run_line" | wc -l)
+ov_pod_cr=$(pod_run "d_target=desktops d_selkies=1 d_bind=127.0.0.1 d_pod=ovpod d_pod_create 2")
+ov_pod_home=0
+[ ! -e "$tmp/pod_fresh/u26-desktops-6902" ] && ov_pod_home=1
+
+if ! grep -Fq 'container/selkies/Containerfile' <<< "$ov_off" \
+   && ! grep -Fq ':6081' <<< "$ov_off" \
+   && ! grep -Fq 'VNC_DISPLAY_BACKEND' <<< "$ov_off" \
+   && ! grep -Fq 'selkies:' <<< "$ov_off" \
+   && [ "$(grep -cF 'container/selkies/Containerfile' <<< "$ov_bld_lines")" -eq 1 ] \
+   && [ -n "$ov_dt_ln" ] && [ -n "$ov_ci_ln" ] && [ -n "$ov_sk_ln" ] && [ -n "$ov_uf_ln" ] \
+   && [ "$ov_dt_ln" -lt "$ov_ci_ln" ] && [ "$ov_ci_ln" -lt "$ov_sk_ln" ] && [ "$ov_sk_ln" -lt "$ov_uf_ln" ] \
+   && grep -Fq -- '--target overlay --build-arg BASE=localhost/vnc-desktop-ubuntu:desktops-2604 --build-arg USERID=ed --build-arg DISTRO=ubuntu' <<< "$ov_sk_line" \
+   && [ "$(grep -cF 'container/selkies/Containerfile' <<< "$ov_pull_sk")" -eq 1 ] \
+   && grep -Fq -- '--build-arg USERID=ed' <<< "$ov_pull_sk" \
+   && [ "$(grep -F '[podman build ' <<< "$ov_no_dbl" | grep -cF 'container/selkies/Containerfile')" -eq 1 ] \
+   && ! grep -Fq 'container/selkies/Containerfile' <<< "$ov_base_bld" \
+   && grep -Fq 'target base has no display' <<< "$ov_base_err" \
+   && grep -Fxq 'pwraps=1' <<< "$ov_run" \
+   && grep -Fxq 'bwraps=1' <<< "$ov_run" \
+   && grep -Fxq 'rwraps=1' <<< "$ov_run" \
+   && grep -Fq -- '-e VNC_DISPLAY_BACKEND=selkies' <<< "$ov_run_line" \
+   && grep -Fq -- '-e VNC_DESKTOP=lxqt' <<< "$ov_run_line" \
+   && grep -Fq -- '-p 127.0.0.1:8901:6081' <<< "$ov_run_line" \
+   && grep -Fq -- '--device nvidia.com/gpu=all' <<< "$ov_run_line" \
+   && [ "$ov_run_kg" -eq 1 ] \
+   && grep -Fq 'ovinfo:selkies:  https://127.0.0.1:8901/ (container 6081)  overlay  session=/usr/local/bin/vnc-session.lxqt  nvidia-gpu=1  bind 127.0.0.1' <<< "$ov_run" \
+   && grep -Fq 'https://127.0.0.1:8901/' <<< "$ov_run" \
+   && grep -Fq 'selkies-client-args: --connect https://127.0.0.1:8901/ --username ' <<< "$ov_run" \
+   && grep -Fxq 'ovreset:s=0|sess=' <<< "$ov_run" \
+   && grep -Fq -- 'pod create --name ovpod' <<< "$ov_pod_cr" \
+   && grep -Fq -- '-p 127.0.0.1:8902:6081' <<< "$ov_pod_cr" \
+   && [ "$ov_pod_home" -eq 1 ] \
+   && ! grep -Fq 'supersecretpassword' <<< "$ov_run$ov_off"; then
+    pass "d_selkies=1 overlay leaves d_selkies=0 unchanged, orders desktops -> cli-installers -> selkies -> user-files, preserves USER on d_pull, guards selkies/base, integrates d_run/d_pod_create/d_info/d_selkies_client, and resets cleanly"
+else
+    fail "d_selkies=1 overlay" "off=$ov_off | order=($ov_dt_ln,$ov_ci_ln,$ov_sk_ln,$ov_uf_ln) | sk=$ov_sk_line | pull_sk=$ov_pull_sk | no_dbl=$ov_no_dbl | base_bld=$ov_base_bld | base_err=$ov_base_err | run=$ov_run (kg=$ov_run_kg) | pod_cr=$ov_pod_cr (nohome=$ov_pod_home)"
+fi
+
 echo "$fails failed"
 [ "$fails" -eq 0 ]

@@ -1,55 +1,69 @@
 ARG BASE=localhost/vnc-desktop-ubuntu:browser-2604
 
-# Minimal Selkies desktop target (d_target=selkies), on a distro's browser stage
-# (Chrome, uv, Dropbear SSH, vnc-pkg, nested rootless podman; cli-installers and
-# user-files overlaid on top by env.rc). Replaces TigerVNC/noVNC with Selkies'
-# self-contained glibc release bundle:
-#   - selkies + selkies-desktop (Selkies' own lightweight desktop shell & WM)
-#   - patched XLibre Xvfb (GPU glamor/DRI3, pluggable RandR, memfd lossless still tiles)
-#   - Xwayland, PulseAudio, dbus-daemon, CUPS, libglvnd, egl-x11
+# Selkies streaming engine & desktop layer:
+#   - Stage "overlay": generic distro-aware overlay (d_selkies=1 / d_build_selkies) onto
+#     any desktop target (desktops, lxqt, gnome, xfce, kde, labwc, nvpt, debian, fedora,
+#     archlinux). Installs Selkies' self-contained glibc release bundle, GPU/VA-API/EGL
+#     runtime deps, GPU-aware browser wrapper, and dual-mode selkies-start.sh (falls
+#     straight through to sshd-start.sh when d_selkies=0).
+#   - Stage "ubuntu" (+ nvpt/nvjax/nvcdl aliases): minimal d_target=selkies desktop on a
+#     distro's browser stage using selkies-desktop shell & WM (`selkies session --desktop`).
+#
 # X11 is the default backend; set d_selkies_wayland=1 (SELKIES_WAYLAND=true) for
 # Selkies' headless Wayland capture compositor.
 
-FROM ${BASE} AS ubuntu
+# ---------------------------------------------------------------------------------------
+# Stage "overlay": Selkies runtime overlay for any built/pulled desktop image
+FROM ${BASE} AS overlay
 USER root
 
-ARG USERID
-ARG USER_UID
-ARG USER_GID
+ARG USERID=ed
+ARG DISTRO=
 ARG SELKIES_VERSION=main
 
-# Minimal desktop, theme, audio-control, and Mesa/Intel VA-API runtime packages.
-# intel-media-va-driver-non-free (iHD_drv_video.so) is amd64-only.
-# keep list sorted
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    adwaita-icon-theme \
-    breeze-gtk-theme \
-    breeze-icon-theme \
-    gnome-console \
-    gvfs \
-    gvfs-daemons \
-    libegl1 \
-    libgbm1 \
-    libgl1 \
-    libgles2 \
-    libglib2.0-bin \
-    libnvidia-egl-gbm1 \
-    libnvidia-egl-wayland1 \
-    libva-drm2 \
-    libva2 \
-    libvulkan1 \
-    libx11-xcb1 \
-    libxcb-dri3-0 \
-    libxcb-present0 \
-    mesa-va-drivers \
-    mesa-vulkan-drivers \
-    pulseaudio-utils \
-    xsettingsd \
-    && if [ "$(dpkg --print-architecture)" = amd64 ]; then \
-        apt-get install -y --no-install-recommends intel-media-va-driver-non-free; \
-       fi \
-    && { mountpoint -q /var/cache/apt-ubuntu || apt-get clean; } \
-    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+# Distro-aware Mesa, VA-API, NVIDIA EGL (GBM/Wayland), audio-control, and xsettingsd
+# runtime libraries. Optional vendor packages are installed only when available in the
+# distro's configured repos so Debian main-only and base Fedora/Arch builds succeed.
+RUN set -eu; \
+    if command -v apt-get >/dev/null 2>&1; then \
+        cache="${DISTRO:-}"; \
+        if [ -z "$cache" ] && [ -r /etc/os-release ]; then \
+            cache="$(. /etc/os-release && printf '%s' "${ID:-ubuntu}")"; \
+        fi; \
+        cache="${cache:-ubuntu}"; \
+        pkgs="libegl1 libgbm1 libgl1 libgles2 libva-drm2 libva2 libvulkan1 libx11-xcb1 libxcb-dri3-0 libxcb-present0 mesa-va-drivers mesa-vulkan-drivers pulseaudio-utils xsettingsd"; \
+        apt-get update; \
+        for p in libnvidia-egl-gbm1 libnvidia-egl-wayland1; do \
+            if apt-cache show "$p" >/dev/null 2>&1; then pkgs="$pkgs $p"; fi; \
+        done; \
+        if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+            if apt-cache show intel-media-va-driver-non-free >/dev/null 2>&1; then \
+                pkgs="$pkgs intel-media-va-driver-non-free"; \
+            elif apt-cache show intel-media-va-driver >/dev/null 2>&1; then \
+                pkgs="$pkgs intel-media-va-driver"; \
+            fi; \
+        fi; \
+        apt-get install -y --no-install-recommends $pkgs; \
+        { mountpoint -q "/var/cache/apt-${cache}" || apt-get clean; }; \
+        rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin; \
+    elif command -v dnf >/dev/null 2>&1; then \
+        pkgs="libva libxcb mesa-dri-drivers mesa-vulkan-drivers pulseaudio-utils xsettingsd"; \
+        for p in egl-gbm egl-wayland intel-media-driver; do \
+            if dnf list --available "$p" >/dev/null 2>&1; then pkgs="$pkgs $p"; fi; \
+        done; \
+        dnf -y install $pkgs; \
+        { mountpoint -q /var/cache/apt-fedora || dnf clean all; }; \
+    elif command -v pacman >/dev/null 2>&1; then \
+        pkgs="egl-gbm egl-wayland libpulse libva mesa xsettingsd"; \
+        if [ "$(uname -m)" = x86_64 ] && pacman -Si intel-media-driver >/dev/null 2>&1; then \
+            pkgs="$pkgs intel-media-driver"; \
+        fi; \
+        pacman -Syu --noconfirm --needed $pkgs; \
+        { mountpoint -q /var/cache/apt-archlinux || rm -rf /var/cache/apt-archlinux/*; }; \
+        rm -rf /var/lib/pacman/sync/*; \
+    else \
+        echo "selkies overlay: unsupported package manager" >&2; exit 1; \
+    fi
 
 # Install the Selkies self-contained glibc release bundle (amd64 & arm64),
 # resolving the server tarball name from SHA256SUMS. Defaults to `main` (newest
@@ -92,31 +106,84 @@ RUN set -eu; \
     ln -sfn /opt/selkies/bin/selkies-desktop /usr/local/bin/selkies-desktop; \
     /usr/local/bin/selkies --version
 
-# Override the Chrome launcher wrapper so Chrome uses hardware GL instead of SwiftShader
-# when Selkies' gpu-probe reports an accelerated GPU (XLibre Xvfb DRI3 or GPU Wayland),
-# and selects Wayland ozone automatically under SELKIES_WAYLAND=true.
-RUN printf '%s\n' '#!/bin/sh' \
-        'angle=--use-angle=swiftshader' \
-        'for a in "$@"; do' \
-        '    case $a in --use-angle=*|--use-gl=*|--disable-gpu) angle= ;; esac' \
-        'done' \
-        'if [ -n "$angle" ] && [ "${SELKIES_GPU_ACCELERATED:-}" = true ]; then' \
-        '    angle=' \
-        'fi' \
-        'if [ -n "$angle" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then' \
-        '    for n in /dev/dri/renderD*; do' \
-        '        [ -r "$n" ] && [ -w "$n" ] || continue' \
-        '        [ "$(cat "/sys/class/drm/${n##*/}/device/vendor" 2>/dev/null)" != 0x10de ] || continue' \
-        '        angle=; break' \
-        '    done' \
-        'fi' \
-        'ozone=' \
-        'if [ -n "${WAYLAND_DISPLAY:-}" ]; then ozone=--ozone-platform-hint=auto; fi' \
-        'exec /usr/bin/google-chrome-stable --no-sandbox --no-first-run --no-default-browser-check ${ozone:+"$ozone"} ${angle:+"$angle"} "$@"' \
-        > /usr/local/bin/google-chrome-stable \
-    && chmod 755 /usr/local/bin/google-chrome-stable
+# Override browser launcher wrappers so Chrome/Chromium use hardware GL instead of
+# SwiftShader when Selkies' gpu-probe reports an accelerated GPU (XLibre Xvfb DRI3 or
+# GPU Wayland), and select Wayland ozone automatically under SELKIES_WAYLAND=true.
+RUN set -eu; \
+    if [ -x /usr/local/bin/google-chrome-stable ]; then \
+        printf '%s\n' '#!/bin/sh' \
+            'angle=--use-angle=swiftshader' \
+            'for a in "$@"; do' \
+            '    case $a in --use-angle=*|--use-gl=*|--disable-gpu) angle= ;; esac' \
+            'done' \
+            'if [ -n "$angle" ] && [ "${SELKIES_GPU_ACCELERATED:-}" = true ]; then' \
+            '    angle=' \
+            'fi' \
+            'if [ -n "$angle" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then' \
+            '    for n in /dev/dri/renderD*; do' \
+            '        [ -r "$n" ] && [ -w "$n" ] || continue' \
+            '        [ "$(cat "/sys/class/drm/${n##*/}/device/vendor" 2>/dev/null)" != 0x10de ] || continue' \
+            '        angle=; break' \
+            '    done' \
+            'fi' \
+            'ozone=' \
+            'if [ -n "${WAYLAND_DISPLAY:-}" ]; then ozone=--ozone-platform-hint=auto; fi' \
+            'exec /usr/bin/google-chrome-stable --no-sandbox --no-first-run --no-default-browser-check ${ozone:+"$ozone"} ${angle:+"$angle"} "$@"' \
+            > /usr/local/bin/google-chrome-stable; \
+        chmod 755 /usr/local/bin/google-chrome-stable; \
+    fi; \
+    if [ -x /usr/local/bin/chromium ]; then \
+        printf '%s\n' '#!/bin/sh' \
+            'angle=--use-angle=swiftshader' \
+            'for a in "$@"; do' \
+            '    case $a in --use-angle=*|--use-gl=*|--disable-gpu) angle= ;; esac' \
+            'done' \
+            'if [ -n "$angle" ] && [ "${SELKIES_GPU_ACCELERATED:-}" = true ]; then' \
+            '    angle=' \
+            'fi' \
+            'if [ -n "$angle" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then' \
+            '    for n in /dev/dri/renderD*; do' \
+            '        [ -r "$n" ] && [ -w "$n" ] || continue' \
+            '        [ "$(cat "/sys/class/drm/${n##*/}/device/vendor" 2>/dev/null)" != 0x10de ] || continue' \
+            '        angle=; break' \
+            '    done' \
+            'fi' \
+            'ozone=' \
+            'if [ -n "${WAYLAND_DISPLAY:-}" ]; then ozone=--ozone-platform-hint=auto; fi' \
+            'exec /usr/bin/chromium ${ozone:+"$ozone"} ${angle:+"$angle"} "$@"' \
+            > /usr/local/bin/chromium; \
+        chmod 755 /usr/local/bin/chromium; \
+    fi
 
 COPY --chmod=755 container/selkies/selkies-start.sh /usr/local/bin/selkies-start.sh
+
+USER ${USERID}
+EXPOSE 6081
+CMD ["/usr/local/bin/selkies-start.sh"]
+
+# ---------------------------------------------------------------------------------------
+# Stage "ubuntu": Minimal Selkies desktop target (d_target=selkies)
+FROM overlay AS ubuntu
+USER root
+
+ARG USERID
+ARG USER_UID
+ARG USER_GID
+
+# Minimal desktop, theme, terminal, and file-handling packages for selkies-desktop.
+# keep list sorted
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    adwaita-icon-theme \
+    breeze-gtk-theme \
+    breeze-icon-theme \
+    gnome-console \
+    gvfs \
+    gvfs-daemons \
+    libglib2.0-bin \
+    && { mountpoint -q /var/cache/apt-ubuntu || apt-get clean; } \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+
+ENV VNC_SELKIES_DESKTOP=1
 
 USER ${USERID}
 EXPOSE 6081

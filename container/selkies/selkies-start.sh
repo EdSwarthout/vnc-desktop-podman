@@ -1,10 +1,33 @@
 #!/bin/bash
-# selkies-start.sh: entrypoint (CMD) for the minimal d_target=selkies image.
-# Keeps vnc-desktop-podman's rootless, zero-secret-leakage, sequential shared-home,
-# nested-podman, and Dropbear SSH invariants while running `selkies session --desktop`
-# (patched XLibre Xvfb or headless Wayland, PulseAudio, selkies-desktop shell/WM) on
-# container port 6081 over HTTPS.
+# selkies-start.sh: dual-mode entrypoint (CMD) for Selkies-enabled images:
+#   - Minimal d_target=selkies (VNC_SELKIES_DESKTOP=1): runs `selkies session --desktop`.
+#   - Overlaid DE targets (desktops, lxqt, gnome, xfce, kde, labwc, ...):
+#       * d_selkies=0 (default): execs /usr/local/bin/sshd-start.sh unchanged.
+#       * d_selkies=1 (VNC_DISPLAY_BACKEND=selkies): runs `selkies session --session=...`
+#         directly, skipping Xtigervnc/websockify while keeping rootless, zero-secret-leak,
+#         sequential shared-home, nested-podman, and Dropbear SSH invariants.
 set -euo pipefail
+
+# Helper mode invoked by `selkies session --session=...` once Xvfb/Wayland and audio
+# are up: push DISPLAY/XAUTHORITY/WAYLAND_DISPLAY/PULSE_SERVER/XDG_* into dbus-daemon's
+# activation environment (selkies starts dbus-daemon before the display server, so
+# D-Bus-activated apps like gnome-terminal would otherwise fail with status 10).
+if [ "${1:-}" = --run-session ]; then
+    shift
+    if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+        dbus-update-activation-environment --all >/dev/null 2>&1 || true
+    fi
+    exec "$@"
+fi
+
+# Transparent pass-through when Selkies is not selected on an overlaid DE image.
+# Must happen before touching $HOME, .home.lock, or ~/.bashrc (sshd-start.sh strips
+# ambient caps and chains to start.sh).
+if [ "${VNC_SELKIES_DESKTOP:-0}" != 1 ] \
+   && [ "${VNC_DISPLAY_BACKEND:-vnc}" != selkies ] \
+   && [ -x /usr/local/bin/sshd-start.sh ]; then
+    exec /usr/local/bin/sshd-start.sh "$@"
+fi
 
 # Clear ambient caps added by `podman run --cap-add=NET_RAW` so bwrap/glycin/GTK work.
 if [ "$(awk '/^CapAmb:/ { print $2 }' /proc/self/status)" != 0000000000000000 ]; then
@@ -69,7 +92,8 @@ if [ "${VNC_PODMAN_SOCK:-0}" = 1 ] && [ -x /usr/local/bin/vnc-podman-sock ]; the
 fi
 
 # Password flow (zero secret leakage): keep full password in mode-600 selkies-pass,
-# update TigerVNC passwd if available so shared homes stay aligned, and delete passwd.init.
+# update TigerVNC / wayvnc / RDP credential files so shared homes stay aligned across
+# VNC <-> Wayland <-> RDP <-> Selkies switches, and delete passwd.init.
 vncdir=~/.config/tigervnc
 cdir=~/.config/vnc-desktop
 passfile=$cdir/selkies-pass
@@ -84,6 +108,12 @@ if [ -n "$pw" ]; then
     ( umask 077; printf '%s' "$pw" > "$passfile" )
     if command -v vncpasswd >/dev/null 2>&1; then
         ( umask 077; printf '%s\n' "$pw" | vncpasswd -f > "$vncdir/passwd" )
+    fi
+    if [ -x /usr/local/bin/vnc-wayland ] || [ -s "$vncdir/passwd.plain" ]; then
+        ( umask 077; printf '%s' "$pw" > "$vncdir/passwd.plain" )
+    fi
+    if [ -x /usr/libexec/gnome-remote-desktop-daemon ] || [ -s "$cdir/rdp-pass" ]; then
+        ( umask 077; printf '%s' "$pw" > "$cdir/rdp-pass" )
     fi
 elif [ ! -s "$passfile" ]; then
     if [ -s "$vncdir/passwd.plain" ]; then
@@ -160,10 +190,48 @@ if [ ! -d /tmp/.X11-unix ]; then
     mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix || true
 fi
 
+# Restore LXQt's volume plugin dynamically while Selkies provides PulseAudio. Placed
+# beside $rdir (NOT inside $rdir, which `selkies session --runtime-dir` empties at
+# start), still ephemeral in /run/user/$UID so switching a shared home back to VNC
+# leaves /etc/xdg/lxqt/panel.conf without the broken volume icon.
+if [ -f /etc/xdg/lxqt/panel.conf ] && ! grep -q '^plugins=.*volume' /etc/xdg/lxqt/panel.conf; then
+    xdg_ov=$base_run/selkies-xdg-config
+    rm -rf "$xdg_ov"
+    mkdir -p "$xdg_ov/lxqt"
+    if [ -f /usr/share/lxqt/panel.conf ] && grep -q '^plugins=.*volume' /usr/share/lxqt/panel.conf; then
+        cp /usr/share/lxqt/panel.conf "$xdg_ov/lxqt/panel.conf"
+    elif grep -q '^plugins=.*,tray' /etc/xdg/lxqt/panel.conf; then
+        sed '/^plugins=/s/,tray/,volume,tray/' /etc/xdg/lxqt/panel.conf > "$xdg_ov/lxqt/panel.conf"
+    elif grep -q '^plugins=.*,statusnotifier' /etc/xdg/lxqt/panel.conf; then
+        sed '/^plugins=/s/,statusnotifier/,volume,statusnotifier/' /etc/xdg/lxqt/panel.conf > "$xdg_ov/lxqt/panel.conf"
+    else
+        sed '/^plugins=/s/$/,volume/' /etc/xdg/lxqt/panel.conf > "$xdg_ov/lxqt/panel.conf"
+    fi
+    export XDG_CONFIG_DIRS="$xdg_ov:${XDG_CONFIG_DIRS:-/etc/xdg}"
+fi
+
+# Select Selkies' own desktop shell (--desktop) for d_target=selkies (or explicit
+# SELKIES_SESSION=desktop / images without vnc-session), else launch the image's DE.
+# Executable session commands run through `--run-session` so dbus-daemon's activation
+# environment receives DISPLAY/XAUTHORITY/WAYLAND_DISPLAY/PULSE_SERVER/XDG_* before the
+# DE starts (required by D-Bus-activated apps such as gnome-terminal).
+if [ "${VNC_SELKIES_DESKTOP:-0}" = 1 ] \
+   || [ "${SELKIES_SESSION:-}" = desktop ] \
+   || [ ! -x /usr/local/bin/vnc-session ]; then
+    session_arg=(--desktop)
+else
+    sess=${SELKIES_SESSION:-/usr/local/bin/vnc-session}
+    if [ -x "$sess" ]; then
+        session_arg=(--session="/usr/local/bin/selkies-start.sh --run-session $sess")
+    else
+        session_arg=(--session="$sess")
+    fi
+fi
+
 args=(
     session
     --runtime-dir="$rdir"
-    --desktop
+    "${session_arg[@]}"
     --quarantine-xdg=off
     --public
     --port=6081

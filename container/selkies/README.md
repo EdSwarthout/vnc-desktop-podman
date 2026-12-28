@@ -1,22 +1,46 @@
-# Minimal Selkies Desktop Target (`d_target=selkies`)
+# Selkies Streaming Engine & Desktop Layer (`container/selkies/`)
 
-Runs Selkies' own lightweight desktop shell (`selkies-desktop`) and window manager
-(`selkies-wm`) over Selkies' self-contained glibc release bundle on top of the Ubuntu
-26.04 `browser` stage — keeping Google Chrome, `uv`, Dropbear SSH, `vnc-pkg`, nested
-rootless Podman, and the `cli-installers` / `user-files` overlays.
+Provides Selkies' self-contained glibc release bundle in two modes, while keeping Google
+Chrome/Chromium, `uv`, Dropbear SSH, `vnc-pkg`, nested rootless Podman, and the
+`cli-installers` / `user-files` overlays:
+
+1. **Minimal target (`d_target=selkies`):** Selkies' own lightweight desktop shell
+   (`selkies-desktop`) and window manager (`selkies-wm`) over `selkies session --desktop`,
+   built on `browser` (`ubuntu`, `nvpt`, `nvjax`, `nvcdl`).
+2. **Full-DE overlay (`d_selkies=1` / `d_build_selkies`):** Generic distro-aware
+   `FROM ${BASE} AS overlay` stage applied onto any non-base desktop target (`desktops`,
+   `lxqt`, `gnome`, `xfce`, `kde`, `labwc`, `nvpt`, `debian`, `fedora`, `archlinux`).
+   - With **`d_selkies=0` (default):** `selkies-start.sh` execs
+     `/usr/local/bin/sshd-start.sh` → `start.sh` immediately before touching `$HOME`, so
+     TigerVNC/noVNC behavior is 100% unchanged.
+   - With **`d_selkies=1`:** `selkies-start.sh` skips `Xtigervnc`/`websockify` and runs
+     `selkies session --session=/usr/local/bin/vnc-session` (or `d_selkies_session`),
+     enabling dynamic resize, multi-monitor, PulseAudio, and GPU hardware encoding on the
+     full desktop (including `d_desktop=gnome|lxqt` and live `vnc-switch-desktop` on
+     `desktops`).
 
 ## What it unlocks (vs. Phase 0 on `Xtigervnc`)
 
-- **Patched XLibre `Xvfb`** with GPU glamor/DRI3 (Intel/AMD via `d_dri_render=auto`) and
-  memfd `SELKIES-FRAMEBUFFER` for **`Lossless Paint-Over`** pixel-exact PNG tiles.
-- **Intel VA-API hardware encoding** out of the box on amd64 (`intel-media-va-driver-non-free`).
-- **GPU-accelerated Chrome:** skips `--use-angle=swiftshader` when `selkies gpu-probe`
-  reports `SELKIES_GPU_ACCELERATED=true` (and sets `--ozone-platform-hint=auto` on Wayland).
+- **Patched XLibre `Xvfb`** with GPU glamor/DRI3 (Intel/AMD via `d_dri_render=auto` or
+  NVIDIA via `d_selkies_gpu=1` / NGC `d_gpu`) and memfd `SELKIES-FRAMEBUFFER` for
+  **`Lossless Paint-Over`** pixel-exact PNG tiles.
+- **Intel VA-API & NVIDIA NVENC hardware encoding** out of the box on amd64
+  (`intel-media-va-driver-non-free` / `libnvidia-egl-gbm1` / `libnvidia-egl-wayland1`).
+- **GPU-accelerated Chrome/Chromium:** skips `--use-angle=swiftshader` when
+  `selkies gpu-probe` reports `SELKIES_GPU_ACCELERATED=true` (and sets
+  `--ozone-platform-hint=auto` on Wayland).
 - **Audio (PulseAudio)**, dynamic resizing (`--enable-resize=true`), and multi-monitor
-  (`--second-screen=true`). Microphone and webcam stay off by default.
-- **Optional Wayland backend** (`d_selkies_wayland=1` → `SELKIES_WAYLAND=true`).
+  (`--second-screen=true`). Microphone and webcam stay off by default. On LXQt images
+  (including `desktops`), `selkies-start.sh` dynamically restores the volume plugin in an
+  ephemeral `XDG_CONFIG_DIRS` overlay (`/run/user/$UID/selkies-xdg-config`, sibling of
+  `$rdir` so `selkies session --runtime-dir` does not clear it) so audio control works
+  under Selkies without breaking shared homes switched back to VNC.
+- **Optional Wayland backend** (`d_selkies_wayland=1` → `SELKIES_WAYLAND=true`) for
+  Wayland-capable targets such as `d_target=selkies` or `d_target=labwc`.
 
 ## Build and run
+
+### Minimal `d_target=selkies`
 
 ```bash
 source env.rc
@@ -44,10 +68,44 @@ d_target=selkies d_selkies_client
 d_target=selkies d_selkies_client --seamless
 ```
 
+### Full-DE overlay (`d_selkies=1`)
+
+Overlay ordering during `d_build` / `d_pull` is:
+`target → cli-installers → selkies → user-files` (so editing dotfiles in `user_files/`
+never invalidates the ~120 MB Selkies layer).
+
+```bash
+source env.rc
+
+# Build or pull with the Selkies overlay attached:
+d_target=desktops d_selkies=1 d_build
+d_target=desktops d_selkies=1 d_pull
+
+# Or overlay an existing local image directly:
+d_target=desktops d_build_selkies
+
+# Run GNOME Flashback or LXQt under Selkies (switch live with `vnc-switch-desktop`):
+d_select 1; d_target=desktops d_selkies=1 d_desktop=gnome d_dri_render=auto d_run
+d_select 1; d_target=desktops d_selkies=1 d_desktop=lxqt d_selkies_gpu=1 d_run
+
+# Fall back to TigerVNC/noVNC on the same overlaid image:
+d_select 1; d_target=desktops d_selkies=0 d_run
+
+# Open browser or native Rust client:
+d_target=desktops d_selkies=1 d_selkies
+d_target=desktops d_selkies=1 d_selkies_client --seamless
+```
+
+*(Note: `d_selkies_wayland=1` is intended for Wayland-capable sessions such as
+`d_target=selkies` or `d_target=labwc`; X11-only desktop targets like `desktops`, `lxqt`,
+and `xfce` use the default X11 backend.)*
+
 ### Ports and options
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
+| `d_selkies` | `0` | Set `1` to overlay Selkies on non-base/non-`selkies` targets during `d_build`/`d_pull` and launch `selkies session` in `d_run` (also enables `d_info`/`d_selkies`/`d_selkies_client`) |
+| `d_selkies_session` | *(empty)* | Optional override for `--session=...` on overlaid targets (defaults to `/usr/local/bin/vnc-session`; set `desktop` for `selkies-desktop`) |
 | `d_selkies_offset` | `2000` | Host port = `<VNC port> + offset` (`8901` for `N=1`) → container `6081` (clear of Open WebUI's `8080` in `d_pod` pods) |
 | `d_selkies_wayland` | `0` | Set `1` to run Selkies' headless Wayland capture compositor (`SELKIES_WAYLAND=true`) |
 | `d_selkies_mode` | `websockets` | `websockets`, `webtransport` (also publishes UDP), or `webrtc` |
@@ -91,5 +149,5 @@ homes (`d_home_name`/`d_home_dir`). Passwords are stored only in mode-`600`
 ## Licensing note
 
 Selkies is MPL-2.0. The upstream release bundle links GPL-2.0+ `libx264`/`x265` for
-software H.264/H.265 encoding, so this target stays opt-in and out of published GHCR
+software H.264/H.265 encoding, so this layer stays opt-in and out of published GHCR
 images by default.
