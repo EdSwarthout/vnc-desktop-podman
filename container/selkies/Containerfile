@@ -28,10 +28,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gnome-console \
     gvfs \
     gvfs-daemons \
+    libegl1 \
     libgbm1 \
+    libgl1 \
+    libgles2 \
     libglib2.0-bin \
+    libnvidia-egl-gbm1 \
+    libnvidia-egl-wayland1 \
     libva-drm2 \
     libva2 \
+    libvulkan1 \
+    libx11-xcb1 \
+    libxcb-dri3-0 \
+    libxcb-present0 \
     mesa-va-drivers \
     mesa-vulkan-drivers \
     pulseaudio-utils \
@@ -112,3 +121,7 @@ COPY --chmod=755 container/selkies/selkies-start.sh /usr/local/bin/selkies-start
 USER ${USERID}
 EXPOSE 6081
 CMD ["/usr/local/bin/selkies-start.sh"]
+
+FROM ubuntu AS nvpt
+FROM ubuntu AS nvjax
+FROM ubuntu AS nvcdl

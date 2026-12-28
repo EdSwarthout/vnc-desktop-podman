@@ -29,6 +29,13 @@ d_target=selkies d_selkies_version=1147a18 d_build
 # Intel / AMD GPU (recommended):
 d_select 1; d_target=selkies d_dri_render=auto d_run
 
+# NVIDIA GPU on Ubuntu (e.g. RTX 4090 NVENC / H.264 4:4:4; omit d_dri_render on hybrid hosts):
+d_select 1; d_target=selkies d_selkies_gpu=1 d_run
+
+# NVIDIA NGC distros (nvpt, nvjax, nvcdl; CDI managed via d_gpu):
+d_distro=nvpt d_target=selkies d_build
+d_select 1; d_distro=nvpt d_target=selkies d_gpu=auto d_run
+
 # Open in browser (https://127.0.0.1:8901/ -> container port 6081):
 d_target=selkies d_selkies
 
@@ -46,6 +53,15 @@ d_target=selkies d_selkies_client --seamless
 | `d_selkies_mode` | `websockets` | `websockets`, `webtransport` (also publishes UDP), or `webrtc` |
 | `d_selkies_encoder` | *(empty)* | Optional override (e.g., `h264enc`, `h265enc`, `vp9enc`, `av1enc`, `jpeg`) |
 | `d_selkies_version` | *(empty → `main`, fallback `1147a18`)* | Optional `SELKIES_VERSION` override: `main` (newest passing build), `latest`, or an explicit release/pre-release tag (e.g., `1147a18`, `2.3.2`). `main` / `1147a18` include PR #959's `Super` keybind fix and `--seamless` support |
+| `d_selkies_gpu` | `0` | Non-NGC distros only: `0` (off), `1` (require `--device nvidia.com/gpu=all`), or `auto` (use NVIDIA CDI when `/etc/cdi` or `/var/run/cdi` has `nvidia.com/gpu`). Leave `d_dri_render` off on hybrid Intel+NVIDIA hosts to isolate NVIDIA NVENC (H.264 4:4:4 + GLX/EGL/Zink). NGC distros (`nvpt`/`nvjax`/`nvcdl`) use `d_gpu` from `container/nvidia/env.rc` |
+
+> **NVIDIA CDI host prerequisite (nested Podman):** The host CDI spec must omit the
+> `disable-device-node-modification` hook (`NVIDIA_CTK_CDI_GENERATE_DISABLED_HOOKS=disable-device-node-modification`
+> in `/etc/nvidia-container-toolkit/nvidia-cdi-refresh.env`) — see `d_gpu` in
+> `container/nvidia/env.rc`. `d_run` also appends `--group-add keep-groups` automatically
+> (deduplicated against `d_dri_render` and `d_run_opts`) so rootless `--userns=keep-id`
+> retains host `render` GID access to `/dev/dri/renderD*` (`0660 root:render`), even
+> over SSH without a local console seat ACL.
 
 Respects `d_bind`, `d_pod`, `d_ssh=1`, `d_novnc_cert`/`d_novnc_key`, and sequential shared
 homes (`d_home_name`/`d_home_dir`). Passwords are stored only in mode-`600`

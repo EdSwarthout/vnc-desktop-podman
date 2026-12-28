@@ -924,8 +924,8 @@ out=$(run_env "container=; d_targets_nvpt=(lxqt); d_targets_nvjax=(lxqt lxqt-ant
     source '$repo/env.rc'
     echo \"nvpt=\${d_targets_nvpt[*]}\"
     echo \"nvjax=\${d_targets_nvjax[*]}\"" 2>&1)
-if grep -Fxq -- 'nvpt=browser lxqt gnome lxqt-antigravity gnome-antigravity desktops' <<< "$out" \
-   && grep -Fxq -- 'nvjax=browser lxqt gnome lxqt-antigravity gnome-antigravity desktops' <<< "$out"; then
+if grep -Fxq -- 'nvpt=browser lxqt gnome lxqt-antigravity gnome-antigravity desktops selkies' <<< "$out" \
+   && grep -Fxq -- 'nvjax=browser lxqt gnome lxqt-antigravity gnome-antigravity desktops selkies' <<< "$out"; then
     pass "re-sourcing env.rc refreshes stale d_targets_nvpt and d_targets_nvjax"
 else
     fail "stale d_targets refresh" "got: $out"
@@ -1606,14 +1606,26 @@ out=$(run_env "container=; source '$repo/env.rc'; source '$repo/env.rc'
     d_target=selkies d_selkies_version=1147a18 d_build
     d_select 1 >/dev/null
     d_target=selkies d_selkies_wayland=1 d_selkies_mode=webtransport d_selkies_encoder=h265enc d_run
+    d_target=selkies d_selkies_gpu=1 d_run
+    d_target=selkies d_selkies_gpu=1 d_run_opts=(-d --group-add keep-groups) d_run
+    d_target=selkies d_selkies_gpu=1 d_info | grep '^selkies:' | sed 's/^/nvinfo:/'
+    d_target=selkies d_selkies_gpu=bogus d_run 2>&1 && echo 'badgpu:UNEXPECTED' || echo 'badgpu:rejected'
     info_line=\$(d_target=selkies d_selkies_wayland=1 d_selkies_mode=webtransport d_selkies_encoder=h265enc d_info | grep '^selkies:')
     echo \"\$info_line\"
     echo \"info_count=\$(printf '%s\n' \"\$info_line\" | grep -c '^selkies:')\"
     d_target=selkies d_selkies || true
     PATH='$tmp/sel_bin':\"\$PATH\" d_target=selkies d_selkies_client --seamless
-    d_selkies_wayland=1; d_selkies_mode=webrtc; d_selkies_encoder=vp9enc; d_selkies_offset=3000; d_selkies_version=1147a18
+    d_selkies_wayland=1; d_selkies_mode=webrtc; d_selkies_encoder=vp9enc; d_selkies_offset=3000; d_selkies_version=1147a18; d_selkies_gpu=1
     source '$repo/env.rc'
-    printf 'reset:w=%s|m=%s|e=%s|o=%s|v=%s\n' \"\$d_selkies_wayland\" \"\$d_selkies_mode\" \"\$d_selkies_encoder\" \"\$d_selkies_offset\" \"\$d_selkies_version\"" 2>&1)
+    printf 'reset:w=%s|m=%s|e=%s|o=%s|v=%s|g=%s\n' \"\$d_selkies_wayland\" \"\$d_selkies_mode\" \"\$d_selkies_encoder\" \"\$d_selkies_offset\" \"\$d_selkies_version\" \"\$d_selkies_gpu\"" 2>&1)
+ub_kg_counts=$(grep -F '[podman run ' <<< "$out" | grep -F -- '--device nvidia.com/gpu=all' | while IFS= read -r l; do grep -o -- '--group-add keep-groups' <<< "$l" | wc -l; done | paste -sd,)
+out_nvpt=$(run_env "container=; source '$repo/env.rc'
+    d_dir='$tmp/sel_home'; d_bind=127.0.0.1; VNC_PASSWORD=supersecretpassword
+    d_distro=nvpt d_target=selkies d_build
+    d_select 1 >/dev/null
+    d_distro=nvpt d_target=selkies d_gpu=1 d_run" 2>&1)
+nvpt_gpu_count=$(grep -F '[podman run ' <<< "$out_nvpt" | grep -o -- '--device nvidia.com/gpu=all' | wc -l)
+nvpt_kg_count=$(grep -F '[podman run ' <<< "$out_nvpt" | grep -o -- '--group-add keep-groups' | wc -l)
 out_pod=$(pod_run "d_target=selkies d_bind=127.0.0.1 d_pod=selpod d_run")
 out_nested=$(run_env "container=podman; D_NAME=u26-desktops-6901; source '$repo/env.rc'
     d_select 1 >/dev/null; d_target=selkies d_selkies || true" 2>&1)
@@ -1628,6 +1640,16 @@ if grep -Fxq 'count=1' <<< "$out" \
    && grep -Fq -- '-e SELKIES_WAYLAND=true' <<< "$out" \
    && grep -Fq -- '-e SELKIES_MODE=webtransport' <<< "$out" \
    && grep -Fq -- '-e SELKIES_ENCODER=h265enc' <<< "$out" \
+   && grep -Fq -- '--device nvidia.com/gpu=all' <<< "$out" \
+   && [ "$ub_kg_counts" = '1,1' ] \
+   && grep -Fq 'nvinfo:selkies:  https://127.0.0.1:8901/ (container 6081)  nvidia-gpu=1  bind 127.0.0.1' <<< "$out" \
+   && grep -Fxq 'badgpu:rejected' <<< "$out" \
+   && grep -Fq 'vnc-desktop-nvpt:browser-2611' <<< "$out_nvpt" \
+   && grep -Fq "$repo/container/selkies/Containerfile --target nvpt" <<< "$out_nvpt" \
+   && grep -Fq -- '-p 127.0.0.1:9601:6081' <<< "$out_nvpt" \
+   && grep -Fq -- '--shm-size=8g' <<< "$out_nvpt" \
+   && [ "$nvpt_gpu_count" -eq 1 ] \
+   && [ "$nvpt_kg_count" -eq 1 ] \
    && grep -Fq 'pod create --name selpod' <<< "$out_pod" \
    && grep -Fq -- '-p 127.0.0.1:8901:6081' <<< "$out_pod" \
    && grep -Fq 'selkies:  https://127.0.0.1:8901/ (container 6081)  wayland  mode=webtransport  encoder=h265enc  bind 127.0.0.1' <<< "$out" \
@@ -1638,13 +1660,13 @@ if grep -Fxq 'count=1' <<< "$out" \
    && grep -Fq -- '--fingerprint sha256:' <<< "$out" \
    && grep -Fq -- '--seamless' <<< "$out" \
    && ! grep -Fq -- '--password' <<< "$out" \
-   && grep -Fxq 'reset:w=0|m=websockets|e=|o=2000|v=' <<< "$out" \
+   && grep -Fxq 'reset:w=0|m=websockets|e=|o=2000|v=|g=0' <<< "$out" \
    && [ -s "$tmp/sel_home/u26-selkies-6901/.config/tigervnc/passwd.init" ] \
    && [ "$(stat -c %a "$tmp/sel_home/u26-selkies-6901/.config/tigervnc/passwd.init")" = 600 ] \
    && ! grep -Fq 'supersecretpassword' <<< "$out"; then
-    pass "d_target=selkies builds on browser, publishes 8901:6081 (+udp/wayland/encoder/pod/passwd.init), shows d_info/d_selkies/d_selkies_client, and resets cleanly on re-source"
+    pass "d_target=selkies builds on browser (ubuntu/nvpt), publishes 8901/9601:6081 (+udp/wayland/encoder/nvidia/keep-groups/pod/passwd.init), shows d_info/d_selkies/d_selkies_client, and resets cleanly on re-source"
 else
-    fail "d_target=selkies" "$out | pod=$out_pod | nested=$out_nested"
+    fail "d_target=selkies" "$out | ub_kg=$ub_kg_counts | nvpt=$out_nvpt (gpu_count=$nvpt_gpu_count, kg=$nvpt_kg_count) | pod=$out_pod | nested=$out_nested"
 fi
 
 echo "$fails failed"
