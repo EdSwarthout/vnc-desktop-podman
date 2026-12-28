@@ -15,6 +15,7 @@ bash_scripts=(
     container/grok/env.rc
     container/nested-mix/env.rc
     container/desktops/env.rc
+    container/gnomewl/env.rc
     container/selkies/env.rc
     container/selkies/selkies-start.sh
     container/pod/env.rc
@@ -31,6 +32,7 @@ bash_scripts=(
     container/archlinux/neatvnc-rebuild
     container/chrome/install_chrome_devtools
     container/chrome/skills/desktop-chrome/scripts/chrome.sh
+    container/gnomewl/selkies-gnomewl
     container/gnomewl/vnc-session
     container/hyprland/vnc-session
     tests/tests.sh

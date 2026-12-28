@@ -11,6 +11,7 @@
 !container/gnomewl/grd-set-credentials
 !container/gnomewl/mock-logind.py
 !container/gnomewl/mock-session-manager.py
+!container/gnomewl/selkies-gnomewl
 !container/gnomewl/vnc-session
 !container/grok/setup-cursor.sh
 !container/hyprland/hyprland.lua

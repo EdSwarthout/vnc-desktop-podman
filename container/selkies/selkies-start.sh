@@ -190,6 +190,15 @@ if [ ! -d /tmp/.X11-unix ]; then
     mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix || true
 fi
 
+# Native GNOME Shell Wayland capture (gnomewl): bypass `selkies session` and hand off
+# directly to selkies-gnomewl (starts headless gnome-shell with zero wl_outputs and
+# streams it via Selkies' PortalSession::open_mutter). Keeps fd 9 (.home.lock) open.
+if [ "${VNC_SELKIES_DESKTOP:-0}" != 1 ] \
+   && [ -z "${SELKIES_SESSION:-}" ] \
+   && [ -x /usr/local/libexec/vnc-desktop/selkies-gnomewl ]; then
+    exec /usr/local/libexec/vnc-desktop/selkies-gnomewl "$rdir" "$cert" "$key" "$passfile"
+fi
+
 # Restore LXQt's volume plugin dynamically while Selkies provides PulseAudio. Placed
 # beside $rdir (NOT inside $rdir, which `selkies session --runtime-dir` empties at
 # start), still ephemeral in /run/user/$UID so switching a shared home back to VNC

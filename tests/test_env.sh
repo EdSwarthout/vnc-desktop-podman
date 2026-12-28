@@ -1763,5 +1763,33 @@ else
     fail "d_selkies=1 overlay" "off=$ov_off | order=($ov_dt_ln,$ov_ci_ln,$ov_sk_ln,$ov_uf_ln) | sk=$ov_sk_line | pull_sk=$ov_pull_sk | no_dbl=$ov_no_dbl | base_bld=$ov_base_bld | base_err=$ov_base_err | run=$ov_run (kg=$ov_run_kg) | pod_cr=$ov_pod_cr (nohome=$ov_pod_home)"
 fi
 
+# Ubuntu 26.10 (GNOME 51) native Wayland Mutter capture (container/gnomewl/env.rc):
+# naming, ports (VNC 7251, noVNC 6431, SSH 8251, Selkies 9251), shared apt-cache-ubuntu,
+# d_build using ubuntu:26.10 + deb/Containerfile + gnomewl/Containerfile --target ubuntu2610,
+# d_selkies=1 overlay, and re-source idempotency.
+mkdir -p "$tmp/u2610/apt-cache-ubuntu/archives" "$tmp/u2610/u2610-gnomewl-7251/.config/tigervnc"
+echo x > "$tmp/u2610/u2610-gnomewl-7251/.config/tigervnc/passwd"
+u2610_sel=$(run_env "container=; source '$repo/env.rc'; source '$repo/env.rc'; d_dir='$tmp/u2610'; d_distro=ubuntu2610 d_target=gnomewl d_select 1")
+u2610_bld=$(run_env "STUB_INSPECT=ed container=; source '$repo/env.rc'; d_dir='$tmp/u2610'; d_distro=ubuntu2610 d_target=gnomewl d_selkies=1 d_build" 2>&1)
+u2610_run=$(run_env "container=; source '$repo/env.rc'; d_dir='$tmp/u2610'; d_bind=127.0.0.1; VNC_PASSWORD=supersecretpassword; d_distro=ubuntu2610 d_target=gnomewl d_selkies=1 d_ssh=1 d_select 1 >/dev/null; d_distro=ubuntu2610 d_target=gnomewl d_selkies=1 d_ssh=1 d_run" 2>&1)
+u2610_ssh_cnt=$(grep -o 'ubuntu2610' <<< "$(run_env "container=; source '$repo/env.rc'; source '$repo/env.rc'; printf '%s\n' \"\${d_ssh_distros[@]}\"")" | wc -l)
+if [[ $u2610_sel == "u2610-gnomewl-7251 $tmp/u2610/u2610-gnomewl-7251 ports 7251 6431" ]] \
+   && [ "$u2610_ssh_cnt" -eq 1 ] \
+   && grep -Fq -- '--build-arg BASE=docker.io/library/ubuntu:26.10' <<< "$u2610_bld" \
+   && grep -Fq -- 'container/deb/Containerfile --target browser' <<< "$u2610_bld" \
+   && grep -Fq -- 'container/gnomewl/Containerfile --target ubuntu2610' <<< "$u2610_bld" \
+   && grep -Fq -- '--build-arg BASE=localhost/vnc-desktop-ubuntu:browser-2610' <<< "$u2610_bld" \
+   && grep -Fq -- 'container/selkies/Containerfile --target overlay' <<< "$u2610_bld" \
+   && grep -Fq -- '--build-arg DISTRO=ubuntu' <<< "$u2610_bld" \
+   && grep -Fq -- '-v /tmp/' <<< "$u2610_bld" \
+   && grep -Fq -- 'apt-cache-ubuntu/archives:/var/cache/apt-ubuntu' <<< "$u2610_bld" \
+   && grep -Fq -- '-p 127.0.0.1:7251:5901 -p 127.0.0.1:6431:6080 -p 127.0.0.1:9251:6081 -p 127.0.0.1:8251:2222' <<< "$u2610_run" \
+   && grep -Fq -- '-e VNC_DISPLAY_BACKEND=selkies' <<< "$u2610_run" \
+   && ! grep -Fq 'supersecretpassword' <<< "$u2610_run"; then
+    pass "d_distro=ubuntu2610 d_target=gnomewl resolves u2610-gnomewl-7251 (7251/6431/SSH 8251/Selkies 9251), reuses apt-cache-ubuntu + deb/gnomewl --target ubuntu2610 + selkies overlay, and is idempotent"
+else
+    fail "ubuntu2610 gnomewl" "sel=$u2610_sel | ssh_cnt=$u2610_ssh_cnt | bld=$u2610_bld | run=$u2610_run"
+fi
+
 echo "$fails failed"
 [ "$fails" -eq 0 ]

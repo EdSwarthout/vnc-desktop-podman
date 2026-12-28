@@ -42,6 +42,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gnome-terminal \
     nautilus \
     pipewire \
+    pipewire-pulse \
     python3-dbus \
     python3-gi \
     scrot \
@@ -55,7 +56,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --chmod=755 container/gnomewl/vnc-session /usr/local/bin/vnc-session
 COPY --chmod=755 container/gnomewl/grd-set-credentials container/gnomewl/mock-logind.py \
-    container/gnomewl/mock-session-manager.py \
+    container/gnomewl/mock-session-manager.py container/gnomewl/selkies-gnomewl \
     /usr/local/libexec/vnc-desktop/
 
 # No screen locking (the user has no password); always-show-log-out: GNOME hides Log Out
@@ -72,3 +73,6 @@ RUN printf '%s\n' \
     && glib-compile-schemas --strict /usr/share/glib-2.0/schemas
 
 USER ${USERID}
+
+# Ubuntu 26.10 (Stonking Stingray): GNOME Shell 51 (Wayland)
+FROM ubuntu AS ubuntu2610

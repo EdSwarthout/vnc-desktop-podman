@@ -98,7 +98,35 @@ d_target=desktops d_selkies=1 d_selkies_client --seamless
 
 *(Note: `d_selkies_wayland=1` is intended for Wayland-capable sessions such as
 `d_target=selkies` or `d_target=labwc`; X11-only desktop targets like `desktops`, `lxqt`,
-and `xfce` use the default X11 backend.)*
+and `xfce` use the default X11 backend. For native GNOME Shell Wayland with direct Mutter
+capture — bypassing `gnome-remote-desktop` and the RDP-in-VNC bridge — use `gnomewl`
+below.)*
+
+### Native GNOME Shell Wayland (`gnomewl` + `d_selkies=1`: GNOME 51 on Ubuntu 26.10, GNOME 50 on Ubuntu 26.04)
+
+When `d_selkies=1` is enabled on `d_target=gnomewl`, `selkies-start.sh` hands off to
+`/usr/local/libexec/vnc-desktop/selkies-gnomewl`, which starts headless `gnome-shell
+--headless --wayland` with zero `wl_output`s so Selkies opens Mutter's own
+`RemoteDesktop` + `ScreenCast` + `DisplayConfig` APIs (`PortalSession::open_mutter`)
+directly — no `xdg-desktop-portal` consent dialog, no `gnome-remote-desktop`, no
+`xfreerdp3` RDP bridge, and no `Xvnc`:
+
+```bash
+source env.rc
+
+# Ubuntu 26.10 ("Stonking Stingray", GNOME 51):
+d_distro=ubuntu2610 d_target=gnomewl d_selkies=1 d_build
+d_select 1; d_distro=ubuntu2610 d_target=gnomewl d_selkies=1 d_dri_render=auto d_run
+d_distro=ubuntu2610 d_target=gnomewl d_selkies=1 d_selkies_client --seamless
+
+# Ubuntu 26.04 (GNOME 50) also works with the same direct Mutter path:
+d_distro=ubuntu d_target=gnomewl d_selkies=1 d_build
+d_select 1; d_distro=ubuntu d_target=gnomewl d_selkies=1 d_dri_render=auto d_run
+```
+
+`ubuntu2610` uses ports `7250+N` (VNC), `6430+N` (noVNC), `8250+N` (SSH), and `9250+N`
+(Selkies HTTPS), and shares `apt-cache-ubuntu`. Setting `d_selkies=0` keeps the classic
+RDP-in-VNC bridge unchanged.
 
 ### Ports and options
 

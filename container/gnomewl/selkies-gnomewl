@@ -1,0 +1,251 @@
+#!/bin/bash
+# selkies-gnomewl: native GNOME Shell Wayland session streamed directly by Selkies via
+# Mutter's RemoteDesktop + ScreenCast + DisplayConfig D-Bus APIs (PortalSession::open_mutter).
+# No xdg-desktop-portal consent dialog, no gnome-remote-desktop, no xfreerdp3 bridge, no Xvnc.
+#
+# Exec'd by /usr/local/bin/selkies-start.sh with fd 9 (.home.lock) still open; every
+# background child closes fd 9 (9>&-) so only this launcher holds the home lock.
+# Logs: ~/.cache/vnc-desktop/gnomewl-selkies/.
+set -euo pipefail
+
+if [ $# -ne 4 ]; then
+    echo "usage: selkies-gnomewl RUNTIME_DIR CERT KEY PASSFILE" >&2
+    exit 2
+fi
+rdir=$1
+cert=$2
+key=$3
+passfile=$4
+
+lib=/usr/local/libexec/vnc-desktop
+logs=$HOME/.cache/vnc-desktop/gnomewl-selkies
+mkdir -p "$logs" "$rdir"
+rm -rf "${rdir:?}"/*
+chmod 700 "$rdir"
+
+export XDG_RUNTIME_DIR=$rdir
+export USER=${USER:-$(id -un)}
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=GNOME
+export XDG_SESSION_DESKTOP=gnome
+export GNOME_SHELL_SESSION_MODE=user
+
+# Ensure X11 socket dir exists for Xwayland.
+if [ ! -d /tmp/.X11-unix ]; then
+    mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix || true
+fi
+
+# Probe GPU acceleration so Chrome and session apps see SELKIES_GPU_* facts.
+if [ -e /dev/nvidiactl ] && [ ! -s /usr/share/glvnd/egl_vendor.d/10_nvidia.json ]; then
+    echo "selkies-gnomewl: note: /dev/nvidiactl present without /usr/share/glvnd/egl_vendor.d/10_nvidia.json" >&2
+fi
+probe_out=$(/usr/local/bin/selkies gpu-probe 9>&- 2>>"$logs/gpu-probe.log" || true)
+while IFS='=' read -r k v; do
+    case $k in
+        SELKIES_GPU_*)
+            export "$k=$v" ;;
+    esac
+done <<< "$probe_out"
+
+# Track spawned background jobs for clean shutdown.
+stop_all() {
+    local p pids
+    if [ -n "${selkies_pid:-}" ]; then
+        kill -TERM "$selkies_pid" 2>/dev/null || true
+    fi
+    if [ -n "${shell_pid:-}" ]; then
+        kill -TERM "$shell_pid" 2>/dev/null || true
+    fi
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        if { [ -z "${selkies_pid:-}" ] || ! kill -0 "$selkies_pid" 2>/dev/null; } \
+           && { [ -z "${shell_pid:-}" ] || ! kill -0 "$shell_pid" 2>/dev/null; }; then
+            break
+        fi
+        sleep 0.5
+    done
+    pids=$(jobs -p 2>/dev/null || true)
+    for p in $pids; do
+        kill -TERM "$p" 2>/dev/null || true
+    done
+    sleep 0.5
+    pids=$(jobs -p 2>/dev/null || true)
+    for p in $pids; do
+        kill -KILL "$p" 2>/dev/null || true
+    done
+    wait 2>/dev/null || true
+}
+trap 'stop_all; exit 0' TERM INT HUP
+
+echo "=== $(date) selkies-gnomewl starts ===" >>"$logs/session.log"
+
+# 1. Private session bus at $rdir/bus.
+dbus_bin=$(command -v dbus-daemon 2>/dev/null || echo /opt/selkies/libexec/selkies/dbus-daemon)
+dbus_sess_addr="unix:path=$rdir/bus"
+dbus_sess_cfg=()
+if [ -f /opt/selkies/share/selkies/dbus-1/session.conf ]; then
+    dbus_sess_cfg=(--config-file=/opt/selkies/share/selkies/dbus-1/session.conf)
+else
+    dbus_sess_cfg=(--session)
+fi
+"$dbus_bin" "${dbus_sess_cfg[@]}" --nofork --nopidfile --address="$dbus_sess_addr" \
+    9>&- >>"$logs/session-bus.log" 2>&1 &
+for _ in $(seq 100); do
+    [ -S "$rdir/bus" ] && break
+    sleep 0.1
+done
+if [ ! -S "$rdir/bus" ]; then
+    echo "selkies-gnomewl: session dbus-daemon did not create $rdir/bus" >&2
+    stop_all
+    exit 1
+fi
+export DBUS_SESSION_BUS_ADDRESS=$dbus_sess_addr
+
+# 2. Private system bus + mock logind + mock session manager.
+sys_sock=$rdir/dbus-system-bus
+cat > "$rdir/system-bus.conf" <<EOF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>system</type>
+  <listen>unix:path=$sys_sock</listen>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/>
+  </policy>
+</busconfig>
+EOF
+export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$sys_sock"
+"$dbus_bin" --config-file="$rdir/system-bus.conf" --nofork --nopidfile \
+    9>&- >>"$logs/system-bus.log" 2>&1 &
+for _ in $(seq 100); do
+    [ -S "$sys_sock" ] && break
+    sleep 0.1
+done
+if [ ! -S "$sys_sock" ]; then
+    echo "selkies-gnomewl: system dbus-daemon did not create $sys_sock" >&2
+    stop_all
+    exit 1
+fi
+"$lib/mock-logind.py" 9>&- >>"$logs/mock-logind.log" 2>&1 &
+"$lib/mock-session-manager.py" 9>&- >>"$logs/mock-session-manager.log" 2>&1 &
+
+# 3. PipeWire stack (required for Mutter ScreenCast dmabuf frames + Selkies pcmflux audio).
+export PIPEWIRE_RUNTIME_DIR=$rdir
+pipewire 9>&- >>"$logs/pipewire.log" 2>&1 &
+for _ in $(seq 100); do
+    [ -S "$rdir/pipewire-0" ] && break
+    sleep 0.1
+done
+wireplumber 9>&- >>"$logs/wireplumber.log" 2>&1 &
+if command -v pipewire-pulse >/dev/null 2>&1; then
+    pipewire-pulse 9>&- >>"$logs/pipewire-pulse.log" 2>&1 &
+    for _ in $(seq 150); do
+        [ -S "$rdir/pulse/native" ] && break
+        sleep 0.1
+    done
+    if [ -S "$rdir/pulse/native" ]; then
+        export PULSE_SERVER="unix:$rdir/pulse/native"
+    fi
+fi
+
+# 4. Passwordless default keyring (matches container/gnomewl/vnc-session).
+k=$HOME/.local/share/keyrings
+if [ ! -e "$k/default" ]; then
+    (
+        umask 077
+        mkdir -p "$k"
+        [ -e "$k/Default_keyring.keyring" ] || printf '%s\n' "[keyring]" "display-name=Default keyring" \
+            "ctime=0" "mtime=0" "lock-on-idle=false" "lock-after=false" > "$k/Default_keyring.keyring"
+        printf Default_keyring > "$k/default"
+    )
+fi
+
+# 5. Start headless GNOME Shell WITHOUT --virtual-monitor so Mutter reports zero
+# wl_outputs and Selkies uses PortalSession::open_mutter (dynamic virtual platform monitor).
+env -u DISPLAY gnome-shell --headless --wayland 9>&- >>"$logs/shell.log" 2>&1 &
+shell_pid=$!
+
+has_owner() {
+    dbus-send --session --print-reply --dest=org.freedesktop.DBus \
+        /org/freedesktop/DBus org.freedesktop.DBus.NameHasOwner "string:$1" 2>/dev/null \
+        | grep -q 'boolean true'
+}
+
+ready=''
+for _ in $(seq 150); do
+    if ! kill -0 "$shell_pid" 2>/dev/null; then
+        echo "selkies-gnomewl: gnome-shell exited early (see $logs/shell.log)" >&2
+        tail -n 30 "$logs/shell.log" >&2 || true
+        stop_all
+        exit 1
+    fi
+    if [ -S "$rdir/wayland-0" ] \
+       && has_owner org.gnome.Mutter.DisplayConfig \
+       && has_owner org.gnome.Mutter.RemoteDesktop \
+       && has_owner org.gnome.Mutter.ScreenCast; then
+        ready=1
+        break
+    fi
+    sleep 0.2
+done
+if [ -z "$ready" ]; then
+    echo "selkies-gnomewl: gnome-shell did not expose wayland-0 and Mutter D-Bus APIs within 30s (see $logs/shell.log)" >&2
+    tail -n 30 "$logs/shell.log" >&2 || true
+    stop_all
+    exit 1
+fi
+
+export WAYLAND_DISPLAY=wayland-0
+
+# Check briefly for Xwayland socket/cookie if already started.
+xauth=''
+xw=''
+for _ in $(seq 15); do
+    xauth=$(find "$rdir" -maxdepth 1 -name '.mutter-Xwaylandauth.*' 2>/dev/null | head -n 1 || true)
+    xw=$(find /tmp/.X11-unix -maxdepth 1 -name 'X*' -printf '%f\n' 2>/dev/null | sed 's/^X//' | sort -n | head -n 1 || true)
+    if [ -n "$xauth" ] && [ -n "$xw" ]; then
+        export DISPLAY=":$xw" XAUTHORITY="$xauth"
+        break
+    fi
+    sleep 0.2
+done
+
+# Push full session environment into dbus-daemon so D-Bus-activated apps (gnome-terminal,
+# nautilus, gnome-keyring) inherit WAYLAND_DISPLAY, PULSE_SERVER, XDG_RUNTIME_DIR, etc.
+if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+    dbus-update-activation-environment --all >/dev/null 2>&1 || true
+fi
+
+# Start GNOME Settings Daemon plugins.
+for g in a11y-settings color datetime housekeeping keyboard media-keys power \
+         screensaver-proxy sharing sound xsettings; do
+    if [ -x "/usr/libexec/gsd-$g" ]; then
+        "/usr/libexec/gsd-$g" 9>&- >>"$logs/gsd.log" 2>&1 &
+    fi
+done
+
+# 6. Start Selkies capturing gnome-shell directly over Mutter's Wayland/D-Bus APIs.
+selkies_args=(
+    --wayland=true
+    --wayland-host-display=wayland-0
+    --quarantine-xdg=off
+    --public
+    --port=6081
+    --enable-https=true
+    --https-cert="$cert"
+    --https-key="$key"
+    --basic-auth-user="$(id -un)"
+    --basic-auth-password-file="$passfile"
+    --enable-resize=true
+    --second-screen=true
+    --audio-enabled=true
+    --microphone-enabled=false
+    --webcam-enabled=false
+    --video-lossless-still=true
+)
+/usr/local/bin/selkies "${selkies_args[@]}" 9>&- &
+selkies_pid=$!
+
+rc=0
+wait -n "$selkies_pid" "$shell_pid" || rc=$?
+echo "=== $(date) selkies-gnomewl exiting (rc=$rc) ===" >>"$logs/session.log"
+stop_all
+exit "$rc"
