@@ -1584,5 +1584,68 @@ else
     fail "re-source layer vars reset" "$out"
 fi
 
+# Minimal Selkies desktop target (container/selkies/env.rc): build, run (ports, bind,
+# webtransport UDP, wayland, encoder, pod compatibility, passwd.init on existing home),
+# d_info, d_selkies, and re-source idempotency/reset.
+mkdir -p "$tmp/sel_home/apt-cache-ubuntu/archives" "$tmp/sel_home/u26-selkies-6901/.config/tigervnc" \
+    "$tmp/sel_home/u26-selkies-6901/.config/vnc-desktop" "$tmp/sel_bin"
+printf '12345678' > "$tmp/sel_home/u26-selkies-6901/.config/tigervnc/passwd"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=test \
+    -keyout "$tmp/sel_key.pem" \
+    -out "$tmp/sel_home/u26-selkies-6901/.config/vnc-desktop/novnc-self.crt" 2>/dev/null
+cat > "$tmp/sel_bin/selkies-client" <<'EOF'
+#!/bin/sh
+echo "selkies-client-args: $*"
+EOF
+chmod +x "$tmp/sel_bin/selkies-client"
+out=$(run_env "container=; source '$repo/env.rc'; source '$repo/env.rc'
+    d_dir='$tmp/sel_home'; d_bind=127.0.0.1; VNC_PASSWORD=supersecretpassword
+    echo \"count=\$(printf '%s\n' \"\${d_targets_ubuntu[@]}\" | grep -cx selkies)\"
+    echo \"wraps=\$(declare -f d_run | grep -c _d_run_selkies)\"
+    d_target=selkies d_build
+    d_target=selkies d_selkies_version=1147a18 d_build
+    d_select 1 >/dev/null
+    d_target=selkies d_selkies_wayland=1 d_selkies_mode=webtransport d_selkies_encoder=h265enc d_run
+    info_line=\$(d_target=selkies d_selkies_wayland=1 d_selkies_mode=webtransport d_selkies_encoder=h265enc d_info | grep '^selkies:')
+    echo \"\$info_line\"
+    echo \"info_count=\$(printf '%s\n' \"\$info_line\" | grep -c '^selkies:')\"
+    d_target=selkies d_selkies || true
+    PATH='$tmp/sel_bin':\"\$PATH\" d_target=selkies d_selkies_client --seamless
+    d_selkies_wayland=1; d_selkies_mode=webrtc; d_selkies_encoder=vp9enc; d_selkies_offset=3000; d_selkies_version=1147a18
+    source '$repo/env.rc'
+    printf 'reset:w=%s|m=%s|e=%s|o=%s|v=%s\n' \"\$d_selkies_wayland\" \"\$d_selkies_mode\" \"\$d_selkies_encoder\" \"\$d_selkies_offset\" \"\$d_selkies_version\"" 2>&1)
+out_pod=$(pod_run "d_target=selkies d_bind=127.0.0.1 d_pod=selpod d_run")
+out_nested=$(run_env "container=podman; D_NAME=u26-desktops-6901; source '$repo/env.rc'
+    d_select 1 >/dev/null; d_target=selkies d_selkies || true" 2>&1)
+if grep -Fxq 'count=1' <<< "$out" \
+   && grep -Fxq 'wraps=1' <<< "$out" \
+   && grep -Fxq 'info_count=1' <<< "$out" \
+   && grep -Fq 'vnc-desktop-ubuntu:browser-2604' <<< "$out" \
+   && grep -Fq "$repo/container/selkies/Containerfile --target ubuntu" <<< "$out" \
+   && grep -Fq -- '--build-arg SELKIES_VERSION=1147a18' <<< "$out" \
+   && grep -Fq -- '-p 127.0.0.1:8901:6081' <<< "$out" \
+   && grep -Fq -- '-p 127.0.0.1:8901:6081/udp' <<< "$out" \
+   && grep -Fq -- '-e SELKIES_WAYLAND=true' <<< "$out" \
+   && grep -Fq -- '-e SELKIES_MODE=webtransport' <<< "$out" \
+   && grep -Fq -- '-e SELKIES_ENCODER=h265enc' <<< "$out" \
+   && grep -Fq 'pod create --name selpod' <<< "$out_pod" \
+   && grep -Fq -- '-p 127.0.0.1:8901:6081' <<< "$out_pod" \
+   && grep -Fq 'selkies:  https://127.0.0.1:8901/ (container 6081)  wayland  mode=webtransport  encoder=h265enc  bind 127.0.0.1' <<< "$out" \
+   && grep -Fq 'd_selkies: from another machine: https://' <<< "$out" \
+   && ! grep -Fq 'd_selkies: from another machine:' <<< "$out_nested" \
+   && grep -Fq 'selkies-client-args: --connect https://127.0.0.1:8901/ --username ' <<< "$out" \
+   && grep -Fq -- '--grab-shortcut Ctrl+Alt+G' <<< "$out" \
+   && grep -Fq -- '--fingerprint sha256:' <<< "$out" \
+   && grep -Fq -- '--seamless' <<< "$out" \
+   && ! grep -Fq -- '--password' <<< "$out" \
+   && grep -Fxq 'reset:w=0|m=websockets|e=|o=2000|v=' <<< "$out" \
+   && [ -s "$tmp/sel_home/u26-selkies-6901/.config/tigervnc/passwd.init" ] \
+   && [ "$(stat -c %a "$tmp/sel_home/u26-selkies-6901/.config/tigervnc/passwd.init")" = 600 ] \
+   && ! grep -Fq 'supersecretpassword' <<< "$out"; then
+    pass "d_target=selkies builds on browser, publishes 8901:6081 (+udp/wayland/encoder/pod/passwd.init), shows d_info/d_selkies/d_selkies_client, and resets cleanly on re-source"
+else
+    fail "d_target=selkies" "$out | pod=$out_pod | nested=$out_nested"
+fi
+
 echo "$fails failed"
 [ "$fails" -eq 0 ]

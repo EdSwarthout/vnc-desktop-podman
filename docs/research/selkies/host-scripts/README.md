@@ -23,6 +23,7 @@ Selkies trial described in [plans-agy.md](../plans-agy.md).
 | `selkies-trial-open.sh` | Host | Prints local and LAN Selkies URLs and opens `https://127.0.0.1:<port>/` via `xdg-open`. |
 | `selkies-trial-status.sh` | Host | Checks host TLS reachability, queries `/api/sessions` and `/api/diagnostics`, samples live 1 s CPU%/RSS deltas (`podman exec -i`), and tails `/tmp/selkies-trial/selkies.log`. |
 | `selkies-trial-logs.sh` | Host | Streams `/tmp/selkies-trial/selkies.log` from the container via `podman exec`. |
+| `selkies-client-trial.sh` | Host | Installs (`SHA256SUMS`-verified) and launches Selkies' native Rust client (`selkies-client`) for windowed `Ctrl+Alt+G` grab, `--decoders`, and `--seamless` testing. |
 | `stream-test.html` | Container browser | Zero-dependency 60 fps HTML5 Canvas benchmark for motion, 4:4:4 chroma/1 px text, scrolling code, and full-motion encoder stress. |
 
 ## Usage
@@ -41,6 +42,14 @@ Selkies trial described in [plans-agy.md](../plans-agy.md).
 
 # Stream the container trial log
 ./docs/research/selkies/host-scripts/selkies-trial-logs.sh
+
+# Install the native Rust client (selkies-client) and list hardware decoders
+./docs/research/selkies/host-scripts/selkies-client-trial.sh --install
+./docs/research/selkies/host-scripts/selkies-client-trial.sh --decoders
+
+# Connect to port 8903 (never passes passwords on argv; prints live TLS fingerprint)
+./docs/research/selkies/host-scripts/selkies-client-trial.sh 8903
+./docs/research/selkies/host-scripts/selkies-client-trial.sh --seamless 8903
 ```
 
 Environment overrides:
@@ -50,6 +59,7 @@ Environment overrides:
 | `selkies-trial-open.sh` | `SELKIES_PORT` (default `8901`; or positional arg), `NOVNC_PORT` (`6081`), `SELKIES_USER` (current user) |
 | `selkies-trial-status.sh` | `CONTAINER` (`u26-desktops-6901`), `SELKIES_PORT` (`8901`), `SELKIES_USER` (current user) |
 | `selkies-trial-logs.sh` | `CONTAINER` (`u26-desktops-6901`), `LINES` (`30`) |
+| `selkies-client-trial.sh` | `SELKIES_CLIENT_DIR` (`~/.local/opt/selkies-client`), `SELKIES_CLIENT_BIN` (`~/.local/bin/selkies-client`), `SELKIES_CLIENT_TAG` (latest release with client), `SELKIES_PORT` (`8903`), `SELKIES_USER` (current user), `SELKIES_GRAB_SHORTCUT` (`Ctrl+Alt+G`) |
 
 `selkies-trial-status.sh` locates `selkies-pass` through the container's mounted home
 directory and passes credentials strictly over `curl -K -` stdin so no secret enters

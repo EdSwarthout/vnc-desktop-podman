@@ -1,6 +1,6 @@
 # Selkies Integration Plan for `vnc-desktop-podman`
 
-> **Status:** Phase 0 **done** (#1 zero-repo trial + #2 `container/cli-installers/install_server_selkies` on branch `selkies`); Phases 1–4 proposed.
+> **Status:** Phase 0 **done** (#1 zero-repo trial + #2 `container/cli-installers/install_server_selkies`), minimal **`d_target=selkies` desktop target + `d_selkies_client` / `selkies-client-trial.sh` done & verified** on Intel GPU + GNOME Wayland (branch `selkies`, default `main` with fallback to `1147a18`); Phases 1, 2 full-DE backend, 3, and 4 remain proposed.
 
 ## 1. Executive Summary
 
@@ -41,6 +41,11 @@
    - **Initial software baseline:** Attached cleanly to `Xtigervnc` `:1` (`2216x1216` alignment with `--enable-resize=false`, preventing VNC resize fighting; browser `device_pixel_ratio=1.25` triggered `DPI 96 -> 120` under `--quarantine-xdg=targeted`). `XShm` + software `x264` encoded at ~`5.8–6.4 ms` (`0.1–0.9 ms` WebSockets RTT over CA-trusted `novnc.{crt,key}`).
    - **Intel VA-API enabled:** Installing `intel-media-va-driver-non-free` (`libigdgmm12` + `iHD_drv_video.so`) immediately unlocked **zero-copy `DRI3/VAAPI`** hardware encoding for **`h264` (`420-8`), `h265` (`420-8`, `420-10`, `444-8`, `444-10`, fullcolor), and `vp9` (`420-8`, `420-10`, `444-8`, `444-10`, fullcolor)** on `/dev/dri/renderD128` (`i915`, Intel RPL-S). Under `stream-test.html` (`2312x1336`, `H265` 4:2:0 8-bit `nv12`, `CRF 12`), VA-API encoded in **`3.96–4.54 ms`** (`0.066 ms` wire median) with `selkies` using only **`~1.0%` CPU**; source FPS topped out at ~`12.5 fps` solely because Chrome on `Xtigervnc` runs CPU SwiftShader (directly motivating GPU-backed XLibre `Xvfb` / `d_target=selkies`).
    - **4:4:4 chroma matrix observed on Linux Chrome:** Browser WebCodecs reported `fullColor` only for **`h264`**, while Intel VA-API offers 4:4:4 only for **`h265`/`vp9`** (so `h265`/`vp9` on Intel stays 4:2:0 in Chrome unless Chrome adds 4:4:4 decode for them). For crispest text: software `x264` (`h264` + 4:4:4) works today, **RTX 4090 NVENC** provides hardware `h264` 4:4:4, and **XLibre `Xvfb` / Wayland** unlocks `Lossless Paint-Over` PNG tiles on top of any 4:2:0 stream.
+4. **Verified `d_target=selkies` & `selkies-client` findings (`hwd23`, Intel RPL-S + RTX 4090):**
+   - **60 FPS Intel GPU milestone (`d_target=selkies`, `d_dri_render=auto`):** Locked **`60.2 FPS`** on `stream-test.html` (up from `12.5 fps` on SwiftShader `Xtigervnc`), `8.3 Mbps`, `1 ms` RTT, `7%` CPU, `27%` GPU, zero-copy `DRI3` → `VA-API` `VP9`, hardware browser decode (`NV12`, `1824×1310`). `chrome://gpu` confirmed full hardware acceleration (`Canvas`, `Compositing`, `Rasterization`, `Video Decode`, `WebGL`, `WebGPU` on `Mesa Intel(R) Graphics (RPL-S)` `GaneshGL`, 0 crashes; `--use-angle=swiftshader` dropped). PulseAudio `output` + `pcmflux` stereo Opus audio, live dynamic resize (`2352×1350 → 2554×1670`), and `video_lossless_still: true` all working.
+   - **Native client (`selkies-client` / `d_selkies_client` / [`host-scripts/selkies-client-trial.sh`](host-scripts/selkies-client-trial.sh)):** Automatically combines host GPUs on `hwd23` — **RTX 4090 NVDEC** (`H.264`, **`H.265 4:4:4` 8/10-bit**) + **Intel VA-API** (`H.265`, `VP9`, `AV1` 8/10-bit) — unlocking hardware 4:4:4 decode that Linux Chrome WebCodecs lacks.
+   - **`Super` key / `Ctrl+Alt+G`:** Confirmed Selkies `2.3.2`'s `selkies-wm` had bug PR **#959** (`affa3c3f`: ORing `Hyper_L` `Mod3` + `Super_L` `Mod4`, breaking all `Super+*` combos); fixed on `main` and verified on **`1147a18`** (`d_target=selkies` now defaults to `main` with automatic fallback to `1147a18`). On GNOME Wayland, the first `Ctrl+Alt+G` opens GNOME's *"Allow inhibiting shortcuts"* modal whose focus loss cancels the initial grab (`WindowEvent::Focused(false)`); clicking **Allow** and pressing `Ctrl+Alt+G` once more (or running `WINIT_UNIX_BACKEND=x11` for XWayland `XGrabKeyboard`) cleanly inhibits host `Super` and forwards `Super+*` (`Super+a`, `Super+Left`/`Right`, `Ctrl+Super+Right`) to the container.
+   - **Seamless mode (`--seamless`):** Verified working on `main` (`1147a18`; not present in `2.3.2`). Exit via the right-edge handle tab or `Ctrl+Shift+M` → toggle **Seamless** chip back to **Windowed** / **Disconnect** (or `Ctrl+C` in the launching terminal).
 
 ---
 
@@ -164,8 +169,10 @@ flowchart TD
      - Extend the `google-chrome-stable` wrapper in `container/{deb,nvidia,fedora,archlinux}/Containerfile` (and `$HOME` Electron wrappers) so `--use-angle=swiftshader` is omitted not only on Wayland with a non-NVIDIA render node, but also when `VNC_GPU_GL=1` is exported by `vnc-selkies` after a successful `selkies gpu-probe`.
    - **Restore Desktop Audio Controls:**
      - For LXQt in [`container/desktops/Containerfile`](../../../container/desktops/Containerfile), only hide the volume plugin when no PulseAudio socket is active (or keep it enabled in Selkies images).
-3. **Optional Minimal `d_target=selkies` Desktop Target:**
-   - Add an optional lightweight desktop target using Selkies' built-in `--wm --desktop` (`selkies-wm` + `selkies-desktop`) on top of `browser` for fast-booting, low-RAM agent/browser containers alongside the full GNOME/LXQt `desktops` image.
+3. **Minimal `d_target=selkies` Desktop Target *(Done)*:**
+   - Implemented in [`container/selkies/`](../../../container/selkies/README.md) ([`Containerfile`](../../../container/selkies/Containerfile), [`selkies-start.sh`](../../../container/selkies/selkies-start.sh), [`env.rc`](../../../container/selkies/env.rc)) using Selkies' built-in `--desktop` (`selkies-wm` + `selkies-desktop`) on top of `browser` (port `6081` → host `<VNC>+2000`, `intel-media-va-driver-non-free` on `amd64`, GPU-aware Chrome wrapper, `d_selkies` and `d_selkies_client` launchers).
+   - Defaults to Selkies **`main`** (newest passing GitHub release/pre-release sorted by `published_at`), with automatic fallback to **`1147a18`** (includes PR #959 `Super` keybind fix and `--seamless` support) and `d_selkies_version=<tag>` override.
+   - Host helper [`host-scripts/selkies-client-trial.sh`](host-scripts/selkies-client-trial.sh) installs and launches `selkies-client` with `SHA256SUMS` verification and zero argv password handling.
 
 ---
 

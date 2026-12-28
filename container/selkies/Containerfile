@@ -1,0 +1,114 @@
+ARG BASE=localhost/vnc-desktop-ubuntu:browser-2604
+
+# Minimal Selkies desktop target (d_target=selkies), on a distro's browser stage
+# (Chrome, uv, Dropbear SSH, vnc-pkg, nested rootless podman; cli-installers and
+# user-files overlaid on top by env.rc). Replaces TigerVNC/noVNC with Selkies'
+# self-contained glibc release bundle:
+#   - selkies + selkies-desktop (Selkies' own lightweight desktop shell & WM)
+#   - patched XLibre Xvfb (GPU glamor/DRI3, pluggable RandR, memfd lossless still tiles)
+#   - Xwayland, PulseAudio, dbus-daemon, CUPS, libglvnd, egl-x11
+# X11 is the default backend; set d_selkies_wayland=1 (SELKIES_WAYLAND=true) for
+# Selkies' headless Wayland capture compositor.
+
+FROM ${BASE} AS ubuntu
+USER root
+
+ARG USERID
+ARG USER_UID
+ARG USER_GID
+ARG SELKIES_VERSION=main
+
+# Minimal desktop, theme, audio-control, and Mesa/Intel VA-API runtime packages.
+# intel-media-va-driver-non-free (iHD_drv_video.so) is amd64-only.
+# keep list sorted
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    adwaita-icon-theme \
+    breeze-gtk-theme \
+    breeze-icon-theme \
+    gnome-console \
+    gvfs \
+    gvfs-daemons \
+    libgbm1 \
+    libglib2.0-bin \
+    libva-drm2 \
+    libva2 \
+    mesa-va-drivers \
+    mesa-vulkan-drivers \
+    pulseaudio-utils \
+    xsettingsd \
+    && if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+        apt-get install -y --no-install-recommends intel-media-va-driver-non-free; \
+       fi \
+    && { mountpoint -q /var/cache/apt-ubuntu || apt-get clean; } \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+
+# Install the Selkies self-contained glibc release bundle (amd64 & arm64),
+# resolving the server tarball name from SHA256SUMS. Defaults to `main` (newest
+# passing pre-release/release, with fallback to 1147a18); also accepts `latest`
+# or any explicit release/pre-release tag (e.g. 2.3.2, 1147a18).
+RUN set -eu; \
+    arch="$(uname -m)"; \
+    case "$arch" in x86_64|aarch64) ;; *) echo "unsupported arch: $arch" >&2; exit 1 ;; esac; \
+    tag="${SELKIES_VERSION}"; \
+    if [ "$tag" = main ]; then \
+        resolved="$(curl -fsSL -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/selkies-project/selkies/releases?per_page=15' \
+            | jq -r --arg pat "^selkies-[0-9].*-${arch}-linux-gnu\\.tar\\.gz$" 'map(select((.assets | any(.name == "SHA256SUMS")) and (.assets | any(.name | test($pat))))) | sort_by(.published_at) | reverse | .[0].tag_name // empty' \
+            || true)"; \
+        if [ -n "$resolved" ]; then \
+            tag="$resolved"; \
+        else \
+            echo "warning: could not resolve latest Selkies main release; falling back to 1147a18" >&2; \
+            tag=1147a18; \
+        fi; \
+    fi; \
+    if [ "$tag" = latest ]; then \
+        base="https://github.com/selkies-project/selkies/releases/latest/download"; \
+    else \
+        base="https://github.com/selkies-project/selkies/releases/download/${tag}"; \
+    fi; \
+    tmp="$(mktemp -d)"; \
+    trap 'rm -rf "$tmp"' EXIT; \
+    curl -fsSL -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"; \
+    tarball="$(awk -v a="$arch" '{ f=$2; sub(/^\*/, "", f); if (f ~ "^selkies-[0-9].*-" a "-linux-gnu\\.tar\\.gz$" && f !~ /\//) { print f; exit } }' "$tmp/SHA256SUMS")"; \
+    test -n "$tarball" || { echo "no selkies server bundle for $arch in ${tag}/SHA256SUMS" >&2; exit 1; }; \
+    echo "Installing Selkies ${tag}: ${tarball}"; \
+    curl -fsSL -o "$tmp/$tarball" "$base/$tarball"; \
+    (cd "$tmp" && sha256sum --check --ignore-missing SHA256SUMS); \
+    mkdir -p /opt/selkies; \
+    tar -xzf "$tmp/$tarball" --strip-components=1 --no-same-owner -C /opt/selkies; \
+    test -x /opt/selkies/bin/selkies; \
+    test -x /opt/selkies/bin/selkies-desktop; \
+    ln -sfn /opt/selkies/bin/selkies /usr/local/bin/selkies; \
+    ln -sfn /opt/selkies/bin/selkies-desktop /usr/local/bin/selkies-desktop; \
+    /usr/local/bin/selkies --version
+
+# Override the Chrome launcher wrapper so Chrome uses hardware GL instead of SwiftShader
+# when Selkies' gpu-probe reports an accelerated GPU (XLibre Xvfb DRI3 or GPU Wayland),
+# and selects Wayland ozone automatically under SELKIES_WAYLAND=true.
+RUN printf '%s\n' '#!/bin/sh' \
+        'angle=--use-angle=swiftshader' \
+        'for a in "$@"; do' \
+        '    case $a in --use-angle=*|--use-gl=*|--disable-gpu) angle= ;; esac' \
+        'done' \
+        'if [ -n "$angle" ] && [ "${SELKIES_GPU_ACCELERATED:-}" = true ]; then' \
+        '    angle=' \
+        'fi' \
+        'if [ -n "$angle" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then' \
+        '    for n in /dev/dri/renderD*; do' \
+        '        [ -r "$n" ] && [ -w "$n" ] || continue' \
+        '        [ "$(cat "/sys/class/drm/${n##*/}/device/vendor" 2>/dev/null)" != 0x10de ] || continue' \
+        '        angle=; break' \
+        '    done' \
+        'fi' \
+        'ozone=' \
+        'if [ -n "${WAYLAND_DISPLAY:-}" ]; then ozone=--ozone-platform-hint=auto; fi' \
+        'exec /usr/bin/google-chrome-stable --no-sandbox --no-first-run --no-default-browser-check ${ozone:+"$ozone"} ${angle:+"$angle"} "$@"' \
+        > /usr/local/bin/google-chrome-stable \
+    && chmod 755 /usr/local/bin/google-chrome-stable
+
+COPY --chmod=755 container/selkies/selkies-start.sh /usr/local/bin/selkies-start.sh
+
+USER ${USERID}
+EXPOSE 6081
+CMD ["/usr/local/bin/selkies-start.sh"]

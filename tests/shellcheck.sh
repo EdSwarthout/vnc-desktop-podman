@@ -15,6 +15,8 @@ bash_scripts=(
     container/grok/env.rc
     container/nested-mix/env.rc
     container/desktops/env.rc
+    container/selkies/env.rc
+    container/selkies/selkies-start.sh
     container/pod/env.rc
     container/desktops/vnc-session
     container/desktops/vnc-switch-desktop
@@ -40,6 +42,7 @@ bash_scripts=(
     tests/wayvnc_pointer.sh
     tests/shellcheck.sh
     tests/doc_paths.sh
+    docs/research/selkies/host-scripts/selkies-client-trial.sh
     docs/research/selkies/host-scripts/selkies-trial-logs.sh
     docs/research/selkies/host-scripts/selkies-trial-open.sh
     docs/research/selkies/host-scripts/selkies-trial-status.sh

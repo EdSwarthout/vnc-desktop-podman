@@ -24,6 +24,7 @@
 !container/novnc-kbd-lock.js
 !container/opencode/setup-opencode.sh
 !container/codex/setup-chatgpt.sh
+!container/selkies/selkies-start.sh
 !container/sshd/session-env.sh
 !container/sshd/sshd-setup
 !container/sshd/sshd-start.sh
