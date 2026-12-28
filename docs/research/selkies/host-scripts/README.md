@@ -1,7 +1,7 @@
 # Selkies Phase 0 Host Helper Scripts
 
 Host-side helper scripts and an HTML5 streaming benchmark used for the Phase 0
-Selkies trial described in [plans-agy.md](../plans-agy.md).
+Selkies trial described in [README.md](../README.md).
 
 ## Prerequisites
 

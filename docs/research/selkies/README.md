@@ -1,6 +1,8 @@
 # Selkies Integration Plan for `vnc-desktop-podman`
 
-> **Status:** Phase 0 **done** (#1 zero-repo trial + #2 `container/cli-installers/install_server_selkies`), minimal **`d_target=selkies` desktop target + `d_selkies_client` / `selkies-client-trial.sh` done & verified** on Intel GPU + GNOME Wayland (branch `selkies`, default `main` with fallback to `1147a18`); Phases 1, 2 full-DE backend, 3, and 4 remain proposed.
+> **Status:** Phase 0 **done** (#1 zero-repo trial + #2 `container/cli-installers/install_server_selkies`), **Phase 1a done & verified** (`d_target=selkies` X11 + Wayland `dmabuf` + `d_selkies_client` / `selkies-client-trial.sh` on Intel GPU + GNOME Wayland, branch `selkies`, default `main` with fallback to `1147a18`); Phases **1b–1c**, **2**, and **3** proposed.
+>
+> **Also in this directory:** [`plans-claude.md`](plans-claude.md) (initial independent notes) · [`host-scripts/`](host-scripts/README.md) (trial scripts, `selkies-client-trial.sh`, and `stream-test.html` benchmark).
 
 ## 1. Executive Summary
 
@@ -46,6 +48,7 @@
    - **Native client (`selkies-client` / `d_selkies_client` / [`host-scripts/selkies-client-trial.sh`](host-scripts/selkies-client-trial.sh)):** Automatically combines host GPUs on `hwd23` — **RTX 4090 NVDEC** (`H.264`, **`H.265 4:4:4` 8/10-bit**) + **Intel VA-API** (`H.265`, `VP9`, `AV1` 8/10-bit) — unlocking hardware 4:4:4 decode that Linux Chrome WebCodecs lacks.
    - **`Super` key / `Ctrl+Alt+G`:** Confirmed Selkies `2.3.2`'s `selkies-wm` had bug PR **#959** (`affa3c3f`: ORing `Hyper_L` `Mod3` + `Super_L` `Mod4`, breaking all `Super+*` combos); fixed on `main` and verified on **`1147a18`** (`d_target=selkies` now defaults to `main` with automatic fallback to `1147a18`). On GNOME Wayland, the first `Ctrl+Alt+G` opens GNOME's *"Allow inhibiting shortcuts"* modal whose focus loss cancels the initial grab (`WindowEvent::Focused(false)`); clicking **Allow** and pressing `Ctrl+Alt+G` once more (or running `WINIT_UNIX_BACKEND=x11` for XWayland `XGrabKeyboard`) cleanly inhibits host `Super` and forwards `Super+*` (`Super+a`, `Super+Left`/`Right`, `Ctrl+Super+Right`) to the container.
    - **Seamless mode (`--seamless`):** Verified working on `main` (`1147a18`; not present in `2.3.2`). Exit via the right-edge handle tab or `Ctrl+Shift+M` → toggle **Seamless** chip back to **Windowed** / **Disconnect** (or `Ctrl+C` in the launching terminal).
+   - **Wayland mode (`d_selkies_wayland=1`, verified live on `u26-selkies-6903`):** `/api/diagnostics` confirmed `backend: "wayland"`, `capture: "dmabuf"`, `zero_copy: true`, `renderer: "gl"`, `encoder: "VAAPI"` (`h264`, `Mesa Intel(R) Graphics (RPL-S)`, `/dev/dri/renderD128`), `1764×1454`, **`0.2 ms` RTT**, `throttled: false`. Container Chrome (`--ozone-platform-hint=auto`) ran its GPU process natively on Wayland (`--ozone-platform=wayland --render-node-override=/dev/dri/renderD128 --gpu-recent-crash-count=0`) alongside `Xwayland :0`, native Wayland clipboard (no polling), `selkies-desktop`, and PulseAudio.
 
 ---
 
@@ -71,26 +74,31 @@ Consuming this bundle through a self-contained layer (`container/selkies/`, per 
 | **No general root** | No `sudo-root`, no `fakeroot`, no setuid changes. Selkies, XLibre `Xvfb`, and PulseAudio all run purely as `$USERID`. |
 | **Dynamic user/UID/GID & `amd64`/`arm64`** | Uses `uname -m` (`x86_64`/`aarch64`) for the bundle download and `$USERID` / `$(id -u)` at runtime; zero hardcoded `ed` or `ubuntu`. |
 | **Nested rootless Podman** | Ambient caps remain stripped via `setpriv --inh-caps=-all --ambient-caps=-all`; `nested-subids`, `/dev/fuse`, `/dev/net/tun`, and `unmask=/proc/*` remain untouched. |
-| **Self-contained layer** | All build/runtime hooks live in `container/selkies/` (`Containerfile`, `selkies-start.sh`, `vnc-selkies`, `env.rc` sourced at the end of top-level [`env.rc`](../../../env.rc)). |
+| **Self-contained layer** | All build/runtime hooks live in `container/selkies/` (`Containerfile`, `selkies-start.sh`, `env.rc`, `README.md`, sourced near the end of top-level [`env.rc`](../../../env.rc)). |
 | **Pod compatibility (`d_pod`)** | Selkies ports are appended to `d_podrun_opts` (not `d_run_opts`), so [`container/pod/env.rc`](../../../container/pod/env.rc) automatically publishes them on the pod. |
 
 ### Layering Overview
 
 ```mermaid
 flowchart TD
-    Base["Existing Target Image\n(ubuntu/debian/fedora/arch/nvpt/nvjax/nvcdl\n+ desktop or unified desktops)"]
-    CLI["Overlay: container/cli-installers/\n(install_app_*, install_cli_*, install_server_selkies)"]
-    Selkies["Overlay: container/selkies/\n(/opt/selkies bundle + selkies-start.sh + vnc-selkies)"]
-    UserFiles["Overlay: container/user-files/\n(optional user_files.tar)"]
+    Browser["ubuntu browser stage\n(Chrome, uv, SSH, nested podman)"]
+    SelkiesTarget["Phase 1a: d_target=selkies (Done)\n(container/selkies/ · selkies session --desktop\nXLibre Xvfb or Wayland dmabuf)"]
+    DE["Existing DE Targets\n(desktops/lxqt/gnome/nvpt\nubuntu/debian/fedora/arch)"]
+    Overlay["Phase 1c: d_selkies=1 Overlay (Proposed)\n(selkies session --session=<DE>\nreuses container/selkies/)"]
+    CLI["container/cli-installers/\n(Phase 0: install_server_selkies\nad-hoc side-by-side Xtigervnc)"]
+    UserFiles["container/user-files/\n(optional user_files.tar)"]
 
-    Env["container/selkies/env.rc\n(d_selkies=1, d_display=vnc|selkies,\nd_selkies helper, port VNC+2000 -> 6081)"]
+    Env["container/selkies/env.rc\n(d_target=selkies, d_selkies_wayland,\nd_selkies_version, d_selkies, d_selkies_client,\nport VNC+2000 -> 6081)"]
     Pod["container/pod/env.rc\n(d_pod shares published ports)"]
-    GPU["GPU Passthrough\n(d_gpu NVIDIA CDI / d_dri_render Mesa)"]
+    GPU["GPU Passthrough\n(d_dri_render Intel/AMD VA-API + GL\nPhase 1b: d_gpu NVIDIA NVENC + Zink)"]
 
-    Base --> CLI --> Selkies --> UserFiles
-    Env -->|"wraps d_run, d_build, d_pull"| Selkies
+    Browser --> SelkiesTarget --> CLI --> UserFiles
+    DE --> Overlay --> UserFiles
+    Env -->|"wraps d_build, d_run, d_info"| SelkiesTarget
+    Env -->|"wraps d_build, d_run, d_info"| Overlay
     Env -->|"adds -p to d_podrun_opts"| Pod
-    GPU -->|"Phase 1: NVENC/VA-API encode\nPhase 2: +DRI3/glamor/Zink render"| Selkies
+    GPU -->|"DRI3 / dmabuf / NVENC"| SelkiesTarget
+    GPU -->|"DRI3 / dmabuf / NVENC"| Overlay
 ```
 
 ---
@@ -109,74 +117,40 @@ flowchart TD
    - Packaged the unpack/verify flow as `install_server_selkies` following the `install_<type>_<name>` and run-from-anywhere invariants (auto-covered by [`tests/shellcheck.sh`](../../../tests/shellcheck.sh) via `container/cli-installers/install_*`).
    - Downloads `selkies-<ver>-<arch>-linux-gnu.tar.gz` (`x86_64`/`aarch64`), verifies `SHA256SUMS`, installs atomically into `~/.local/opt/selkies/`, symlinks `~/.local/bin/selkies`, creates mode-`600` `~/.config/vnc-desktop/selkies-pass` if absent, and writes `~/.local/bin/selkies-server` (`--start`, `--stop`, `--status`, `--gpu-probe`, `--autostart`, `--uninstall`).
    - Confirmed VA-API active (`h264`, `h265`, `vp9`), HTTPS `401`/`200` + valid PNG `/api/screenshot`, zero secret leakage, clean `--stop`/`--start` lifecycle, and clean `--uninstall` preserving `selkies-pass`.
+   - *Design decision:* `install_server_selkies` cleanly covers ad-hoc side-by-side `Xtigervnc` streaming on any existing image, so a separate image-level side-by-side VNC overlay layer is no longer needed.
    - *Expected limitation of Phase 0:* Because `Xtigervnc` owns `:1`, OpenGL apps (including Chrome) remain CPU-rendered on SwiftShader, `Lossless Paint-Over` is unavailable, and there are no pluggable multi-monitor RandR outputs.
 
 ---
 
-### Phase 1: Self-Contained `container/selkies/` Overlay Layer (Side-by-Side Transport)
+### Phase 1 (Consolidated): Native `selkies session` Backend (`container/selkies/`)
 
-**Goal:** Provide first-class, opt-in `d_selkies=1` support on any target image while keeping `d_vnc` and `d_novnc` fully functional side by side — adding video streaming, audio, and optional GPU video encoding without modifying `start.sh`.
+**Goal:** Deliver full-speed GPU rendering (60–240 fps, zero-copy VA-API/NVENC, `Lossless Paint-Over`, dynamic resize, multi-monitor, audio) by running `selkies session` natively instead of maintaining a separate side-by-side VNC overlay or hand-rolled `vnc-selkies` launcher.
 
-1. **Create `container/selkies/Containerfile`:**
-   - Overlay pattern matching `container/cli-installers/Containerfile` and `container/user-files/Containerfile`:
-     - `ARG BASE=...`, `ARG SELKIES_VERSION=2.3.1`, `FROM ${BASE} AS selkies`.
-     - Downloads and verifies `selkies-${SELKIES_VERSION}-<arch>-linux-gnu.tar.gz` into `/opt/selkies`, symlinks `/usr/local/bin/selkies`.
-     - Copies `container/selkies/selkies-start.sh` to `/usr/local/bin/selkies-start.sh` and sets `CMD ["/usr/local/bin/selkies-start.sh"]` (chaining into `/usr/local/bin/sshd-start.sh` → `/usr/local/bin/start.sh` so Dropbear SSH and existing boot behavior remain intact).
-2. **Create `container/selkies/selkies-start.sh`:**
-   - Strips ambient caps first (`setpriv --inh-caps=-all --ambient-caps=-all`).
-   - Never creates `~/.bashrc` (so `start.sh`'s `/etc/skel` seeding still runs).
-   - When `VNC_SELKIES=1`:
-     - **Full-length password capture:** TigerVNC's `~/.config/tigervnc/passwd` truncates passwords to 8 characters, so before chaining to `start.sh`, save the full password from `passwd.init` into mode-600 `~/.config/vnc-desktop/selkies-pass` (leaving `passwd.init` intact for `start.sh` to convert and delete; existing homes supply `VNC_PASSWORD` once when first enabling Selkies).
-     - **Audio before session start:** Start the bundled PulseAudio (or PipeWire + `pipewire-pulse`) with an `output` sink in `$XDG_RUNTIME_DIR/pulse` and export `PULSE_SERVER` + `ALSA_CONFIG_PATH` *before* chaining to `start.sh`, so `vnc-session` and all desktop apps inherit audio automatically.
-     - **Supervised Selkies loop:** Wait for `/tmp/.X11-unix/X1` and the noVNC certificate (`novnc.{crt,key}` or `novnc-self.{crt,key}`), then supervise `selkies` in a bounded restart loop (max 5 quick failures in 10 s, mirroring [`container/sshd/sshd-start.sh`](../../../container/sshd/sshd-start.sh)), closing fd 9 (`9>&-`) so it never holds `.home.lock`. A Selkies crash never takes down the desktop.
-     - **Safe-by-default flags:** Listen on container port **`6081`** (HTTPS only, reusing noVNC's cert), `--basic-auth-password-file`, `--enable-resize=false` (avoids fighting TigerVNC clients over `:1` resolution; overridable), and keep `--microphone-enabled=false`, `--webcam-enabled=false`, and remote commands off by default.
-     - **Phase 1 GPU video encoding:** When `d_gpu` (NVIDIA NGC) or `d_dri_render` (Intel/AMD) is passed in, Selkies uses NVENC or VA-API for hardware **video encoding** with automatic CPU fallback (note: OpenGL apps on `Xvnc` still render on CPU until Phase 2).
-   - Ends with `exec /usr/local/bin/sshd-start.sh "$@"` (or `/usr/local/bin/start.sh` if `sshd-start.sh` is absent).
-3. **Create `container/selkies/env.rc`** (sourced at the end of [`env.rc`](../../../env.rc), before `container/pod/env.rc` so `d_pod` sees its ports):
-   - Register user variables in `_d_layer_vars`:
-     - `d_selkies` (default `0`; opt-in for both build and run).
-     - `d_selkies_offset` (default `2000`: maps host port `<VNC port> + 2000` → `8901–9749` → container **`6081`**, avoiding any clash with VNC `6901–7749`, noVNC `6081–6879`, RDP `7451–7499`, SSH `7901–8749`, and Open WebUI's `8080` inside `d_pod` pods).
-     - `d_selkies_mode` (default `websockets`; optional `webtransport` also publishes UDP on the same host port; `webrtc` opt-in).
-     - `d_selkies_encoder` (optional override, e.g. `h264enc`, `vp9enc`, `av1enc`, `jpeg`).
-     - `d_selkies_resize` (default `0` in side-by-side Phase 1 mode to avoid VNC resize fights; `1` in Phase 2 native backend mode).
-   - Add `d_build_selkies` (rebuilds `localhost/$_d_image:$_d_tag` in place with `container/selkies/Containerfile`), and wrap `d_build`/`d_pull` (guarded by `_d_selkies_in_build` so only top-level targets get the overlay when `d_selkies=1`, after `cli-installers` and before `user-files`).
-   - Wrap `d_run`: when `d_selkies=1`, append `-p "${bind}${port}:6081"` (and `/udp` for `webtransport`) to `d_podrun_opts` and `-e VNC_SELKIES=1` (+ mode/encoder/resize env vars) to `d_run_opts`. Ensure `_d_vnc_password` also writes `passwd.init` when an existing home lacks `selkies-pass` (requiring `VNC_PASSWORD` once so the full non-8-char-truncated password is saved).
-   - Wrap `d_info` to print the Selkies port when `d_selkies=1`.
-   - Add `d_selkies` (or `d_selkies_open`): opens `https://127.0.0.1:<port>` via `xdg-open` (and prints the LAN `https://$(hostname):<port>` URL when not nested).
+*Why Phases 1 and 2 were consolidated:*
+- Ad-hoc side-by-side `Xtigervnc` streaming is already solved by Phase 0's `install_server_selkies`, without duplicating `selkies-start.sh` codepaths or fighting VNC resize/SwiftShader limits.
+- `selkies session` natively manages `dbus-daemon`, `PulseAudio`, `selkies gpu-probe` (including rootless NVIDIA EGL/Vulkan/GBM loader files), patched XLibre `Xvfb` **or** zero-copy `dmabuf` Wayland + `Xwayland`, dynamic resize, multi-monitor, and `Lossless Paint-Over` for both `--desktop` and `--session=<DE>` — replacing the previously planned `vnc-selkies` wrapper and `labwc`-only `SELKIES_WAYLAND_HOST_DISPLAY` bridge.
+
+#### 1a. Minimal `d_target=selkies` Target + `d_selkies_client` *(Done)*
+- Implemented in [`container/selkies/`](../../../container/selkies/README.md) ([`Containerfile`](../../../container/selkies/Containerfile), [`selkies-start.sh`](../../../container/selkies/selkies-start.sh), [`env.rc`](../../../container/selkies/env.rc)) using `selkies session --desktop` (`selkies-wm` + `selkies-desktop`) on top of `browser` (port `6081` → host `<VNC>+2000`, `intel-media-va-driver-non-free` on `amd64`, GPU-aware Chrome wrapper, `d_selkies` and `d_selkies_client` launchers).
+- **Verified on Intel RPL-S (`hwd23`):**
+  - **X11 (`d_dri_render=auto`):** Locked **60.2 FPS** on `stream-test.html`, `8.3 Mbps`, `1 ms` RTT, `7%` CPU, `27%` GPU, zero-copy `DRI3` → `VA-API` `VP9`, hardware Chrome decode/GL, PulseAudio stereo Opus, dynamic resize, and `video_lossless_still: true`.
+  - **Wayland (`d_selkies_wayland=1`, live on `u26-selkies-6903`):** Zero-copy `dmabuf` → `VA-API` `h264`, `renderer: "gl"`, `0.2 ms` RTT, native Wayland Chrome GPU process (`--ozone-platform=wayland --render-node-override=/dev/dri/renderD128`), `Xwayland :0`, native Wayland clipboard (no polling), and PulseAudio.
+- Defaults to Selkies **`main`** (newest passing GitHub release/pre-release sorted by `published_at`), with automatic fallback to **`1147a18`** (includes PR #959 `Super` keybind fix and `--seamless` support) and `d_selkies_version=<tag>` override.
+- Host helper [`host-scripts/selkies-client-trial.sh`](host-scripts/selkies-client-trial.sh) installs and launches `selkies-client` (`SHA256SUMS`-verified, zero argv passwords, dual-GPU **RTX 4090 NVDEC** `H.265 4:4:4` + **Intel VA-API** decode, windowed `Ctrl+Alt+G` `Super` grab, and `--seamless` mode).
+
+#### 1b. NVIDIA GPU / RTX 4090 NVENC Support *(Next)*
+- Wire NVIDIA CDI (`d_gpu=auto|1` on `nvpt`/`nvjax`/`nvcdl`, plus optional NVIDIA CDI on Ubuntu `d_target=selkies`) for hardware **H.264 4:4:4** NVENC (matching Linux Chrome WebCodecs 4:4:4 decode) + GLX/EGL/DRI3/Zink GPU rendering.
+- Verify host CDI config in [`container/nvidia/env.rc`](../../../container/nvidia/env.rc) exposes `/dev/nvidia-modeset`, `libnvidia-encode.so.1`, and GBM libs while keeping `NVIDIA_CTK_CDI_GENERATE_DISABLED_HOOKS=disable-device-node-modification` (required for nested Podman).
+
+#### 1c. Full-DE Selkies Overlay (`d_selkies=1` on `desktops` / other DEs & distros)
+- Reuse `container/selkies/` as a thin `FROM ${BASE} AS selkies` overlay stage on any existing desktop target (`desktops`, `lxqt`, `gnome`, `nvpt`, Debian, Fedora, Arch):
+  - Installs `/opt/selkies`, vendor VA-API drivers (`intel-media-va-driver-non-free` on Ubuntu/Debian `amd64`), GPU-aware `google-chrome-stable` wrapper (dropping `--use-angle=swiftshader` when `SELKIES_GPU_ACCELERATED=true` or on Wayland with a non-NVIDIA render node), and `selkies-start.sh`.
+  - **Runtime switch:** When `d_selkies=0` (default), `selkies-start.sh` chains straight into `/usr/local/bin/sshd-start.sh` → `/usr/local/bin/start.sh` unchanged. When `d_selkies=1`, it runs **`selkies session --session=<DE>`** directly (skipping `Xtigervnc`/`websockify`), keeping Dropbear SSH, `flock` `.home.lock`, `passwd.init` → mode-600 `selkies-pass`, dynamic resize, multi-monitor, `Lossless Paint-Over`, and graceful `SIGTERM` window closing.
+  - Keep LXQt's volume plugin enabled when PulseAudio is active (instead of hiding it as in [`container/desktops/Containerfile`](../../../container/desktops/Containerfile)).
 
 ---
 
-### Phase 2: Native Selkies Display Backend (GPU XLibre `Xvfb`, Multi-Monitor, Wayland)
-
-**Goal:** Unlock Selkies' full performance (60–240 fps GPU rendering + zero-copy NVENC/VA-API encoding, pluggable multi-monitor RandR, HiDPI, lossless still PNGs) by allowing Selkies' bundled display stack to replace `Xtigervnc` when `d_display=selkies`.
-
-1. **Create `container/selkies/vnc-selkies` (display backend launcher):**
-   - Selected by `d_display=selkies` (`-e VNC_DISPLAY_BACKEND=selkies`; `d_display=vnc` remains default for backward compatibility, and `d_display=selkies` skips starting `Xtigervnc` and `websockify`).
-   - **X11 mode (default):**
-     - Starts Selkies' bundled patched **XLibre `Xvfb`** on `:1` with `-s 0 -dpms`, `XAUTHORITY=/tmp/.Xauthority` (same MIT cookie + `-ac` convention as [`container/vncserver-wrapper`](../../../container/vncserver-wrapper)), and presets initial resolution from `${VNC_RESOLUTION:-1440x900}` via `selkies resize`.
-     - Preserves `vncserver-wrapper`'s **`_graceful_stop` `SIGTERM` handler** (gracefully closing Chrome/Electron windows before tearing down the X server on `podman stop`).
-     - Starts Selkies' bundled **PulseAudio** in `$XDG_RUNTIME_DIR/pulse` (`PULSE_SERVER=unix:$XDG_RUNTIME_DIR/pulse/native`), exports `PULSE_SERVER` and `ALSA_CONFIG_PATH` into `/usr/local/bin/vnc-session`, and runs `xsettingsd` for live DPI updates.
-     - Starts `selkies` on port **`6081`** with `--quarantine-xdg=off`, `--enable-resize=true` (safe now that no VNC client competes on `:1`), `--second-screen=true`, `--video-lossless-still=true` (crisp pixel-exact text for IDEs/terminals), `--audio-enabled=true`, `--microphone-enabled=false`, `--webcam-enabled=false`, and `--basic-auth-password-file`.
-     - If either the desktop session or `selkies` exits, stops the other and exits the container (matching `start.sh`'s `wait -n` lifecycle contract).
-   - **Wayland path (two incremental steps):**
-     - *Step 2a — Existing `labwc` host capture:* Attach Selkies to the existing `labwc` compositor via `SELKIES_WAYLAND_HOST_DISPLAY` (holding off on `gnomewl` and `hyprland` until `labwc` is solid).
-     - *Step 2b — Native Selkies Wayland compositor (`d_selkies_wayland=1` → `SELKIES_WAYLAND=true`):* Uses Selkies' own headless capture compositor + `Xwayland` (`--wayland`), offering a single unified GPU/CPU Wayland path across distros without `wayvnc` or `gnome-remote-desktop` RDP bridging.
-2. **Full GPU Rendering Wiring (NVIDIA NGC & Intel/AMD):**
-   - Run `selkies gpu-probe` inside `vnc-selkies` at boot to detect GPU rendering/encoding capabilities automatically:
-     - **NVIDIA NGC (`nvpt`, `nvjax`, `nvcdl` with `d_gpu=auto|1`):** Upgrades Phase 1's NVENC-only encoding to full **GLX/EGL/DRI3/Zink GPU rendering + zero-copy NVENC** on XLibre `Xvfb`. Verify host CDI config in [`container/nvidia/env.rc`](../../../container/nvidia/env.rc) exposes `/dev/nvidia-modeset`, `libnvidia-encode.so.1`, and GBM libs while keeping `NVIDIA_CTK_CDI_GENERATE_DISABLED_HOOKS=disable-device-node-modification` (required for nested Podman).
-     - **Intel / AMD (`d_dri_render=auto` or `/dev/dri/renderD*`):** Upgrades Phase 1's VA-API encoding to full **Mesa DRI3 + glamor GPU rendering** on X11 as well as Wayland (currently `d_dri_render` in [`env.rc`](../../../env.rc) only accelerates Wayland compositors).
-   - **Update Browser & Electron GPU Wrappers:**
-     - Extend the `google-chrome-stable` wrapper in `container/{deb,nvidia,fedora,archlinux}/Containerfile` (and `$HOME` Electron wrappers) so `--use-angle=swiftshader` is omitted not only on Wayland with a non-NVIDIA render node, but also when `VNC_GPU_GL=1` is exported by `vnc-selkies` after a successful `selkies gpu-probe`.
-   - **Restore Desktop Audio Controls:**
-     - For LXQt in [`container/desktops/Containerfile`](../../../container/desktops/Containerfile), only hide the volume plugin when no PulseAudio socket is active (or keep it enabled in Selkies images).
-3. **Minimal `d_target=selkies` Desktop Target *(Done)*:**
-   - Implemented in [`container/selkies/`](../../../container/selkies/README.md) ([`Containerfile`](../../../container/selkies/Containerfile), [`selkies-start.sh`](../../../container/selkies/selkies-start.sh), [`env.rc`](../../../container/selkies/env.rc)) using Selkies' built-in `--desktop` (`selkies-wm` + `selkies-desktop`) on top of `browser` (port `6081` → host `<VNC>+2000`, `intel-media-va-driver-non-free` on `amd64`, GPU-aware Chrome wrapper, `d_selkies` and `d_selkies_client` launchers).
-   - Defaults to Selkies **`main`** (newest passing GitHub release/pre-release sorted by `published_at`), with automatic fallback to **`1147a18`** (includes PR #959 `Super` keybind fix and `--seamless` support) and `d_selkies_version=<tag>` override.
-   - Host helper [`host-scripts/selkies-client-trial.sh`](host-scripts/selkies-client-trial.sh) installs and launches `selkies-client` with `SHA256SUMS` verification and zero argv password handling.
-
----
-
-### Phase 3: AI Agent Capabilities (Computer Use API, Recording & Pelorus)
+### Phase 2: AI Agent Capabilities (Computer Use API, Recording & Pelorus MCP)
 
 **Goal:** Expose Selkies' agent-focused control surfaces cleanly for both in-container and host-orchestrated AI agents.
 
@@ -186,22 +160,19 @@ flowchart TD
    - Enables structured `screenshot`, `zoom`, `mouse_move`, `click`, `type`, `key`, and `wait_for_change` actions over HTTP JSON — complementing `chrome-devtools-mcp` and replacing fragile `xdotool` scripting.
 2. **MP4 Session Recording (`d_rec_start`, `d_rec_stop`, `d_rec_status`):**
    - Add lightweight helpers in `container/selkies/env.rc` calling `/api/recording` to record agent runs, demos, or failing `d_test` sessions as fragmented H.264+Opus `.mp4` files saved directly in `$d_home/Desktop/` (or `$d_test_dir`).
-3. **Pelorus Accessibility Outlines (`d_pelorus=1`):**
-   - Opt-in `--pelorus` support so coding/GUI agents can query compact AT-SPI accessibility outlines with exact click coordinates alongside visual screenshots.
+3. **Pelorus Accessibility Outlines & MCP Server (`d_pelorus=1`):**
+   - Opt-in `--pelorus` support so coding/GUI agents can query compact AT-SPI accessibility outlines with exact click coordinates alongside visual screenshots. Selkies `main` also added an **MCP server** for Pelorus desktop tools (commit `86a2e665`), which can be registered directly alongside `chrome-devtools-mcp`.
 
 ---
 
-### Phase 4: Verification, CI, Licensing & Dashboard Integration
+### Phase 3: Verification, CI, Licensing & Dashboard Integration
 
 1. **Build Context & Static Checks:**
-   - Add `!container/selkies` to `.containerignore`.
-   - Register `container/selkies/env.rc`, `container/selkies/selkies-start.sh`, and `container/selkies/vnc-selkies` in [`tests/shellcheck.sh`](../../../tests/shellcheck.sh) (0 warnings; `container/cli-installers/install_server_selkies` is already auto-covered via `container/cli-installers/install_*`).
+   - `!container/selkies/selkies-start.sh` in `.containerignore` and registration of `container/selkies/{env.rc,selkies-start.sh}` + `host-scripts/*.sh` in [`tests/shellcheck.sh`](../../../tests/shellcheck.sh) *(Done for 1a)*.
    - Run `bash tests/doc_paths.sh` after updating `README.md`, `docs/README.md`, `AGENTS.md`, and `.agents/skills/runtime-and-env/SKILL.md`.
 2. **Unit Tests ([`tests/test_env.sh`](../../../tests/test_env.sh)):**
-   - Port calculation (`<VNC port> + 2000`), `d_bind` prefixing, `webtransport` UDP publishing, `d_pod` pod creation compatibility.
-   - `d_selkies=0` leaves existing `d_build`/`d_pull`/`d_run` behavior completely unchanged.
-   - Double-sourcing `env.rc` (`source env.rc; source env.rc`) produces no double-wrapped functions or duplicate array entries.
-   - `d_selkies=1` overlay ordering: target chain → `cli-installers` → `selkies` → `user-files`.
+   - `d_target=selkies` port calculation (`<VNC port> + 2000`), `d_bind`, `webtransport` UDP, `d_pod`, `d_selkies_version`, `d_selkies_client` cert pinning, and re-source idempotency/reset *(Done for 1a)*.
+   - Add tests for Phase 1b (`d_gpu` / NVIDIA CDI flags) and Phase 1c (`d_selkies=0` leaves `d_build`/`d_pull`/`d_run` unchanged; `d_selkies=1` overlay ordering: target → `cli-installers` → `selkies` → `user-files`).
 3. **End-to-End Integration Checks (`d_test`):**
    - Selkies HTTPS endpoint answers on `127.0.0.1:<port>` and `[::1]:<port>`.
    - `/api/screenshot` (authenticated with `selkies-pass`) returns a valid PNG.
@@ -210,7 +181,7 @@ flowchart TD
    - Nested rootless Podman (`tests/tests.sh`) and no-screen-lock (`tests/lock.sh`) continue to pass.
    - When GPU is attached (`d_gpu=1` or `d_dri_render=auto`), `selkies gpu-probe` reports active hardware rendering/encoding.
 4. **Licensing Hygiene & GHCR Distribution:**
-   - Keep `container/selkies/` **opt-in (`d_selkies=0`) and out of published GHCR images by default**, since upstream Selkies release bundles link GPL-2.0+ `libx264`/`x265`.
+   - Keep `container/selkies/` **opt-in and out of published GHCR images by default**, since upstream Selkies release bundles link GPL-2.0+ `libx264`/`x265`.
    - Document clearly in `README.md` / `docs/README.md` that Selkies is MPL-2.0 and upstream release bundles include GPL-2.0+ `libx264`/`x265`.
    - If publishing prebuilt Selkies-enabled images to GHCR later where GPL-free binaries are desired, build Selkies from source with pixelflux's `openh264` Cargo feature instead of `gpl` (yielding MPL-2.0 + BSD OpenH264/kvazaar/libvpx/SVT-AV1).
 5. **Host Dashboard Integration ([Plan 03](../../plans/03-host-dashboard.md)):**
@@ -222,11 +193,11 @@ flowchart TD
 
 | Topic | Consideration / Mitigation |
 |---|---|
-| **VNC ↔ Selkies resize fighting (Phase 1)** | Running TigerVNC and Selkies concurrently on `:1` lets clients fight over screen resolution. Default `--enable-resize=false` (`d_selkies_resize=0`) in side-by-side Phase 1 mode and enable `--enable-resize=true` by default only in Phase 2 (`d_display=selkies`). |
+| **VNC ↔ Selkies resize fighting** | Ad-hoc side-by-side VNC stays in `install_server_selkies` with `--enable-resize=false`. Native `selkies session` (Phase 1a/1c) skips `Xtigervnc` completely, so `--enable-resize=true` works without conflicts. |
 | **Container port collision in `d_pod`** | Selkies' default port `8080` clashes with Open WebUI in shared-net pods (`d_pod=webui`). Use container port **`6081`** (beside noVNC's `6080`) mapped to host `<VNC> + 2000` (`8901–9749`). |
 | **TigerVNC 8-char password truncation** | `~/.config/tigervnc/passwd` stores at most 8 characters. Save the full password into mode-600 `~/.config/vnc-desktop/selkies-pass` from `passwd.init`; existing homes supply `VNC_PASSWORD` once when first enabling Selkies. |
 | **Secret handling for `SELKIES_COMPUTER_USE_TOKEN`** | Unlike Basic Auth (`--basic-auth-password-file`), check whether Selkies supports a token file for `--computer-use-token`; if not, pass it only via a wrapper reading the mode-600 file in-process (never via `podman run -e` so `podman inspect` stays clean) and consider contributing `--computer-use-token-file` upstream. |
-| **Bundle size (~120 MB) & GPL encoders** | Keeping Selkies opt-in (`d_selkies=0`) and out of published GHCR images avoids ~120 MB image bloat, avoids invalidating base/desktop layer caches, and keeps published GHCR images free of GPL `x264`/`x265`. |
+| **Bundle size (~120 MB) & GPL encoders** | Keeping Selkies opt-in and out of published GHCR images avoids ~120 MB image bloat, avoids invalidating base/desktop layer caches, and keeps published GHCR images free of GPL `x264`/`x265`. |
 | **Shared home compatibility across VNC ↔ Selkies** | Because `selkies` writes `Xft.dpi` / `~/.Xresources` / `~/.xsettingsd` when DPI changes, verify switching a `d_home_name=work` home back from Selkies to TigerVNC (`96` DPI) does not leave oversize fonts; `--quarantine-xdg=targeted` or resetting DPI on VNC boot can prevent drift. |
 | **Podman 4.9 / NVIDIA NGC CDI quirks** | On Ubuntu 24.04 NGC hosts using `NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS=no-additional-gids-for-device-nodes`, test `selkies gpu-probe` and NVENC inside `nvpt` to confirm `/dev/dri/renderD*` group permissions and `/dev/nvidia-modeset` visibility without breaking nested Podman. |
-| **First target to validate** | Recommend proving **Phase 0 + Phase 1** on Ubuntu `lxqt` / Unified `desktops`, then proving **Phase 2** GPU/NVENC on `d_distro=nvpt d_target=desktops` (and Intel/AMD `d_dri_render=auto` on Ubuntu `desktops`). |
+| **First target to validate** | Phase 0 and Phase 1a are **done** on Ubuntu Intel (X11 60.2 FPS + Wayland zero-copy `dmabuf`). Next: **Phase 1b** (RTX 4090 NVENC / H.264 4:4:4) and **Phase 1c** (`desktops` / `nvpt` overlay via `selkies session --session=<DE>`). |
