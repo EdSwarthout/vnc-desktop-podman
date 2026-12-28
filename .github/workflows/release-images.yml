@@ -391,6 +391,7 @@ jobs:
           INPUT_USER_UID: ${{ inputs.user_uid }}
           INPUT_USER_GID: ${{ inputs.user_gid }}
           REPO_OWNER: ${{ github.repository_owner }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
 
@@ -398,6 +399,10 @@ jobs:
           user_uid=${INPUT_USER_UID:-1001}
           user_gid=${INPUT_USER_GID:-1001}
           image_repo="ghcr.io/${REPO_OWNER,,}/vnc-desktop-ubuntu"
+          image_version=${RELEASE_TAG:-${GITHUB_SHA:0:12}}
+          if [ -n "${RELEASE_TAG:-}" ]; then
+            [[ $RELEASE_TAG =~ ^[0-9A-Za-z._-]+$ ]] || { echo "Invalid release tag: $RELEASE_TAG" >&2; exit 1; }
+          fi
           distro_ver=$(bash -c 'source ./env.rc && printf "%s" "${d_versions[ubuntu]}"')
           tag_antigravity="gnome-antigravity-${distro_ver}"
           tag_claude="gnome-claude-${distro_ver}"
@@ -421,11 +426,12 @@ jobs:
             echo "## Published Multi-Arch Podman Images"
             echo ""
             echo "- **Registry:** \`${image_repo}\`"
+            [ -z "${RELEASE_TAG:-}" ] || echo "- **Release:** \`${RELEASE_TAG}\`"
             echo "- **Container user:** \`${userid}\` (\`${user_uid}:${user_gid}\`)"
             echo "- **Commit:** \`${GITHUB_SHA}\`"
             echo ""
-            echo "| Tag | Manifest Digest | amd64 Digest | arm64 Digest |"
-            echo "|-----|-----------------|--------------|--------------|"
+            echo "| Tags | Manifest Digest | amd64 Digest | arm64 Digest |"
+            echo "|------|-----------------|--------------|--------------|"
           } >> "$GITHUB_STEP_SUMMARY"
 
           for tag in "$tag_antigravity" "$tag_claude" "$tag_codex" "$tag_opencode"; do
@@ -445,6 +451,7 @@ jobs:
                 --annotation "org.opencontainers.image.url=https://github.com/${GITHUB_REPOSITORY}" \
                 --annotation "org.opencontainers.image.description=${descs[$tag]}" \
                 --annotation "org.opencontainers.image.licenses=Apache-2.0" \
+                --annotation "org.opencontainers.image.version=${image_version}" \
                 --annotation "org.opencontainers.image.revision=${GITHUB_SHA}" \
                 "$local_list"
             fi
@@ -453,9 +460,16 @@ jobs:
               --digestfile "${tag}.manifest.digest" \
               "$local_list" "docker://${image_repo}:${tag}"
 
+            if [ -n "${RELEASE_TAG:-}" ]; then
+              echo "=== Pushing release tag ${image_repo}:${tag}-${RELEASE_TAG}"
+              sudo podman manifest push --format oci --all \
+                "$local_list" "docker://${image_repo}:${tag}-${RELEASE_TAG}"
+            fi
+
             manifest_digest=$(tr -d '[:space:]' < "${tag}.manifest.digest")
+            tags_display="${tag}${RELEASE_TAG:+, ${tag}-${RELEASE_TAG}}"
             printf "| \`%s\` | \`%s\` | \`%s\` | \`%s\` |\n" \
-              "$tag" "$manifest_digest" "$amd64_digest" "$arm64_digest" >> "$GITHUB_STEP_SUMMARY"
+              "$tags_display" "$manifest_digest" "$amd64_digest" "$arm64_digest" >> "$GITHUB_STEP_SUMMARY"
           done
 
           {

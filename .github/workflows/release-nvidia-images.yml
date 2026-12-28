@@ -421,21 +421,27 @@ jobs:
           USERID: ${{ needs.prepare.outputs.userid }}
           USER_UID: ${{ needs.prepare.outputs.user_uid }}
           USER_GID: ${{ needs.prepare.outputs.user_gid }}
+          IMAGE_VERSION: ${{ needs.prepare.outputs.image_version }}
           REPO_OWNER: ${{ github.repository_owner }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
 
+          if [ -n "${RELEASE_TAG:-}" ]; then
+            [[ $RELEASE_TAG =~ ^[0-9A-Za-z._-]+$ ]] || { echo "Invalid release tag: $RELEASE_TAG" >&2; exit 1; }
+          fi
           mapfile -t distros < <(jq -r '.[]' <<< "$DISTROS_JSON")
           printf '%s\n' "$GITHUB_TOKEN" | sudo podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
           {
             echo "## Published Multi-Arch NVIDIA NGC Podman Images"
             echo ""
+            [ -z "${RELEASE_TAG:-}" ] || echo "- **Release:** \`${RELEASE_TAG}\`"
             echo "- **Container user:** \`${USERID}\` (\`${USER_UID}:${USER_GID}\`)"
             echo "- **Commit:** \`${GITHUB_SHA}\`"
             echo ""
-            echo "| Distro | Image | Manifest Digest | amd64 Digest | arm64 Digest |"
-            echo "|--------|-------|-----------------|--------------|--------------|"
+            echo "| Distro | Image | Tags | Manifest Digest | amd64 Digest | arm64 Digest |"
+            echo "|--------|-------|------|-----------------|--------------|--------------|"
           } >> "$GITHUB_STEP_SUMMARY"
 
           pull_env_lines=()
@@ -465,6 +471,7 @@ jobs:
                 --annotation "org.opencontainers.image.url=https://github.com/${GITHUB_REPOSITORY}" \
                 --annotation "org.opencontainers.image.description=${desc_antigravity}" \
                 --annotation "org.opencontainers.image.licenses=Apache-2.0" \
+                --annotation "org.opencontainers.image.version=${IMAGE_VERSION}" \
                 --annotation "org.opencontainers.image.revision=${GITHUB_SHA}" \
                 "$local_list"
             fi
@@ -473,9 +480,16 @@ jobs:
               --digestfile "${distro}-${tag}.manifest.digest" \
               "$local_list" "docker://${image_repo}:${tag}"
 
+            if [ -n "${RELEASE_TAG:-}" ]; then
+              echo "=== Pushing release tag ${image_repo}:${tag}-${RELEASE_TAG}"
+              sudo podman manifest push --format oci --all \
+                "$local_list" "docker://${image_repo}:${tag}-${RELEASE_TAG}"
+            fi
+
             manifest_digest=$(tr -d '[:space:]' < "${distro}-${tag}.manifest.digest")
-            printf "| \`%s\` | \`%s:%s\` | \`%s\` | \`%s\` | \`%s\` |\n" \
-              "$distro" "$image_repo" "$tag" "$manifest_digest" "$amd64_digest" "$arm64_digest" >> "$GITHUB_STEP_SUMMARY"
+            tags_display="${tag}${RELEASE_TAG:+, ${tag}-${RELEASE_TAG}}"
+            printf "| \`%s\` | \`%s\` | \`%s\` | \`%s\` | \`%s\` | \`%s\` |\n" \
+              "$distro" "$image_repo" "$tags_display" "$manifest_digest" "$amd64_digest" "$arm64_digest" >> "$GITHUB_STEP_SUMMARY"
 
             pull_env_lines+=("d_distro=${distro} d_target=gnome-antigravity d_pull")
             pull_raw_lines+=("podman pull ${image_repo}:${tag}" "podman tag ${image_repo}:${tag} localhost/${image_name}:${tag}" "")
