@@ -5,8 +5,7 @@ ARG BASE=localhost/vnc-desktop-ubuntu:browser-2604
 # picks the stage named like d_distro, with
 # BASE=localhost/vnc-desktop-<distro>:browser[-<version>], and tags the image
 # vnc-desktop-<distro>:gnome[-<version>]. The build context is the repo root.
-#   ubuntu             - Ubuntu 26.04 + GNOME Flashback (gnome-panel, metacity, nautilus)
-#   nvpt, nvjax, nvcdl - NVIDIA NGC (Ubuntu 24.04) + GNOME Flashback (aliases stage ubuntu)
+#   ubuntu, nvpt, nvjax, nvcdl - Ubuntu 26.04 + GNOME Flashback (gnome-panel, metacity, nautilus)
 #   debian             - Debian 13 + GNOME Shell (its X11 session), Debian's default desktop
 # The Claude desktop app is an agent desktop on top of this (../claude: gnome-claude).
 
@@ -66,7 +65,7 @@ RUN printf '%s\n' '[org.gnome.gnome-panel.general:GNOME-Flashback]' "default-lay
 
 USER ${USERID}
 
-# NVIDIA NGC distros (Ubuntu 24.04): same GNOME Flashback packages, session and ubuntu apt cache
+# NVIDIA NGC distros (nvpt, nvjax, nvcdl: Ubuntu 26.04): same GNOME Flashback packages, session and ubuntu apt cache
 FROM ubuntu AS nvpt
 FROM ubuntu AS nvjax
 FROM ubuntu AS nvcdl

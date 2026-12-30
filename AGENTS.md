@@ -6,11 +6,13 @@ and nested rootless podman, in three layers:
 - **distros** (`base` → `vnc` → `browser`): `ubuntu` (26.04), `debian` (13 trixie),
   `fedora` (45), `archlinux` (rolling, amd64 only) under `container/{deb,fedora,archlinux}/`.
 - **NVIDIA NGC distros** (`container/nvidia/`, its `env.rc` sourced by the top-level one):
-  `nvpt` (PyTorch), `nvjax` (JAX), and `nvcdl` (CUDA-DL base), building `browser` on the
-  NGC image (Ubuntu 24.04) as stages `nvidia` + `<distro>`, with `lxqt`, `gnome`
-  (Flashback), `lxqt-antigravity`, and `gnome-antigravity` layered on top; GPU (`d_gpu`),
-  Dropbear SSH (`d_ssh=1`), `uv` (`/opt/uv`), persistent `/etc/pip/constraint.txt` pins
-  (`nvpt`/`nvjax`), and nested podman; `gnome-antigravity` published to GHCR.
+  `nvpt` (PyTorch `26.12-py3`), `nvjax` (JAX `26.12-py3`), and `nvcdl` (CUDA-DL base
+  `26.12`, all Ubuntu 26.04), building `browser` on the
+  NGC image as stages `nvidia-tools` → `vncviewer-build` → `nvidia` + `<distro>`, with
+  `lxqt`, `gnome` (Flashback), `lxqt-antigravity`, and `gnome-antigravity` layered on top;
+  GPU (`d_gpu`), Dropbear SSH (`d_ssh=1`), `uv` (`/opt/uv`), persistent
+  `/etc/pip/constraint.txt` pins (`nvpt`/`nvjax`), and nested podman;
+  `gnome-antigravity` published to GHCR.
 - **desktops** on `browser`: `container/<desktop>/Containerfile` (one stage per `<distro>`):
   Ubuntu `xfce`, `lxqt`, `gnome` (Flashback), `kde`, `mate`, `cinnamon`, unified `desktops`
   (`container/desktops/`: GNOME Flashback + LXQt X11 with `d_desktop` and `vnc-switch-desktop`),

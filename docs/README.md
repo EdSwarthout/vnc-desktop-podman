@@ -368,9 +368,9 @@ The [Release NVIDIA NGC Images](../.github/workflows/release-nvidia-images.yml) 
 builds and publishes multi-arch (`amd64` and `arm64`) NVIDIA NGC `gnome-antigravity`
 images:
 
-- `ghcr.io/edswarthout/vnc-desktop-nvpt:gnome-antigravity-2611`
-- `ghcr.io/edswarthout/vnc-desktop-nvjax:gnome-antigravity-2611`
-- `ghcr.io/edswarthout/vnc-desktop-nvcdl:gnome-antigravity-2611`
+- `ghcr.io/edswarthout/vnc-desktop-nvpt:gnome-antigravity-2612`
+- `ghcr.io/edswarthout/vnc-desktop-nvjax:gnome-antigravity-2612`
+- `ghcr.io/edswarthout/vnc-desktop-nvcdl:gnome-antigravity-2612`
 
 To pull and tag one locally for `d_run` (falls back with a message telling you a local
 `d_build` is required if the target isn't published on `$d_registry`):
@@ -435,17 +435,17 @@ websockify aren't packaged, so they come from noVNC's release tarball and PyPI
 of Arch's symlink, as a host with AppArmor profiles for passt and pasta (Ubuntu)
 otherwise confines it with the wrong one and nested containers get no network.
 
-**NVIDIA NGC** (`container/nvidia/`; Ubuntu 24.04; amd64 and arm64; see the step-by-step
+**NVIDIA NGC** (`container/nvidia/`; Ubuntu 26.04, Podman 5 / netavark; amd64 and arm64; see the step-by-step
 [NVIDIA NGC Getting Started guide](NVIDIA-NGC-Getting-Started.md)): one distro per
-NGC image: `nvpt` (`nvcr.io/nvidia/pytorch:26.11-py3`), `nvjax`
-(`nvcr.io/nvidia/jax:26.11-py3`), and `nvcdl`
-(`nvcr.io/nvidia/cuda-dl-base:26.11-cuda13.5-devel-ubuntu24.04`).
+NGC image: `nvpt` (`nvcr.io/nvidia/pytorch:26.12-py3`), `nvjax`
+(`nvcr.io/nvidia/jax:26.12-py3`), and `nvcdl`
+(`nvcr.io/nvidia/cuda-dl-base:26.12-cuda13.5-devel-ubuntu26.04`).
 Each builds its `browser` base in one step from `container/nvidia/Containerfile` on
 NVIDIA's image (stage `nvidia`: TigerVNC/noVNC, Chrome, Dropbear SSH, user-writable
-`/opt/uv` with `uv`, nested rootless podman with Ubuntu 24.04's podman
-4.9 and CNI, `vnc-pkg`, and the full shared development toolset: build-essential, git,
+`/opt/uv` with `uv`, nested rootless podman — Podman 5/netavark — `vnc-pkg`, and the full
+shared development toolset: build-essential, git,
 graphviz, shellcheck, gh, ripgrep, tmux, …, but no npm), then the distro's own stage:
-- `nvpt`: `ffmpeg`, `torchaudio` built against NGC's torch, `torchcodec`, and the latest
+- `nvpt`: `ffmpeg`, `torchaudio`, `torchcodec`, and the latest
   transformers, datasets, diffusers, accelerate, sentence-transformers, Keras 3
   (`KERAS_BACKEND=torch`), visualkeras, netron, librosa and openai, with NGC's torch stack
   and numpy pinned in `/etc/pip/constraint.txt` (`PIP_CONSTRAINT` and `UV_CONSTRAINT` both
@@ -462,8 +462,8 @@ whose `/opt/venv` uses `--system-site-packages` and `-c /etc/pip/constraint.txt`
 present) layer on top of `browser` without rebuilding the ML stack. Multi-arch
 `gnome-antigravity` images for all three NGC distros are also published to GHCR
 (`d_distro=nvpt|nvjax|nvcdl d_target=gnome-agy d_pull`). Images are
-`vnc-desktop-nv{pt,jax,cdl}:<target>-2611`, instances `nvpt2611-<desktop>-<7600+N>`,
-`nvjax2611-<desktop>-<7650+N>`, `nvcdl2611-<desktop>-<7700+N>` (or `*-<desktop>-agy-<7200+N>`):
+`vnc-desktop-nv{pt,jax,cdl}:<target>-2612`, instances `nvpt2612-<desktop>-<7600+N>`,
+`nvjax2612-<desktop>-<7650+N>`, `nvcdl2612-<desktop>-<7700+N>` (or `*-<desktop>-agy-<7200+N>`):
 the short distro name carries the NGC release, so a new release gets new instances and
 homes. They share the `ubuntu` apt cache (their os-release ID; Ubuntu's one pool gives
 24.04's and 26.04's .debs different names). `d_run` adds the GPU (`d_gpu`: `auto` passes
@@ -501,11 +501,11 @@ podman run --rm --device nvidia.com/gpu=all ubuntu nvidia-smi -L
 Then restart the instance (`d_run` again). If podman already ran in it, also run
 `podman system migrate` there.
 ```bash
-d_distro=nvpt d_build                           # vnc-desktop-nvpt:lxqt-2611
-d_distro=nvpt d_target=lxqt-agy d_build         # vnc-desktop-nvpt:lxqt-antigravity-2611
+d_distro=nvpt d_build                           # vnc-desktop-nvpt:lxqt-2612
+d_distro=nvpt d_target=lxqt-agy d_build         # vnc-desktop-nvpt:lxqt-antigravity-2612
 d_select 1
-d_distro=nvpt d_ssh=1 d_run                     # nvpt2611-lxqt-7601, VNC 7601, noVNC 6781, SSH 8601
-d_distro=nvjax d_target=lxqt-agy d_ssh=1 d_run  # nvjax2611-lxqt-agy-7201, VNC 7201, noVNC 6381, SSH 8201
+d_distro=nvpt d_ssh=1 d_run                     # nvpt2612-lxqt-7601, VNC 7601, noVNC 6781, SSH 8601
+d_distro=nvjax d_target=lxqt-agy d_ssh=1 d_run  # nvjax2612-lxqt-agy-7201, VNC 7201, noVNC 6381, SSH 8201
 ```
 
 Every distro's `vnc` stage uses the same `vncserver` front end
@@ -581,7 +581,7 @@ same agent on two distros shares its ports. Nested instances, run inside an
 instance, are named differently; see item 4 of "Inside the container".
 
 An instance is named `<short_distro>-<short_target>-<VNC port>` (`u26`, `d13`, `f45`,
-`arch`, `nvpt2611`, `nvjax2611`, `nvcdl2611`, with agents abbreviated `oc`/`agy`/`cl`/`cx`/`grk`). Its container, hostname and home
+`arch`, `nvpt2612`, `nvjax2612`, `nvcdl2612`, with agents abbreviated `oc`/`agy`/`cl`/`cx`/`grk`). Its container, hostname and home
 (under `$d_dir`) all have that name.
 
 | Distro / target | Instance N, e.g. | VNC port (host) | noVNC port (host) |
@@ -590,9 +590,9 @@ An instance is named `<short_distro>-<short_target>-<VNC port>` (`u26`, `d13`, `
 | debian          | `d13-gnome-<6950+N>`  | 6950+N | 6130+N |
 | archlinux       | `arch-openbox-<7050+N>` | 7050+N | 6230+N |
 | fedora          | `f45-lxqt-<7350+N>`   | 7350+N | 6530+N |
-| nvpt            | `nvpt2611-lxqt-<7600+N>` | 7600+N | 6780+N |
-| nvjax           | `nvjax2611-lxqt-<7650+N>` | 7650+N | 6830+N |
-| nvcdl           | `nvcdl2611-lxqt-<7700+N>` | 7700+N | 6730+N |
+| nvpt            | `nvpt2612-lxqt-<7600+N>` | 7600+N | 6780+N |
+| nvjax           | `nvjax2612-lxqt-<7650+N>` | 7650+N | 6830+N |
+| nvcdl           | `nvcdl2612-lxqt-<7700+N>` | 7700+N | 6730+N |
 | `devtools`      | `u26-devtools-<7000+N>` | 7000+N | 6180+N |
 | `*-opencode` / `*-oc`    | `u26-lxqt-oc-<7150+N>` | 7150+N | 6330+N |
 | `*-antigravity` / `*-agy` | `f45-lxqt-agy-<7200+N>` | 7200+N | 6380+N |
@@ -674,9 +674,10 @@ desktops, distros, and agent desktops:
 - Switching an X11-initialized home to `labwc`/`hyprland` or `gnomewl` makes `d_run`
   pass `$VNC_PASSWORD` in again: `start.sh` then rewrites `passwd`, `passwd.plain` and
   `rdp-pass` together, so X11, Wayland and RDP logins of the home always match.
-- NVIDIA NGC images (Podman 4 / CNI) keep their nested container storage at
+- Older CNI-only Podman 4 / Ubuntu 24.04 images keep their nested container storage at
   `~/.local/share/containers/storage-cni` so sharing a home with Podman 5 distros
-  (`netavark`) never clashes. Nested images an NGC home pulled before this change stay in
+  (`netavark`, including NGC 26.12) never clashes. Nested images an older NGC home pulled
+  before that switch stay in
   `~/.local/share/containers/storage` but are no longer listed (pull them again, or delete
   that directory with `podman unshare rm -rf` to reclaim the space).
 - Shared homes live in each distro's homes dir (`d_homes0[<distro>]`, default `$d_dir`):

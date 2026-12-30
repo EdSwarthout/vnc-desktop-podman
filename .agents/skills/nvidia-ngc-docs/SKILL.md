@@ -17,14 +17,14 @@ Use this skill when authoring **user-facing documentation, tutorials, articles, 
 
 ## 1. Architecture & Layering Model
 
-Describe the repo's three-layer build on top of NVIDIA's Ubuntu 24.04 NGC images (`amd64` and `arm64`):
+Describe the repo's three-layer build on top of NVIDIA's Ubuntu 26.04 NGC images (`amd64` and `arm64`):
 
 1. **Layer 1 — `browser` (`container/nvidia/Containerfile`)**:
-   - Shared `nvidia` stage on the NGC image: Dropbear SSH (container port `2222`, key-only), TigerVNC/noVNC, Google Chrome, user-writable `/opt/uv` (`uv`), nested rootless Podman (4.9 / CNI + pasta), and `vnc-pkg`. The self-updating `$HOME` installers (`install_cli_{agy,claude,opencode,codex,grok}`, `install_app_*`, `install_browser_helium`, `install_server_{openterminal,t3code}`) are overlaid onto the final image by `container/cli-installers/`.
-   - Distro stage (`nvpt`, `nvjax`, or `nvcdl`) adds framework/JupyterLab packages and tags `vnc-desktop-<distro>:browser-2611` (no separate `base` or `vnc` targets for NGC distros):
-     - `d_distro=nvpt` (`nvcr.io/nvidia/pytorch:26.11-py3`): PyTorch (with NGC's JupyterLab) plus `ffmpeg`, source-built `torchaudio`, `torchcodec`, Hugging Face (`transformers`, `datasets`, `diffusers`, `accelerate`, `sentence-transformers`), Keras 3 (`KERAS_BACKEND=torch`), `visualkeras`, `netron`, `librosa`, and `openai[aiohttp]`; pins NGC's torch stack and `numpy` in `/etc/pip/constraint.txt`.
-     - `d_distro=nvjax` (`nvcr.io/nvidia/jax:26.11-py3`): JAX plus JupyterLab/`jupytext`/`pytest`/`matplotlib` dev tools; pins NGC's `jax`, `jaxlib`, `jax-cuda*`, and `numpy` in `/etc/pip/constraint.txt`.
-     - `d_distro=nvcdl` (`nvcr.io/nvidia/cuda-dl-base:26.11-cuda13.5-devel-ubuntu24.04`): CUDA 13.5 `devel` (`CUDA_HOME=/usr/local/cuda`), cuDNN, NCCL, TensorRT, plus `cupy-cuda13x`, `nvidia-cudnn-frontend`, and JupyterLab/`jupytext` (no PyTorch/JAX; no `/etc/pip/constraint.txt`).
+   - Shared `nvidia` stage on the NGC image: Dropbear SSH (container port `2222`, key-only), TigerVNC/noVNC, Google Chrome, user-writable `/opt/uv` (`uv`), nested rootless Podman (5 / netavark + pasta), and `vnc-pkg`. The self-updating `$HOME` installers (`install_cli_{agy,claude,opencode,codex,grok}`, `install_app_*`, `install_browser_helium`, `install_server_{openterminal,t3code}`) are overlaid onto the final image by `container/cli-installers/`.
+   - Distro stage (`nvpt`, `nvjax`, or `nvcdl`) adds framework/JupyterLab packages and tags `vnc-desktop-<distro>:browser-2612` (no separate `base` or `vnc` targets for NGC distros):
+     - `d_distro=nvpt` (`nvcr.io/nvidia/pytorch:26.12-py3`): PyTorch (with NGC's JupyterLab) plus `ffmpeg`, `torchaudio`, `torchcodec`, Hugging Face (`transformers`, `datasets`, `diffusers`, `accelerate`, `sentence-transformers`), Keras 3 (`KERAS_BACKEND=torch`), `visualkeras`, `netron`, `librosa`, and `openai[aiohttp]`; pins NGC's torch stack and `numpy` in `/etc/pip/constraint.txt`.
+     - `d_distro=nvjax` (`nvcr.io/nvidia/jax:26.12-py3`): JAX plus JupyterLab/`jupytext`/`pytest`/`matplotlib` dev tools; pins NGC's `jax`, `jaxlib`, `jax-cuda*`, and `numpy` in `/etc/pip/constraint.txt`.
+     - `d_distro=nvcdl` (`nvcr.io/nvidia/cuda-dl-base:26.12-cuda13.5-devel-ubuntu26.04`): CUDA 13.5 `devel` (`CUDA_HOME=/usr/local/cuda`), cuDNN, NCCL, TensorRT, plus `cupy-cuda13x`, `nvidia-cudnn-frontend`, and JupyterLab/`jupytext` (no PyTorch/JAX; no `/etc/pip/constraint.txt`).
 2. **Layer 2 — X11 Desktop** (on `browser`):
    - `d_target=lxqt` or `d_target=gnome` (GNOME Flashback).
 3. **Layer 3 — Agent Desktop** (on Layer 2 desktop):
@@ -81,7 +81,7 @@ When documenting `*-antigravity` NGC desktops, highlight practical tips for work
 
 1. **Translate NVIDIA NGC documentation to `env.rc` workflows**:
    - Map `docker run --gpus all --ipc=host --ulimit memlock=-1 --ulimit stack=67108864 ...` examples from the *Containers For Deep Learning Frameworks User Guide* directly to `d_distro=<nvpt|nvjax|nvcdl>` + `d_run` (noting that `d_run` handles CDI GPU passthrough, `8g` `/dev/shm`, and memlock/stack ulimits automatically).
-   - Reference the *Frameworks Support Matrix* when citing CUDA, cuDNN, NCCL, or Python versions for a given NGC release tag (check `container/nvidia/env.rc` for the repo's current tag, currently `26.11-py3` / `26.11-cuda13.5-devel-ubuntu24.04`).
+   - Reference the *Frameworks Support Matrix* when citing CUDA, cuDNN, NCCL, or Python versions for a given NGC release tag (check `container/nvidia/env.rc` for the repo's current tag, currently `26.12-py3` / `26.12-cuda13.5-devel-ubuntu26.04`).
 2. **Respect repository safety & testing invariants in examples**:
    - Never suggest installing screen-locking packages or daemons (containers run passwordless users; verified by `tests/lock.sh`).
    - Never suggest general `sudo` or passing `VNC_PASSWORD` in container environment variables.

@@ -26,8 +26,7 @@ d_target=desktops d_exec install_app_agy               # or install_app_claude, 
 
 | Distro | Stage | Bundled desktops | Default |
 |---|---|---|---|
-| `ubuntu` (26.04) | `ubuntu` | `gnome` (Flashback), `lxqt` (2.x / Qt 6) | `gnome` |
-| `nvpt`, `nvjax`, `nvcdl` (NGC Ubuntu 24.04) | `desktops-ubuntu24` | `gnome` (Flashback), `lxqt` (1.4 / Qt 5) | `gnome` |
+| `ubuntu`, `nvpt`, `nvjax`, `nvcdl` (26.04 / NGC 26.12) | `ubuntu` | `gnome` (Flashback), `lxqt` (2.x / Qt 6) | `gnome` |
 
 ## Build and run
 

@@ -120,7 +120,7 @@ RUN { command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | e
 
 # ---------------------------------------------------------------------------------------
 # Stage "app-ngc" (nvpt, nvjax, nvcdl): as "app", but /opt/venv uses --system-site-packages so
-# NGC's CUDA/PyTorch/JAX/CuPy stack in /usr/local/lib/python3.12/dist-packages stays importable
+# NGC's CUDA/PyTorch/JAX/CuPy stack in /usr/local/lib/python3.x/dist-packages stays importable
 # from `python3`, and passes -c /etc/pip/constraint.txt (when present) so uv cannot shadow
 # NGC's pinned torch/jax/numpy packages.
 FROM app-bin AS app-ngc

@@ -1,4 +1,5 @@
-# NVIDIA NGC browser bases over TigerVNC/noVNC (Ubuntu 24.04), one distro of the top-level
+# NVIDIA NGC browser bases over TigerVNC/noVNC (nvpt, nvjax, nvcdl: Ubuntu 26.04), one
+# distro of the top-level
 # env.rc per NGC image (see ./env.rc). Stage nvidia, on whichever NGC image BASE names, is
 # the common base they share (as ../deb's base -> vnc -> browser stages do): nested
 # rootless podman (../nested-subids), Dropbear SSH (../sshd), vnc-pkg, development tools,
@@ -6,7 +7,7 @@
 # installers are overlaid onto the final image: ../cli-installers/Containerfile). Then
 # one stage per distro, named after it, adds that NGC image's ML/CUDA
 # packages and is tagged vnc-desktop-<distro>:browser-<version>:
-#   nvpt   nvcr.io/nvidia/pytorch: ffmpeg, torchaudio (built against the image's torch),
+#   nvpt   nvcr.io/nvidia/pytorch: ffmpeg, torchaudio, torchcodec,
 #          torchcodec, Hugging Face / Keras 3 stack, persistent /etc/pip/constraint.txt
 #   nvjax  nvcr.io/nvidia/jax: JupyterLab (mirroring nvpt), JAX test/dev stack,
 #          persistent /etc/pip/constraint.txt
@@ -22,8 +23,8 @@
 # apt cache name (ubuntu), and USERID/USER_UID/USER_GID the builder's, so with
 # --userns=keep-id the container user is the host user and owns the home volume.
 
-ARG BASE=nvcr.io/nvidia/pytorch:26.11-py3
-FROM ${BASE} AS nvidia
+ARG BASE=nvcr.io/nvidia/pytorch:26.12-py3
+FROM ${BASE} AS nvidia-tools
 USER root
 
 # The shared apt cache, named after the image's os-release ID: d_build mounts the ubuntu
@@ -84,6 +85,7 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     sudo \
     tigervnc-standalone-server \
     tigervnc-tools \
+    tigervnc-viewer \
     uidmap \
     websockify \
     xclip \
@@ -91,20 +93,6 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     xterm \
     && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
-
-# Upstream TigerVNC 1.16.2+ viewer (Ubuntu 24.04 ships 1.13, which lacks 1.16's windowed
-# Ctrl+Alt+G keyboard-grab toggle). SourceForge publishes ubuntu-24.04LTS .debs for both
-# amd64 and arm64.
-ARG TIGERVNC_VERSION=1.16.2
-RUN arch=$(dpkg --print-architecture) \
-    && curl -fsSLo /tmp/xtigervncviewer.deb \
-        "https://sourceforge.net/projects/tigervnc/files/stable/${TIGERVNC_VERSION}/ubuntu-24.04LTS/${arch}/xtigervncviewer_${TIGERVNC_VERSION}-1ubuntu1_${arch}.deb/download" \
-    && apt-get update && apt-get install -y --no-install-recommends /tmp/xtigervncviewer.deb \
-    && rm -f /tmp/xtigervncviewer.deb \
-    && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
-    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin \
-    && vncviewer --version 2>&1 | grep -q "TigerVNC.*${TIGERVNC_VERSION}" \
-    && vncviewer --help 2>&1 | grep -q 'ShortcutModifiers'
 
 # Complete common development and debug tools for every NGC base (as ../deb's base stage
 # has; apt-get treats packages already present in a given NGC image as no-ops, so leaner
@@ -149,6 +137,78 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     zstd \
     && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+
+# ---------------------------------------------------------------------------------------
+# Stage "vncviewer-build": build upstream TigerVNC vncviewer 1.16.2+ from source (Ubuntu
+# 24.04 ships 1.13 and 26.04 ships 1.15, which lack 1.16's windowed Ctrl+Alt+G keyboard-grab
+# toggle; SourceForge only publishes ubuntu-24.04LTS .debs with older FFmpeg SONAMEs).
+# Kept in a builder stage so -dev packages stay out of nvidia.
+FROM nvidia-tools AS vncviewer-build
+USER root
+ARG DISTRO=ubuntu
+ARG TIGERVNC_VERSION=1.16.2
+
+# keep list sorted
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    cmake \
+    libavcodec-dev \
+    libavutil-dev \
+    libfltk1.3-dev \
+    libgnutls28-dev \
+    libjpeg-dev \
+    libpam0g-dev \
+    libpixman-1-dev \
+    libswscale-dev \
+    libx11-dev \
+    libxext-dev \
+    libxfixes-dev \
+    libxi-dev \
+    libxrandr-dev \
+    libxrender-dev \
+    nettle-dev \
+    zlib1g-dev \
+    && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
+
+RUN mkdir -p /tmp/tigervnc \
+    && curl -fsSL "https://github.com/TigerVNC/tigervnc/archive/refs/tags/v${TIGERVNC_VERSION}.tar.gz" \
+        | tar -xz -C /tmp/tigervnc --strip-components=1 \
+    && cmake -S /tmp/tigervnc -B /tmp/tigervnc/build \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr/local \
+        -DBUILD_VIEWER=ON \
+        -DENABLE_GNUTLS=ON \
+        -DENABLE_NETTLE=ON \
+        -DENABLE_H264=ON \
+        -DENABLE_NLS=OFF \
+        -DENABLE_PWQUALITY=OFF \
+        -DENABLE_SELINUX=OFF \
+        -DENABLE_SYSTEMD=OFF \
+        -DENABLE_WAYLAND=OFF \
+    && cmake --build /tmp/tigervnc/build --target vncviewer -j"$(nproc)" \
+    && install -s -m 755 /tmp/tigervnc/build/vncviewer/vncviewer /usr/local/bin/vncviewer \
+    && rm -rf /tmp/tigervnc
+
+# ---------------------------------------------------------------------------------------
+# Stage "nvidia": shared NGC browser base
+FROM nvidia-tools AS nvidia
+USER root
+ARG DISTRO=ubuntu
+ARG USERID=ed
+ARG USER_UID=1001
+ARG USER_GID=1001
+ARG TIGERVNC_VERSION=1.16.2
+
+# Upstream TigerVNC 1.16.2+ viewer (built in vncviewer-build): shadows distro viewer on PATH,
+# outranks it in alternatives (priority 100 > 80), and updates the .desktop launcher.
+COPY --from=vncviewer-build --chmod=755 /usr/local/bin/vncviewer /usr/local/bin/vncviewer
+RUN ln -s vncviewer /usr/local/bin/xtigervncviewer \
+    && update-alternatives --install /usr/bin/vncviewer vncviewer /usr/local/bin/vncviewer 100 \
+    && sed -i 's|^Exec=\(/usr/bin/\)\?xtigervncviewer|Exec=/usr/local/bin/vncviewer|' \
+        /usr/share/applications/xtigervncviewer.desktop \
+    && grep -q '^Exec=/usr/local/bin/vncviewer' /usr/share/applications/xtigervncviewer.desktop \
+    && vncviewer --version 2>&1 | grep -q "TigerVNC.*${TIGERVNC_VERSION}" \
+    && vncviewer --help 2>&1 | grep -q 'ShortcutModifiers'
 
 # The user's SSH server (../sshd): Dropbear as the container user on port 2222, keys only
 # (-s -w -g: no password logins, no root), its host key made in the home on first boot
@@ -235,8 +295,9 @@ RUN printf '%s\n' \
 # at every boot and re-applies newuidmap's file caps. File caps instead of setuid: a
 # setuid-root newuidmap isn't the owner of the new user namespace (EPERM without
 # CAP_SYS_ADMIN). No systemd: no cgroup delegation or journald; utsns = "host": the outer
-# seccomp profile blocks sethostname. pasta: Ubuntu 24.04's podman 4.9 still defaults to
-# slirp4netns (not installed), podman 5 (the other images) to pasta.
+# seccomp profile blocks sethostname. pasta: older Ubuntu 24.04 / podman 4.9 d_base=
+# overrides still default to slirp4netns (not installed); podman 5 (all NGC 26.12 images
+# on Ubuntu 26.04, and the other images) defaults to pasta.
 RUN printf '%s:1:%d\n%s:%d:%d\n' "${USERID}" $((USER_UID - 1)) "${USERID}" $((USER_UID + 1)) $((65535 - USER_UID)) > /etc/subuid \
     && printf '%s:1:%d\n%s:%d:%d\n%s:0:1\n' "${USERID}" $((USER_GID - 1)) "${USERID}" $((USER_GID + 1)) $((65535 - USER_GID)) "${USERID}" > /etc/subgid \
     && chmod u-s /usr/bin/newuidmap /usr/bin/newgidmap \
@@ -257,9 +318,9 @@ RUN printf '%s:1:%d\n%s:%d:%d\n' "${USERID}" $((USER_UID - 1)) "${USERID}" $((US
         > /etc/containers/containers.conf.d/nested.conf \
     && if ! command -v netavark >/dev/null && [ ! -x /usr/lib/podman/netavark ] && [ ! -x /usr/libexec/podman/netavark ]; then \
            printf '%s\n' \
-               '# CNI-only podman (Ubuntu 24.04): keep nested storage separate from podman 5' \
-               '# (netavark) so a shared home across Ubuntu 26.04 / Fedora / NGC never hits' \
-               '# a defaultNetworkBackend mismatch.' \
+               '# CNI-only podman (older Ubuntu 24.04 d_base= overrides): keep nested storage separate from' \
+               '# podman 5 (netavark) so a shared home across Ubuntu 26.04 / Fedora / NGC never' \
+               '# hits a defaultNetworkBackend mismatch.' \
                '[storage]' \
                'driver = "overlay"' \
                'rootless_storage_path = "$HOME/.local/share/containers/storage-cni"' \
@@ -321,8 +382,7 @@ EXPOSE 5901 6080
 CMD ["/usr/local/bin/sshd-start.sh"]
 
 # ---------------------------------------------------------------------------------------
-# nvpt: NVIDIA's PyTorch image. After the shared stage, so a change there rebuilds
-# torchaudio too: the price of one shared stage. USER ${USERID}: the ENV set above.
+# nvpt: NVIDIA's PyTorch image. USER ${USERID}: the ENV set above.
 FROM nvidia AS nvpt
 USER root
 ARG DISTRO=ubuntu
@@ -333,17 +393,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && { mountpoint -q "/var/cache/apt-${DISTRO}" || apt-get clean; } \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
 
-# torchaudio, built against the image's own torch (NGC's build isn't on PyPI), and
-# torchcodec (torchaudio.load/save since 2.9) from PyPI without deps, so pip leaves NGC's
-# torch alone. The first check fails the build if the image already has torchaudio; the
-# last one if either doesn't import. TORCH_CUDA_ARCH_LIST comes from NGC's environment.
-ARG TORCHAUDIO_VER=2.11.1
+# torchaudio (2.11+ publishes Python-independent PyPI wheels using PyTorch's AOTI stable
+# C ABI against libcudart.so.13 for amd64 and arm64) and torchcodec (torchaudio.load/save
+# since 2.9), installed --no-deps so pip leaves NGC's torch alone. The first check fails
+# the build if the image already ships torchaudio; the last one if either doesn't import.
 RUN ! python -c 'import torchaudio' 2>/dev/null \
-    && git clone --depth 1 --branch "v${TORCHAUDIO_VER}" https://github.com/pytorch/audio /tmp/audio \
-    && cd /tmp/audio \
-    && USE_CUDA=1 USE_ROCM=0 pip install --no-cache-dir --no-build-isolation --no-deps -v . \
-    && cd / && rm -rf /tmp/audio \
-    && pip install --no-cache-dir --no-deps torchcodec \
+    && pip install --no-cache-dir --no-deps torchaudio torchcodec \
     && python -c 'import torch, torchaudio, torchcodec; print("torch", torch.__version__, "torchaudio", torchaudio.__version__, "torchcodec", torchcodec.__version__)'
 
 # Hugging Face transformers, diffusers, accelerate and sentence-transformers, Keras 3 (on
@@ -444,7 +499,7 @@ ENV CUDA_HOME=/usr/local/cuda \
     PIP_ROOT_USER_ACTION=ignore
 # --ignore-installed: cuda-dl-base uses Ubuntu's apt-installed Python where packages like
 # typing_extensions live in /usr/lib/python3/dist-packages without pip RECORD files;
-# wheels install into /usr/local/lib/python3.12/dist-packages, which wins on sys.path.
+# wheels install into /usr/local/lib/python3.x/dist-packages, which wins on sys.path.
 RUN python3 -m pip install --no-cache-dir --ignore-installed \
         cupy-cuda13x \
         ipykernel \

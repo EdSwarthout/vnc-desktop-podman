@@ -22,14 +22,14 @@ d_select 1; d_target=lxqt-agy d_run        # u26-lxqt-agy-7201
 d_target=lxqt-agy d_vnc                    # VNC 7201 (needs vncviewer)
 d_target=lxqt-agy d_novnc                  # or noVNC on 6381, in a browser
 d_distro=fedora d_target=lxqt-agy d_run    # Fedora's: f45-lxqt-agy-7201, same ports
-d_distro=nvpt d_target=gnome-agy d_build   # NVIDIA PyTorch + GNOME + Antigravity (GPU): nvpt2611-gnome-agy-7201
-d_distro=nvjax d_target=gnome-agy d_build  # NVIDIA JAX + GNOME + Antigravity (GPU): nvjax2611-gnome-agy-7201
-d_distro=nvcdl d_target=gnome-agy d_build  # NVIDIA CUDA-DL + GNOME + Antigravity (GPU): nvcdl2611-gnome-agy-7201
+d_distro=nvpt d_target=gnome-agy d_build   # NVIDIA PyTorch + GNOME + Antigravity (GPU): nvpt2612-gnome-agy-7201
+d_distro=nvjax d_target=gnome-agy d_build  # NVIDIA JAX + GNOME + Antigravity (GPU): nvjax2612-gnome-agy-7201
+d_distro=nvcdl d_target=gnome-agy d_build  # NVIDIA CUDA-DL + GNOME + Antigravity (GPU): nvcdl2612-gnome-agy-7201
 ```
 
 On Ubuntu and the NVIDIA NGC distros it also comes on GNOME Flashback:
 `d_target=gnome-antigravity` (or `gnome-agy`, built on `vnc-desktop-<distro>:gnome-<version>`,
-instances `u26-gnome-agy-<VNC port>`, `nvpt2611-gnome-agy-<VNC port>`, etc.). Multi-arch
+instances `u26-gnome-agy-<VNC port>`, `nvpt2612-gnome-agy-<VNC port>`, etc.). Multi-arch
 prebuilt images of `gnome-antigravity` for Ubuntu and the NVIDIA NGC distros (`nvpt`,
 `nvjax`, `nvcdl`) are published to GHCR (`d_target=gnome-antigravity d_pull`, or with
 `d_distro=nvpt|nvjax|nvcdl`; see
@@ -43,9 +43,9 @@ each line (or set it in your shell or `.env`): the instance's name, home and por
 |--------|--------|----------------------------------------|-----|-------|
 | ubuntu | `lxqt-antigravity`, `gnome-antigravity` | `u26-<desktop>-agy-<VNC port>` | 7200+N | 6380+N |
 | fedora | `lxqt-antigravity` | `f45-lxqt-agy-<VNC port>` | 7200+N | 6380+N |
-| nvpt   | `lxqt-antigravity`, `gnome-antigravity` | `nvpt2611-<desktop>-agy-<VNC port>` | 7200+N | 6380+N |
-| nvjax  | `lxqt-antigravity`, `gnome-antigravity` | `nvjax2611-<desktop>-agy-<VNC port>` | 7200+N | 6380+N |
-| nvcdl  | `lxqt-antigravity`, `gnome-antigravity` | `nvcdl2611-<desktop>-agy-<VNC port>` | 7200+N | 6380+N |
+| nvpt   | `lxqt-antigravity`, `gnome-antigravity` | `nvpt2612-<desktop>-agy-<VNC port>` | 7200+N | 6380+N |
+| nvjax  | `lxqt-antigravity`, `gnome-antigravity` | `nvjax2612-<desktop>-agy-<VNC port>` | 7200+N | 6380+N |
+| nvcdl  | `lxqt-antigravity`, `gnome-antigravity` | `nvcdl2612-<desktop>-agy-<VNC port>` | 7200+N | 6380+N |
 
 Nested (from inside an instance) it prefixes the parent's VNC port: `<parent port>-<that name>`.
 

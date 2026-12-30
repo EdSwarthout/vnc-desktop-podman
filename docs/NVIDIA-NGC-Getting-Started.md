@@ -1,7 +1,8 @@
 # Getting Started with NVIDIA NGC Desktops
 
-Run GPU-accelerated Linux desktops built on NVIDIA's official Ubuntu 24.04 **NGC**
-containers (**PyTorch**, **JAX**, and **CUDA Deep Learning Base**) inside rootless
+Run GPU-accelerated Linux desktops built on NVIDIA's official **NGC**
+containers (**PyTorch**, **JAX**, and **CUDA Deep Learning Base** on Ubuntu 26.04)
+inside rootless
 Podman, accessible from a web browser (noVNC), a TigerVNC client, or SSH — with Google
 Chrome, JupyterLab, `uv`, nested rootless Podman, and optional **Google Antigravity**
 agent tooling ready out of the box on both **amd64** and **arm64** (including the NVIDIA
@@ -27,11 +28,11 @@ Each NGC image is a three-layer build:
    `gnome-antigravity` (`gnome-agy`), adding the Google Antigravity desktop App and
    Python SDK in `/opt/venv` with NGC's GPU packages kept visible.
 
-| `d_distro` | Upstream NGC Image (Ubuntu 24.04) | Pre-installed ML / CUDA Stack | Prebuilt on GHCR |
-|------------|-----------------------------------|-------------------------------|------------------|
-| `nvpt` | `nvcr.io/nvidia/pytorch:26.11-py3` | PyTorch, `torchaudio` (CUDA), `torchcodec` + `ffmpeg`, Hugging Face (`transformers`, `datasets`, `diffusers`, `accelerate`, `sentence-transformers`), Keras 3 (`torch` backend), `visualkeras`, `netron`, `librosa`, `openai`, JupyterLab | `gnome-antigravity` |
-| `nvjax` | `nvcr.io/nvidia/jax:26.11-py3` | JAX / XLA, JupyterLab, `jupytext`, `pytest`, `matplotlib`, `rich` | `gnome-antigravity` |
-| `nvcdl` | `nvcr.io/nvidia/cuda-dl-base:26.11-cuda13.5-devel-ubuntu24.04` | CUDA 13.5 `devel` (`nvcc`), cuDNN, NCCL, TensorRT, `cupy-cuda13x`, `nvidia-cudnn-frontend`, JupyterLab, `jupytext` (no PyTorch/JAX — bring your own stack) | `gnome-antigravity` |
+| `d_distro` | Upstream NGC Image | Pre-installed ML / CUDA Stack | Prebuilt on GHCR |
+|------------|--------------------|-------------------------------|------------------|
+| `nvpt` | `nvcr.io/nvidia/pytorch:26.12-py3` (Ubuntu 26.04) | PyTorch, `torchaudio` (CUDA), `torchcodec` + `ffmpeg`, Hugging Face (`transformers`, `datasets`, `diffusers`, `accelerate`, `sentence-transformers`), Keras 3 (`torch` backend), `visualkeras`, `netron`, `librosa`, `openai`, JupyterLab | `gnome-antigravity` |
+| `nvjax` | `nvcr.io/nvidia/jax:26.12-py3` (Ubuntu 26.04) | JAX / XLA, JupyterLab, `jupytext`, `pytest`, `matplotlib`, `rich` | `gnome-antigravity` |
+| `nvcdl` | `nvcr.io/nvidia/cuda-dl-base:26.12-cuda13.5-devel-ubuntu26.04` (Ubuntu 26.04) | CUDA 13.5 `devel` (`nvcc`), cuDNN, NCCL, TensorRT, `cupy-cuda13x`, `nvidia-cudnn-frontend`, JupyterLab, `jupytext` (no PyTorch/JAX — bring your own stack) | `gnome-antigravity` |
 
 > Check [container/nvidia/env.rc](../container/nvidia/env.rc) for the current NGC release
 > tag and the NVIDIA Frameworks Support Matrix for exact CUDA, cuDNN, NCCL, and Python
@@ -200,10 +201,10 @@ directory under `$d_dir/<instance-name>`:
 
 | Distro & Target | Instance Name (for `N`) | VNC | noVNC (HTTPS) | SSH (`d_ssh=1`) |
 |-----------------|-------------------------|-----|---------------|-----------------|
-| `nvpt` + `lxqt` or `gnome` | `nvpt2611-<desktop>-<7600+N>` | `7600+N` | `6780+N` | `8600+N` |
-| `nvjax` + `lxqt` or `gnome` | `nvjax2611-<desktop>-<7650+N>` | `7650+N` | `6830+N` | `8650+N` |
-| `nvcdl` + `lxqt` or `gnome` | `nvcdl2611-<desktop>-<7700+N>` | `7700+N` | `6730+N` | `8700+N` |
-| Any NGC + `*-antigravity` (`*-agy`) | `nv{pt,jax,cdl}2611-<desktop>-agy-<7200+N>` | `7200+N` | `6380+N` | `8200+N` |
+| `nvpt` + `lxqt` or `gnome` | `nvpt2612-<desktop>-<7600+N>` | `7600+N` | `6780+N` | `8600+N` |
+| `nvjax` + `lxqt` or `gnome` | `nvjax2612-<desktop>-<7650+N>` | `7650+N` | `6830+N` | `8650+N` |
+| `nvcdl` + `lxqt` or `gnome` | `nvcdl2612-<desktop>-<7700+N>` | `7700+N` | `6730+N` | `8700+N` |
+| Any NGC + `*-antigravity` (`*-agy`) | `nv{pt,jax,cdl}2612-<desktop>-agy-<7200+N>` | `7200+N` | `6380+N` | `8200+N` |
 
 **Avoiding port collisions:** All `*-antigravity` targets share the `7200+N` / `6380+N`
 agent port range across distros. To run `nvpt` `gnome-agy` and `nvjax` `gnome-agy` at the
@@ -441,8 +442,7 @@ Useful skills for these NGC images include:
   `nsight-port-cpu-to-gpu`, `cuequivariance-torch` / `cuequivariance-jax`
 
 To install skills into your persistent `$HOME` or project repo from inside the container,
-first install `npm` (the NGC images include `nodejs` but omit Ubuntu 24.04's `npm` by
-default), then use the `skills` CLI:
+first install `npm` (the NGC images include `nodejs` but omit `npm` by default), then use the `skills` CLI:
 
 ```bash
 # Inside the container (commit from host if you want npm to persist across rebuilds):
